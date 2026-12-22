@@ -1,0 +1,520 @@
+A single neuron is already a working model. Its classic form, logistic regression, has long been used to turn a few numbers about a loan application or a patient into one probability.
+
+The neuron is the building block of every network in this course. It weighs a few input numbers, adds them up and squashes the result into one output. Once you understand one neuron, a network is many of them in layers.
+
+## From brain cells to a formula
+
+A biological neuron collects signals from other neurons. If the total is strong enough, it fires. The artificial <Term id="neuron">neuron</Term> keeps only that idea and turns it into two lines of math.
+
+<Columns>
+<Column>
+
+<Callout type="math" title="The neuron">
+
+Given inputs $x_1, \dots, x_n$, weights $w_1, \dots, w_n$ and a bias $b$:
+
+$$
+\begin{aligned}
+z &= w_1 x_1 + w_2 x_2 + \dots + w_n x_n + b \\
+&= \mathbf{w}^\top \mathbf{x} + b
+\end{aligned}
+$$
+
+$$
+\hat{y} = \sigma(z)
+$$
+
+- each **<Term id="weight">weight</Term>** $w_i$ says how much input $x_i$ matters, and whether it pushes the output up or down;
+- the **<Term id="bias">bias</Term>** $b$ shifts the threshold;
+- the **<Term id="activation">activation function</Term>** $\sigma$ squashes $z$, here into a probability between 0 and 1.
+
+</Callout>
+
+</Column>
+<Column>
+
+<NeuronDiagram />
+
+</Column>
+</Columns>
+
+Here is the same neuron with real numbers, following two people through it.
+
+<NeuronAnimDiagram />
+
+Here is a neuron you could use as a tiny spam filter. Its inputs are the number of links in an email $x_1$, whether it contains the word "free" $x_2$ (1 or 0), and whether the sender is in your contacts $x_3$ (1 or 0). The weights are $\mathbf{w} = (0.6,\ 1.5,\ -2.5)$ and the bias is $b = -1$.
+
+<Steps title="Is this email spam?">
+<Step title="An email from a friend">
+
+3 links, says "free", sender known: $z = 0.6 \cdot 3 + 1.5 \cdot 1 - 2.5 \cdot 1 - 1 = -0.2$. Then $\sigma(-0.2) \approx 0.45$, below 0.5, so it goes to the inbox.
+
+</Step>
+<Step title="The same email from a stranger">
+
+Now $x_3 = 0$: $z = 1.8 + 1.5 - 0 - 1 = 2.3$ and $\sigma(2.3) \approx 0.91$. The neuron says spam.
+
+</Step>
+<Step title="What the weights mean">
+
+The negative weight on "sender known" pulls the score down by 2.5. The positive weights on links and "free" push it up. Training finds such weights from labelled emails.
+
+</Step>
+</Steps>
+
+### The weighted sum as a vote
+
+Each input casts a vote, and its weight says how loud the vote is and for which side. A positive product pushes $z$ towards "spam", a negative one towards "inbox". The bias is a vote that is always there, even when every input is 0. The picture adds the votes of the two emails one at a time.
+
+<NeuronVoteDiagram />
+
+<Analogy title="A jury with weighted votes" icon="⚖️" limits="A jury counts whole votes. A neuron adds real numbers, an input of 3 links votes three times as loud as 1 link, and the sigmoid turns the total into a probability instead of a verdict.">Picture a jury where some members count more than others, and one member always votes "inbox" a little (the bias of −1). The verdict depends on the total, not on any single vote: "sender known" outvotes "free" here, but not "free" plus three links.</Analogy>
+
+Reading the sum this way answers questions about the model directly:
+
+- **Which input decided?** In the friend's email, "sender known" contributes −2.5, the largest vote. Remove it and the total jumps from −0.2 to 2.3.
+- **How many links make a friend's email spam?** The friend's sum without links is $1.5 - 2.5 - 1 = -2$. Each link adds 0.6, so $z$ goes above 0 once $0.6 \cdot \text{links} \gt 2$, from 4 links on.
+- **What does the bias do?** It sets how much evidence is needed before the neuron says "spam". With $b = -3.5$ instead of $-1$, the stranger's email gives $z = -0.2$ and also goes to the inbox.
+
+<Callout type="warning" title="A big weight is not a big input">
+
+Compare products, not weights. "Links" has the smallest weight, 0.6, but an email with 10 links gets a vote of 6, more than any other input. When inputs have different scales, scale them first (lesson 2, Data, features and labels) before you read the weights as importance.
+
+</Callout>
+
+<InShort>A neuron adds up weighted evidence and turns the total into a probability.</InShort>
+
+<UseCases title="Where one neuron is enough" intro="A sigmoid neuron is the same model as logistic regression, still one of the most used models.">
+<UseCase sector="Finance" icon="🏦" title="Credit scoring" impact="Each weight can be read and explained to the customer.">Lenders weigh income, existing debts and payment history into a probability that a loan is repaid. Simple, explainable models like this one are common because the decision must be justified.</UseCase>
+<UseCase sector="Software" icon="📧" title="Spam probability" realtime impact="Scores each email as it arrives.">Each word or sender fact gets a weight, and the sigmoid turns the sum into a spam probability, as in the example above.</UseCase>
+<UseCase sector="Healthcare" icon="🩺" title="Risk scores" impact="Helps a doctor decide who needs a closer check.">Clinical risk scores combine age, blood pressure, lab values and smoking into one probability. Many were built with logistic regression.</UseCase>
+<UseCase sector="Media" icon="🖱️" title="Click prediction" realtime impact="Decides which ad or post to show while the page loads.">Ad and feed systems estimate the probability that you click an item. Logistic regression on many features has long been a standard model for this.</UseCase>
+<UseCase sector="Software" icon="🧠" title="Inside every network" impact="Large models contain millions or billions of these units.">The image and language models of later lessons are built from this unit, usually with a ReLU instead of a sigmoid.</UseCase>
+</UseCases>
+
+## Try it: be the learning algorithm
+
+The neuron below has two inputs. The colour of the background is its output for every point of the plane. The dashed line is where $z = 0$, the **<Term id="decision-boundary">decision boundary</Term>**. On one side the neuron says "pass", on the other "fail".
+
+<NeuronPlayground />
+
+<Columns>
+<Column>
+
+<Callout type="exercise" title="Exercises">
+
+1. Reach 100% accuracy. Which weights did you use?
+2. Change the sign of both weights. What happens to the colours, and why?
+3. Keep $w_1, w_2$ fixed and move only $b$. The line moves but never rotates. Explain this with the equation $w_1 x_1 + w_2 x_2 + b = 0$.
+
+</Callout>
+
+A single neuron can only draw a **straight line**. Data that a line cannot separate needs more neurons in layers. That is where the "deep" in <Term id="deep-learning">deep learning</Term> comes from.
+
+</Column>
+<Column>
+
+<Quiz
+  question="A neuron has w = (2, 0) and b = −4. Which points does it classify as class 1 (z > 0)?"
+  options={["All points with x₂ > 2", "All points with x₁ > 2", "All points with x₁ > 4", "All points"]}
+  answer={1}
+  explanation="z = 2·x₁ + 0·x₂ − 4 > 0 exactly when x₁ > 2. Because w₂ = 0, the boundary is the vertical line x₁ = 2."
+/>
+
+</Column>
+</Columns>
+
+### What the weights and the bias do to the line
+
+The boundary is the set of points where $z = 0$, that is $w_1 x_1 + w_2 x_2 + b = 0$. Take $w = (1, 1)$ and $b = -4$. The boundary is $x_1 + x_2 = 4$, the line through $(4, 0)$ and $(0, 4)$. The point $(3, 3)$ gives $z = 3 + 3 - 4 = 2$, above 0, so class 1. The point $(1, 1)$ gives $z = -2$, so class 0.
+
+Three rules describe every change you made with the sliders:
+
+- **The weights set the direction.** The arrow $\mathbf{w} = (w_1, w_2)$ stands at right angles to the line and points to the side where $z$ is positive. With $w = (1, 0)$ only $x_1$ counts, and the line stands upright.
+- **The bias shifts the line.** It keeps its direction and moves to a distance $|b| / |\mathbf{w}|$ from the origin, where $|\mathbf{w}| = \sqrt{w_1^2 + w_2^2}$ is the length of the arrow.
+- **Scaling sharpens.** Multiplying $w$ and $b$ by 2 gives the same line, but $z$ changes twice as fast, so the sigmoid goes from 0.1 to 0.9 over half the distance. The neuron becomes more confident, not different.
+
+<NeuronBoundaryAnimDiagram />
+
+<Columns>
+<Column>
+
+<Callout type="math" title="Why the arrow is at right angles to the line">
+
+Take two points $\mathbf{p}$ and $\mathbf{q}$ on the line. Both give $z = 0$:
+
+$$
+\mathbf{w}^\top \mathbf{p} + b = 0 = \mathbf{w}^\top \mathbf{q} + b
+$$
+
+Subtract and $b$ cancels: $\mathbf{w}^\top (\mathbf{p} - \mathbf{q}) = 0$. The vector $\mathbf{p} - \mathbf{q}$ runs along the line, and a dot product of 0 means a right angle. So $\mathbf{w}$ is at right angles to the line. The bias does not appear, which is why it cannot turn the line.
+
+</Callout>
+
+</Column>
+<Column>
+
+<Callout type="math" title="The distance from the origin">
+
+The point of the line closest to the origin lies along $\mathbf{w}$, so it is $t\,\mathbf{w}$ for some number $t$. Put it into $z = 0$:
+
+$$
+t\, \mathbf{w}^\top \mathbf{w} + b = 0 \quad\Rightarrow\quad t = \frac{-b}{|\mathbf{w}|^2}
+$$
+
+Its length is $|t|\,|\mathbf{w}| = |b| / |\mathbf{w}|$. For $w = (1, 1)$, $b = -4$: $4 / 1.41 = 2.83$. With $b = 0$ the line goes through the origin.
+
+</Callout>
+
+</Column>
+</Columns>
+
+<Callout type="tip" title="Why a neuron needs a bias">
+
+Without $b$, every boundary passes through the origin $(0, 0)$. The neuron could not say "pass when the hours studied are above 2", because that line, $x_1 = 2$, misses the origin. The bias is the one parameter that moves the line away from it.
+
+</Callout>
+
+## Activation functions
+
+Without an activation function, stacking neurons would give only another linear function, because a line of lines is still a line. The non-linearity $\sigma$ lets networks bend their decision boundaries.
+
+<InShort>The activation function is what lets many neurons together draw curves.</InShort>
+
+<ActivationExplorer />
+
+The three most common choices are the <Term id="sigmoid">sigmoid</Term>, tanh and <Term id="relu">ReLU</Term>. The explorer above draws each one and its slope; the table puts them side by side.
+
+<Compare title="Sigmoid, tanh or ReLU?" options={["Sigmoid", "tanh", "ReLU"]}
+  rows={[
+    ["Formula", "1 / (1 + e^(−z))", "(e^z − e^(−z)) / (e^z + e^(−z))", "max(0, z)"],
+    ["Output range", "0 to 1", "−1 to 1, centred on 0", "0 and up, no upper limit"],
+    ["Largest slope", "0.25, at z = 0", "1, at z = 0", "1 for every z above 0"],
+    ["For large |z|", "Slope almost 0, so learning slows", "Slope almost 0, so learning slows", "Slope stays 1 for positive z; 0 for negative z"],
+    ["Cost to compute", "An exponential", "Exponentials", "One comparison"],
+    ["Typical place", "The output of a yes/no classifier", "Older and recurrent networks", "Hidden layers of modern networks"]
+  ]}
+  best={[-1, -1, 2, 2, 2, -1]}
+  verdict="Use ReLU in hidden layers and a sigmoid at the output when you need a probability." />
+
+### The same sums through each activation
+
+The two students of the animation above have $z = 0.7$ and $z = -1.3$. Here is what each activation makes of them:
+
+| Activation | $z = 0.7$ (first student) | $z = -1.3$ (second student) | Read as |
+|---|---|---|---|
+| Step: 1 if $z \gt 0$, else 0 | 1 | 0 | A hard yes or no |
+| Sigmoid | 0.668 | 0.214 | A probability of passing |
+| tanh | 0.604 | −0.862 | A score from −1 to 1 |
+| ReLU | 0.7 | 0 | "How much above 0", nothing below |
+
+All four agree on the side of the boundary: positive $z$ means yes. They differ in what they say about distance from the boundary. The step throws it away. Its slope is 0 everywhere except at $z = 0$, so gradient descent gets no direction from it, the same problem lesson 7 shows for accuracy.
+
+## The neuron in code
+
+The same neuron in numpy. Cells on a page share variables, like a notebook, so run the first one before the second.
+
+<CodeCell title="neuron.py">
+
+```python
+import numpy as np
+
+def sigmoid(z):
+    return 1 / (1 + np.exp(-z))
+
+x = np.array([2.0, 1.0])     # inputs: hours studied, hours slept
+w = np.array([0.8, -0.4])    # weights
+b = -0.5                     # bias
+
+z = w @ x + b                # @ is the dot product
+print("z =", round(z, 3))
+print("probability of passing =", round(sigmoid(z), 3))
+```
+
+</CodeCell>
+
+Real code computes many examples at once. Put them in the rows of a matrix $X$, and one matrix product gives every $z$:
+
+<CodeCell title="batch.py">
+
+```python
+X = np.array([[ 2.0, 1.0],
+              [ 0.5, 3.0],
+              [-1.0, -1.0]])
+sigmoid(X @ w + b).round(3)
+```
+
+</CodeCell>
+
+<Exercise id="sigmoid" title="Write the sigmoid function">
+
+Complete `sigmoid(z)` so that it returns $\sigma(z) = \frac{1}{1 + e^{-z}}$. It must work for a single number and for a numpy array.
+
+<Starter>
+
+```python
+import numpy as np
+
+def sigmoid(z):
+    # your code here
+    return 0
+```
+
+</Starter>
+
+<Tests>
+
+```python
+check(lambda: close(sigmoid(0), 0.5), "sigmoid(0) is 0.5")
+check(lambda: close(sigmoid(2), 0.880797), "sigmoid(2) is about 0.881")
+check(lambda: close(sigmoid(-2), 1 - 0.880797), "sigmoid(-2) = 1 - sigmoid(2)")
+check(lambda: close(sigmoid(np.array([-1.0, 0.0, 1.0])), [0.268941, 0.5, 0.731059]), "works on a numpy array")
+```
+
+</Tests>
+
+<Hint>Use `np.exp`, which works on numbers and on whole arrays.</Hint>
+
+<Hint>The formula in code: `1 / (1 + np.exp(-z))`.</Hint>
+
+<Solution>
+
+```python
+import numpy as np
+
+def sigmoid(z):
+    return 1 / (1 + np.exp(-z))
+```
+
+</Solution>
+
+</Exercise>
+
+<Exercise id="predict" title="Turn probabilities into class labels">
+
+Complete `predict(X, w, b)`. `X` is a matrix with one point per row, `w` is the weight vector and `b` the bias. Return a numpy array with one label per point: 1 when $\sigma(X w + b) \gt 0.5$, otherwise 0. For $n$ points the result has shape `(n,)`. A point exactly on the decision boundary gets $\sigma(0) = 0.5$, which is not above 0.5, so its label is 0.
+
+<Starter>
+
+```python
+import numpy as np
+
+def sigmoid(z):
+    return 1 / (1 + np.exp(-z))
+
+def predict(X, w, b):
+    # your code here
+    return np.zeros(len(X))
+```
+
+</Starter>
+
+<Tests>
+
+```python
+_X = np.array([[2.0, 0.0], [0.0, 0.0], [1.0, 1.0], [-1.0, 3.0]])
+_w = np.array([1.0, 1.0])
+check(lambda: np.array_equal(np.asarray(predict(_X, _w, -1.0)).astype(int), [1, 0, 1, 1]), "with w = (1, 1) and b = -1 the labels are 1, 0, 1, 1")
+check(lambda: np.all(np.isin(np.asarray(predict(_X, _w, -1.0)), [0, 1])), "every label is 0 or 1")
+check(lambda: predict(np.zeros((5, 2)), _w, 1.0).shape == (5,), "5 points give an array of shape (5,)")
+check(lambda: np.array_equal(np.asarray(predict(np.zeros((5, 2)), _w, 1.0)).astype(int), [1, 1, 1, 1, 1]), "a positive bias puts the origin in class 1")
+check(lambda: np.array_equal(np.asarray(predict(np.array([[0.5, 0.5]]), _w, -1.0)).astype(int), [0]), "a point exactly on the boundary gets label 0")
+```
+
+</Tests>
+
+<Hint>`sigmoid(X @ w + b)` gives one probability per row. Compare it with 0.5.</Hint>
+
+<Hint>`(p > 0.5)` is an array of True and False. `.astype(int)` turns it into 1 and 0.</Hint>
+
+<Solution>
+
+```python
+import numpy as np
+
+def sigmoid(z):
+    return 1 / (1 + np.exp(-z))
+
+def predict(X, w, b):
+    p = sigmoid(X @ w + b)
+    return (p > 0.5).astype(int)
+```
+
+</Solution>
+
+</Exercise>
+
+## How a neuron learns its weights
+
+So far you set the weights by hand. Training finds them from labelled examples with gradient descent (lesson 4, Gradient descent): compute the output, measure the error, nudge every weight a little in the direction that lowers the loss. Here is one such nudge with real numbers.
+
+<Steps title="One training step on one student">
+<Step title="Forward pass">
+
+The first student, $x = (2, 1)$, passed, so the label is $y = 1$. With $w = (0.8, -0.4)$ and $b = -0.5$: $z = 0.7$ and $p = \sigma(0.7) = 0.668$. The neuron says pass, but only with 0.668.
+
+</Step>
+<Step title="Loss">
+
+The cross-entropy loss for a student who passed is $L = -\ln p = -\ln 0.668 = 0.403$. Lesson 7, Loss functions and softmax, explains this loss. Here it is enough that it is 0 when $p = 1$ and grows as $p$ falls.
+
+</Step>
+<Step title="Error">
+
+The error is $p - y = 0.668 - 1 = -0.332$. Negative means "the output was too low".
+
+</Step>
+<Step title="Gradients">
+
+For a sigmoid neuron with this loss, the slope for each weight is the error times that weight's input (lesson 9, Backpropagation, derives it): $\partial L / \partial w_1 = -0.332 \cdot 2 = -0.664$, $\partial L / \partial w_2 = -0.332 \cdot 1 = -0.332$, and $\partial L / \partial b = -0.332$, because the bias acts like an input that is always 1.
+
+</Step>
+<Step title="Update">
+
+With learning rate $\eta = 0.5$, each parameter moves against its slope: $w_1 = 0.8 - 0.5 \cdot (-0.664) = 1.132$, $w_2 = -0.4 + 0.166 = -0.234$, $b = -0.5 + 0.166 = -0.334$.
+
+</Step>
+<Step title="Check">
+
+Run the same student again: $z = 1.132 \cdot 2 - 0.234 \cdot 1 - 0.334 = 1.695$, so $p = 0.845$ and the loss falls from 0.403 to 0.169. One step made the right answer more likely.
+
+</Step>
+</Steps>
+
+The rule "error times input" is easy to read. The weight of hours studied moved twice as much as the weight of hours slept, because that input was twice as large. An input of 0 leaves its weight unchanged: it did not contribute to the mistake, so it gets no blame.
+
+<Callout type="math" title="The update rule of a sigmoid neuron">
+
+For one example with inputs $\mathbf{x}$, label $y$ and output $p = \sigma(\mathbf{w}^\top \mathbf{x} + b)$:
+
+$$
+w_i \leftarrow w_i - \eta\,(p - y)\,x_i \qquad b \leftarrow b - \eta\,(p - y)
+$$
+
+$\eta$ (eta) is the learning rate. With many examples, average $(p - y)\,x_i$ over them first. That is the formula $\frac{1}{N} X^\top(\hat{\mathbf{y}} - \mathbf{y})$ from lesson 4.
+
+</Callout>
+
+Real training repeats this over all examples many times. Each pass over the data is an epoch. The animation trains the same neuron on 8 students, using all of them in every step.
+
+<NeuronTrainAnimDiagram />
+
+<CodeCell title="train_students.py">
+
+```python
+import numpy as np
+import matplotlib.pyplot as plt
+
+def sigmoid(z):
+    return 1 / (1 + np.exp(-z))
+
+# hours studied, hours slept; 1 = passed
+X = np.array([[2, 1], [0.5, 3], [3, 2], [4, 1.5],
+              [1, 1], [1, 2], [2.5, 3], [1.5, 0.5]])
+y = np.array([1, 0, 1, 1, 0, 0, 1, 0])
+
+w = np.array([0.8, -0.4])
+b = -0.5
+lr = 0.5
+losses = []
+
+for epoch in range(301):
+    p = sigmoid(X @ w + b)
+    loss = -np.mean(y * np.log(p) + (1 - y) * np.log(1 - p))
+    losses.append(loss)
+    if epoch in (0, 1, 20, 100, 300):
+        right = np.sum((p > 0.5) == y)
+        print(f"epoch {epoch:3d}  w = {w.round(2)}  b = {b:6.2f}  loss = {loss:.3f}  right = {right}/8")
+    w = w - lr * X.T @ (p - y) / len(y)   # average of (p - y) * x
+    b = b - lr * np.mean(p - y)
+
+plt.plot(losses)
+plt.xlabel("epoch"); plt.ylabel("mean cross-entropy")
+plt.show()
+```
+
+</CodeCell>
+
+The loss falls from 0.462 to 0.203 after 100 epochs and 0.114 after 300. All 8 students are classified correctly from epoch 80 on. After that the line barely moves, but the weights keep growing, which makes the outputs more confident.
+
+<Callout type="warning" title="Zero loss is not the goal">
+
+On data a line separates perfectly, the loss keeps falling forever: the weights grow and the sigmoid gets steeper. The neuron becomes very sure, even for new students near the line. Lesson 10, Overfitting and regularization, shows how to stop this.
+
+</Callout>
+
+<Exercise id="train-step" title="One gradient step by hand">
+
+Complete `train_step(x, y, w, b, lr)`. `x` and `w` are numpy arrays of the same length, `y` is the label (0 or 1), `b` the bias and `lr` the learning rate. Compute $p = \sigma(\mathbf{w}^\top \mathbf{x} + b)$, then return the updated pair `(w_new, b_new)` with $w_i - \eta(p - y)x_i$ and $b - \eta(p - y)$.
+
+<Starter>
+
+```python
+import numpy as np
+
+def sigmoid(z):
+    return 1 / (1 + np.exp(-z))
+
+def train_step(x, y, w, b, lr):
+    # your code here
+    return w, b
+```
+
+</Starter>
+
+<Tests>
+
+```python
+_w, _b = train_step(np.array([2.0, 1.0]), 1, np.array([0.8, -0.4]), -0.5, 0.5)
+check(lambda: close(_w, [1.131812, -0.234094], tol=1e-5), "the student (2, 1) who passed gives w = (1.132, -0.234)")
+check(lambda: close(_b, -0.334094, tol=1e-5), "and b = -0.334")
+_w2, _b2 = train_step(np.array([0.5, 3.0]), 0, np.array([0.8, -0.4]), -0.5, 0.5)
+check(lambda: close(_w2, [0.746459, -0.721248], tol=1e-5) and close(_b2, -0.607083, tol=1e-5), "the student (0.5, 3) who failed gives w = (0.746, -0.721) and b = -0.607")
+_w3, _b3 = train_step(np.array([0.0, 1.0]), 1, np.array([0.3, 0.0]), 0.0, 1.0)
+check(lambda: close(_w3[0], 0.3), "an input of 0 leaves its weight unchanged")
+check(lambda: not np.shares_memory(_w3, np.array([0.3, 0.0])) and np.shape(_w3) == (2,), "returns a new weight array of the same shape")
+```
+
+</Tests>
+
+<Hint>`p = sigmoid(w @ x + b)` gives the output. The error is `p - y`.</Hint>
+
+<Hint>`w - lr * (p - y) * x` updates all weights at once. Return it together with `b - lr * (p - y)`.</Hint>
+
+<Solution>
+
+```python
+import numpy as np
+
+def sigmoid(z):
+    return 1 / (1 + np.exp(-z))
+
+def train_step(x, y, w, b, lr):
+    p = sigmoid(w @ x + b)
+    return w - lr * (p - y) * x, b - lr * (p - y)
+```
+
+</Solution>
+
+</Exercise>
+
+### Recap: one neuron from start to finish
+
+| Step | What happens | The first student |
+|---|---|---|
+| Inputs | Numbers that describe one example | $x = (2, 1)$ |
+| Weighted sum | Each input times its weight, plus the bias | $z = 1.6 - 0.4 - 0.5 = 0.7$ |
+| Activation | The sigmoid turns $z$ into a probability | $p = 0.668$, so "pass" |
+| Boundary | Where $z = 0$; the weights set its direction, the bias its position | $0.8 x_1 - 0.4 x_2 - 0.5 = 0$ |
+| Loss | How wrong the output is | $-\ln 0.668 = 0.403$ |
+| Update | Each weight moves by $-\eta \cdot$ error $\cdot$ input | $w = (1.132, -0.234)$, $b = -0.334$ |
+
+<KeyIdeas>
+
+- A neuron computes a weighted sum $z = \mathbf{w}^\top \mathbf{x} + b$ and passes it through an activation function.
+- The weights set the direction of the decision boundary, and the bias shifts it.
+- The decision boundary $z = 0$ of one neuron is always a straight line.
+- With a sigmoid, the output is a probability between 0 and 1. Predict class 1 when it is above 0.5.
+- Training moves each weight by $-\eta\,(p - y)\,x_i$: the error times the input, so inputs that were 0 get no blame.
+
+</KeyIdeas>

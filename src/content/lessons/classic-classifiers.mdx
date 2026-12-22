@@ -1,0 +1,694 @@
+Before deep networks, machine learning ran on a handful of classic models: nearest neighbours, support vector machines, decision trees, random forests and k-means. They are still the first choice for tables of data, they train in seconds on a laptop, and many of them can explain their answers. This lesson shows how each one decides, with numbers you can follow by hand, and how text becomes numbers with a bag of words.
+
+## The big picture
+
+In lesson 2, Data and features, every example was a row of <Term id="feature">features</Term>. Most of this lesson is **<Term id="supervised">supervised</Term> learning**: each training row also has a <Term id="label">label</Term>, the right answer, and the model learns to predict it for new rows. When the label is a category ("spam" or "not spam", "apple" or "lemon"), the task is <Term id="classification">classification</Term>.
+
+Sometimes there are no labels at all, only rows. Then the task is **unsupervised**: find structure on your own, for example groups of similar customers. k-means, in section 5.5, does exactly that.
+
+<Cards cols={3}>
+<Card title="k-nearest neighbours" icon="📍">Stores the examples and copies the answer of the closest ones. No training at all.</Card>
+<Card title="Support vector machine" icon="↔️">Draws the boundary with the widest empty gap between the classes. Curved boundaries with a kernel.</Card>
+<Card title="Decision tree" icon="🌳">A flowchart of yes/no questions on the features. Easy to read and explain.</Card>
+<Card title="Random forest and boosting" icon="🌲">Hundreds of trees that vote or correct each other. Strong on tables of data.</Card>
+<Card title="k-means" icon="🎯">Unsupervised: splits unlabelled points into k groups around k centres.</Card>
+<Card title="Bag of words" icon="🛍️">Not a model but a way to turn text into a row of numbers, so any model above can read it.</Card>
+</Cards>
+
+Why learn them when neural networks exist? Four reasons:
+
+- **Tables.** Bank transactions, sensor logs, patient records and sales data come as rows and columns. On this kind of data, ensembles of trees such as gradient boosting are still very hard to beat, and they win many data science competitions.
+- **Small data.** With a few hundred labelled rows, a neural network has too little to learn from. An SVM or a random forest often does well.
+- **Speed and cost.** They train in seconds on an ordinary CPU and predict in microseconds, with no graphics card.
+- **Explanations.** A tree can print its rules, and a forest can rank its features. In banking and medicine, someone often has to explain why a decision was made.
+
+## k-nearest neighbours
+
+The simplest classifier has no training step at all. To label a new example, **<Term id="knn">k-nearest neighbours</Term>** (k-NN) finds the $k$ training examples closest to it and lets them vote. "Show me your neighbours and I'll tell you who you are."
+
+<KnnVoteAnimDiagram />
+
+<Columns>
+<Column>
+
+Here is a worked example. A fruit stand has measured eight fruits: the weight in grams and a colour score from 1 (yellow) to 10 (deep red). A new fruit weighs 150 g and has colour score 8. Which fruit is it, with $k = 3$?
+
+Step 1 is to measure the distance from the new fruit to every stored fruit. Step 2 sorts them. Step 3 takes the 3 nearest and counts their labels.
+
+</Column>
+<Column>
+
+<Callout type="math" title="Euclidean distance">
+
+For two examples $\mathbf{a}$ and $\mathbf{b}$ with two features each:
+
+$$
+d(\mathbf{a}, \mathbf{b}) = \sqrt{(a_1 - b_1)^2 + (a_2 - b_2)^2}
+$$
+
+With more features, add one squared difference per feature. For the orange of 148 g and colour 5: $\sqrt{(150-148)^2 + (8-5)^2} = \sqrt{4 + 9} = \sqrt{13} \approx 3.61$.
+
+</Callout>
+
+</Column>
+</Columns>
+
+| Fruit | Weight (g) | Colour score | Distance to (150, 8) | Rank |
+|---|---|---|---|---|
+| orange | 148 | 5 | 3.61 | 1 |
+| orange | 155 | 6 | 5.39 | 2 |
+| orange | 160 | 5 | 10.44 | 3 |
+| apple | 135 | 9 | 15.03 | 4 |
+| apple | 170 | 9 | 20.02 | 5 |
+| apple | 180 | 8 | 30.00 | 6 |
+| lemon | 120 | 1 | 30.81 | 7 |
+| lemon | 110 | 2 | 40.45 | 8 |
+
+The 3 nearest are all oranges, so k-NN says **orange**. But the new fruit is red (colour score 8), and the oranges in the table score 5 or 6. Something is off.
+
+### Feature scaling matters
+
+Look at the distances again. Weights differ by tens of grams, colour scores by a few points, so the distance is almost all weight. k-NN only sees numbers: it does not know that a gram is a small unit.
+
+The fix is the standardization from lesson 2, Data and features: subtract each column's mean and divide by its standard deviation. Over the eight fruits, weight has mean 147.25 g and standard deviation 22.62 g, and colour has mean 5.63 and standard deviation 2.83.
+
+The new fruit becomes $(0.12, 0.84)$, and both features now count about equally. The 3 nearest are the orange of 155 g (distance 0.74), the apple of 135 g (0.75) and the apple of 170 g (0.95). The vote is 2 to 1: **apple**.
+
+<Callout type="warning" title="Scale before you measure">
+
+Any model that uses distances, k-NN, SVMs and k-means in this lesson, needs features on similar scales. Trees don't care: they compare one feature at a time with a threshold.
+
+</Callout>
+
+<CodeCell title="knn_fruits.py">
+
+```python
+import numpy as np
+
+X = np.array([[170, 9], [180, 8], [135, 9],     # apples
+              [148, 5], [155, 6], [160, 5],     # oranges
+              [110, 2], [120, 1]], dtype=float) # lemons
+names = np.array(["apple"] * 3 + ["orange"] * 3 + ["lemon"] * 2)
+new = np.array([150, 8.0])
+
+def nearest(X, x, k):
+    d = np.sqrt(((X - x) ** 2).sum(axis=1))
+    idx = np.argsort(d)[:k]
+    return names[idx], d[idx].round(2)
+
+print("raw features:   ", *nearest(X, new, 3))
+
+mu, sigma = X.mean(axis=0), X.std(axis=0)       # from the training rows only
+print("standardized:   ", *nearest((X - mu) / sigma, (new - mu) / sigma, 3))
+```
+
+</CodeCell>
+
+### The effect of k
+
+With $k = 1$, every training point paints its own little island, even a mislabelled one. The model fits the training data perfectly and then makes odd mistakes on new data: it <Term id="overfitting">overfits</Term>.
+
+A larger $k$ averages over more neighbours, so the <Term id="decision-boundary">decision boundary</Term> becomes smoother. If $k$ grows too large, every point gets the majority class of the whole dataset. Pick an odd $k$ for two classes, so a vote cannot tie.
+
+Try it in the playground. It starts on k-NN with the moons dataset. The background colour is the class the model would predict at each spot, and pale colour means a close vote.
+
+Compare the training accuracy with the accuracy on 160 test points that the model never saw. You will return to this playground for every model in this lesson.
+
+<ClassifierPlayground />
+
+<Callout type="exercise" title="Experiments">
+
+1. With k-NN, set $k = 1$. The training accuracy is 100 %. Is the test accuracy as high? Look at the islands around single points.
+2. Slide $k$ to 31. Which parts of the moons does the boundary now cut off?
+3. Click to add a few class B points deep inside class A. How much do they change the boundary with $k = 1$, and with $k = 15$?
+
+</Callout>
+
+<Exercise id="knn-predict" title="Write k-nearest neighbours">
+
+Write `knn_predict(X_train, y_train, x, k)`. `X_train` is an array with one example per row, `y_train` holds their integer labels, and `x` is one new example. Return the label that appears most often among the `k` training examples closest to `x` by Euclidean distance.
+
+If two labels get the same number of votes, return the **smaller** label. (If two training points are at exactly the same distance, the one that comes first in `X_train` counts as nearer; the tests avoid that case.)
+
+<Starter>
+
+```python
+import numpy as np
+
+def knn_predict(X_train, y_train, x, k):
+    # 1. distances from x to every row of X_train
+    # 2. indices of the k smallest distances
+    # 3. the most common label among them
+    return 0
+```
+
+</Starter>
+
+<Tests>
+
+```python
+X = np.array([[0, 0], [1, 0], [0, 1], [5, 5], [6, 5]], dtype=float)
+y = np.array([0, 0, 0, 1, 1])
+check(lambda: knn_predict(X, y, np.array([0.2, 0.2]), 3) == 0, "next to the three class-0 points, k = 3 gives 0")
+check(lambda: knn_predict(X, y, np.array([5.5, 5.0]), 1) == 1, "k = 1 copies the label of the single nearest point, 1")
+check(lambda: knn_predict(X, y, np.array([5.5, 5.0]), 5) == 0, "k = 5 uses all five points: 3 votes for 0 beat 2 votes for 1")
+check(lambda: knn_predict(np.array([[0.0], [2.0], [10.0]]), np.array([2, 1, 0]), np.array([1.2]), 2) == 1, "a 1-to-1 tie between labels 1 and 2 goes to the smaller label, 1")
+F = np.array([[170, 9], [180, 8], [135, 9], [148, 5], [155, 6], [160, 5], [110, 2], [120, 1]], dtype=float)
+fy = np.array([0, 0, 0, 1, 1, 1, 2, 2])  # 0 apple, 1 orange, 2 lemon
+mu, sd = F.mean(axis=0), F.std(axis=0)
+check(lambda: knn_predict(F, fy, np.array([150.0, 8.0]), 3) == 1 and knn_predict((F - mu) / sd, fy, (np.array([150.0, 8.0]) - mu) / sd, 3) == 0, "the fruit example: orange on raw features, apple after standardizing")
+```
+
+</Tests>
+
+<Hint>`np.sqrt(((X_train - x) ** 2).sum(axis=1))` gives all distances at once, and `np.argsort(d)[:k]` the indices of the k nearest.</Hint>
+
+<Hint>`labels, counts = np.unique(y_train[idx], return_counts=True)` returns the labels sorted from small to large. `np.argmax(counts)` picks the first of the largest counts, which is the smallest label on a tie.</Hint>
+
+<Solution>
+
+```python
+import numpy as np
+
+def knn_predict(X_train, y_train, x, k):
+    d = np.sqrt(((X_train - x) ** 2).sum(axis=1))
+    idx = np.argsort(d, kind="stable")[:k]
+    labels, counts = np.unique(y_train[idx], return_counts=True)
+    return int(labels[np.argmax(counts)])
+```
+
+</Solution>
+
+</Exercise>
+
+## Support vector machines
+
+Many lines can separate two groups of points. Which is best? A **<Term id="svm">support vector machine</Term>** (SVM) picks the line with the widest empty band, the **margin**, between the classes. A wide margin leaves room for new points that fall a little off their group, so it tends to classify new data well.
+
+Only the points on the edge of the margin decide where the line goes. They are the **support vectors**. Move any other point a little, or delete it, and the line does not move.
+
+<Analogy title="The widest street between two neighbourhoods" icon="🛣️" limits="With many features the street is a flat slab in many dimensions, and with the soft margin below, a few houses may stand on the street.">Imagine planning a straight street between two neighbourhoods. You make it as wide as possible without knocking down a house. Only the houses at the edge of the street fix where it runs; houses further back could move without changing it.</Analogy>
+
+<SvmMarginAnimDiagram />
+
+<Columns>
+<Column>
+
+The animation uses a number line. Class A sits at 1, 2 and 3, class B at 6, 7 and 9. A boundary at 3.5 separates them, but point 3 is only 0.5 away from it.
+
+The widest margin puts the boundary halfway between the closest points of each class, 3 and 6, at **4.5**. The margin is 3 wide, and the support vectors are the points 3 and 6.
+
+An SVM writes this as a score $f(x) = w x + b$, here with $w = \tfrac{2}{3}$ and $b = -3$. So $f(3) = -1$, $f(4.5) = 0$ and $f(6) = +1$, and the sign of the score gives the class. Points 1, 2, 7 and 9 have $|f| \gt 1$: they sit outside the margin and have no say.
+
+</Column>
+<Column>
+
+<Callout type="math" title="The widest margin">
+
+For labels $y_i = \pm 1$, the SVM asks every point to score at least 1 on its own side:
+
+$$
+y_i \, (\mathbf{w} \cdot \mathbf{x}_i + b) \ge 1
+$$
+
+The margin is then $2 / \lVert \mathbf{w} \rVert$ wide, so the SVM makes $\lVert \mathbf{w} \rVert$ as small as it can. On the number line, $2 / \tfrac{2}{3} = 3$.
+
+</Callout>
+
+</Column>
+</Columns>
+
+### The soft margin, C
+
+Real data overlaps, so no line separates it perfectly. The **soft margin** lets some points sit inside the margin or on the wrong side, for a price, and the parameter $C$ sets that price.
+
+- **Large $C$**: every violation is expensive, so the margin narrows to fit the training points closely. It can overfit.
+- **Small $C$**: a few mistakes are cheap, in exchange for a wider, calmer margin.
+
+<Callout type="info" title="A loss you know">
+
+The soft-margin SVM minimizes $\tfrac12 \lVert \mathbf{w} \rVert^2 + C \sum_i \max(0,\ 1 - y_i f(\mathbf{x}_i))$. The second part, the **hinge loss**, is zero for points outside the margin. You could minimize it with gradient descent from lesson 4.
+
+</Callout>
+
+### Curved boundaries: the kernel trick
+
+Some data cannot be split by any straight line. On a number line, put class A at $-3, -2, 2, 3$ and class B at $-1, 0, 1$: no single threshold separates them. Add a second feature, $x^2$, and the straight line $x^2 = 2.5$ does.
+
+<KernelLiftAnimDiagram />
+
+Building extra features gets expensive: with many features, all their squares and products are a huge list. The **<Term id="kernel-trick">kernel trick</Term>** gets the same effect without ever building them, because the SVM only needs a similarity between pairs of points. The popular **RBF kernel** (radial basis function) is
+
+$$
+K(\mathbf{x}, \mathbf{z}) = e^{-\gamma \lVert \mathbf{x} - \mathbf{z} \rVert^2}
+$$
+
+With $\gamma = 1$ (gamma), two points at distance 1 have similarity $e^{-1} \approx 0.37$, and at distance 2 only $e^{-4} \approx 0.018$. A large $\gamma$ makes each support vector's influence very local, so the boundary can wrap around single points and overfit.
+
+<InShort>An SVM keeps the widest gap between the classes. $C$ trades gap width against training mistakes, and a kernel lets the gap curve.</InShort>
+
+<Callout type="exercise" title="Experiments in the playground above">
+
+1. Choose **Linear SVM** on the moons. The boundary is a straight line, and the dashed lines are the edges of the margin. The ringed points are the support vectors.
+2. Switch to **RBF SVM**. Raise gamma to 100: the boundary wraps around single points. Lower it to 0.32: it becomes almost straight.
+3. Lower $C$ to 0.01 and watch the margin widen and the number of support vectors grow.
+
+</Callout>
+
+SVMs were introduced in their modern soft-margin form by Corinna Cortes and Vladimir Vapnik in 1995, and they were among the most popular classifiers until deep networks took over in the 2010s. One famous use: in 2005, Navneet Dalal and Bill Triggs detected pedestrians by describing image windows with <Term id="hog">HOG</Term> features and classifying them with a linear SVM. Lesson 13, Filters and features, shows that pipeline.
+
+<Quiz
+  id="svm-support-vectors"
+  question="You delete one training point that lies far from the SVM's margin, then retrain. What happens to the boundary?"
+  options={["It moves toward the deleted point", "It stays exactly where it was", "It becomes curved", "The margin doubles"]}
+  answer={1}
+  explanation="Only the support vectors, the points on or inside the margin, decide where the boundary goes. A point far outside the margin has no say, so removing it changes nothing."
+/>
+
+## Trees and forests
+
+A **<Term id="decision-tree">decision tree</Term>** is a flowchart of yes/no questions. "Is the income above 2,500 per month? If yes, is the applicant older than 40?" Each question looks at one feature and one threshold. You follow the answers down to a leaf, and the leaf holds the prediction.
+
+### How a split is chosen
+
+The tree is built from the top. At each node it tries every feature and every threshold, and keeps the question that makes the two groups **purest**. Purity is measured with the **Gini impurity**: the chance that two examples drawn at random from the group (with replacement) have different labels.
+
+<Columns>
+<Column>
+
+Ten past loans, of which 6 were repaid:
+
+| Income (k per month) | Age | Repaid |
+|---|---|---|
+| 3.2 | 45 | yes |
+| 4.1 | 31 | yes |
+| 2.8 | 52 | yes |
+| 5.0 | 38 | yes |
+| 3.6 | 27 | yes |
+| 2.9 | 44 | no |
+| 1.9 | 35 | no |
+| 2.2 | 48 | no |
+| 1.5 | 29 | no |
+| 2.4 | 57 | yes |
+
+</Column>
+<Column>
+
+<Callout type="math" title="Gini impurity">
+
+For a group where a fraction $p_c$ of the examples has class $c$:
+
+$$
+G = 1 - \sum_c p_c^2
+$$
+
+A pure group has $G = 0$. Half and half gives $G = 0.5$, the worst for two classes. A split is scored by the average $G$ of its two sides, weighted by their sizes.
+
+</Callout>
+
+</Column>
+</Columns>
+
+<Steps title="Scoring two candidate splits">
+<Step title="Before any split">6 repaid, 4 not: $G = 1 - (0.6^2 + 0.4^2) = 1 - 0.52 = 0.48$.</Step>
+<Step title="Split on income above 2.5">The 6 loans with higher income: 5 repaid, 1 not, so $G = 1 - (\tfrac{5}{6})^2 - (\tfrac{1}{6})^2 \approx 0.278$. The other 4: 1 repaid, 3 not, so $G = 1 - 0.25^2 - 0.75^2 = 0.375$. Weighted: $0.6 \times 0.278 + 0.4 \times 0.375 \approx 0.317$. The impurity drops by 0.163.</Step>
+<Step title="Split on age above 40">Both sides have 3 repaid and 2 not, so both have $G = 0.48$, exactly like the parent. The impurity drops by 0: age tells nothing here.</Step>
+<Step title="Pick the best and repeat">The tree asks about income first. Then it repeats the search inside each side, until the groups are pure or a depth limit is reached.</Step>
+</Steps>
+
+A tree that keeps splitting until every leaf is pure memorizes the training data, noise included. Limiting the **maximum depth** (or the minimum number of examples per leaf) keeps it general.
+
+In the playground, choose **Decision tree**: every amber line is one question, and the boxes are always aligned with the axes. Push the depth from 2 to 10 and watch the training accuracy rise while the boxes chase single points.
+
+### Random forests: many trees vote
+
+A single tree is unstable: change a few training rows and the first question can change, and with it the whole tree. A **<Term id="random-forest">random forest</Term>**, introduced by Leo Breiman in 2001, turns this weakness into a strength. It is an <Term id="ensemble">ensemble</Term>:
+
+1. Build hundreds of trees. Each one learns from a **bootstrap sample**: as many rows as the data has, drawn at random with replacement. Each sample holds about 63 % of the distinct rows, some twice.
+2. At every split, each tree may only look at a random subset of the features (for classification, often the square root of the number of features).
+3. To predict, every tree votes, and the majority wins.
+
+The trees make different mistakes, and a vote averages the mistakes away. In the playground, choose **Random forest** and compare 1 tree with 60 trees: the boxy boundary smooths out, and the test accuracy usually rises.
+
+A forest also measures **feature importance**: how much each feature lowered the Gini impurity, summed over all splits of all trees. A bank can then say which inputs drive its risk score.
+
+**Gradient boosting** builds trees one after another instead of side by side. Each new small tree learns to fix the errors that the trees before it still make, and the final prediction adds them all up. Libraries such as XGBoost, LightGBM and CatBoost implement it.
+
+<Compare title="Two ways to combine trees" options={["Random forest", "Gradient boosting"]}
+  rows={[
+    ["How trees are built", "Side by side, each on its own bootstrap sample", "One after another, each fixing the errors left so far"],
+    ["Size of each tree", "Deep trees", "Small trees, often a few levels deep"],
+    ["How they combine", "Majority vote (or average)", "Sum of all trees, each scaled by a learning rate"],
+    ["More trees", "Does not cause overfitting; accuracy levels off and only time grows", "Can overfit: stop when the validation error stops falling"],
+    ["Tuning", "Works well with default settings", "Needs the learning rate, depth and number of trees tuned"],
+    ["Accuracy on tables", "Strong", "Often a little stronger once tuned"]
+  ]}
+  best={[0, -1, -1, 0, 0, 1]}
+  verdict="A random forest is the safe first try; gradient boosting usually wins once you take time to tune it." />
+
+<CodeCell title="four_classifiers.py">
+
+```python
+import numpy as np
+import matplotlib.pyplot as plt
+from sklearn.datasets import make_moons
+from sklearn.model_selection import train_test_split
+from sklearn.neighbors import KNeighborsClassifier
+from sklearn.svm import SVC
+from sklearn.tree import DecisionTreeClassifier
+from sklearn.ensemble import RandomForestClassifier
+
+X, y = make_moons(n_samples=300, noise=0.25, random_state=0)
+X_train, X_test, y_train, y_test = train_test_split(X, y, test_size=0.3, random_state=0)
+
+models = {
+    "k-NN, k = 5": KNeighborsClassifier(n_neighbors=5),
+    "linear SVM": SVC(kernel="linear", C=1.0),
+    "RBF SVM": SVC(kernel="rbf", C=1.0, gamma=2.0),
+    "decision tree, depth 4": DecisionTreeClassifier(max_depth=4, random_state=0),
+    "random forest, 100 trees": RandomForestClassifier(n_estimators=100, max_depth=6, random_state=0),
+}
+for name, model in models.items():
+    model.fit(X_train, y_train)
+    print(f"{name:26s} train {model.score(X_train, y_train):.2f}   test {model.score(X_test, y_test):.2f}")
+
+# decision regions on a grid, as in the playground
+xx, yy = np.meshgrid(np.linspace(-2, 3, 200), np.linspace(-1.5, 2, 200))
+grid = np.c_[xx.ravel(), yy.ravel()]
+fig, axes = plt.subplots(2, 2, figsize=(9, 7))
+for ax, name in zip(axes.ravel(), ["k-NN, k = 5", "RBF SVM", "decision tree, depth 4", "random forest, 100 trees"]):
+    z = models[name].predict(grid).reshape(xx.shape)
+    ax.contourf(xx, yy, z, alpha=0.3, cmap="cool")
+    ax.scatter(X_test[:, 0], X_test[:, 1], c=y_test, cmap="cool", s=12, edgecolor="k", linewidth=0.3)
+    ax.set_title(f"{name}: test {models[name].score(X_test, y_test):.2f}")
+plt.tight_layout()
+plt.show()
+```
+
+</CodeCell>
+
+A straight line cannot follow the moons, so the linear SVM fits the training data worst, at 0.83. k-NN, the RBF SVM and the forest all reach 0.97 on the test set. Change `max_depth`, `gamma` or `n_neighbors` and run it again. Lesson 30, The Python toolbox, explains the `fit`, `predict` and `score` pattern that every scikit-learn model shares.
+
+<UseCases title="Where these classifiers work" intro="Tables of numbers, small datasets and decisions that must be explained.">
+<UseCase sector="Finance" icon="💳" title="Card fraud checks" realtime impact="The answer is needed before the payment terminal shows 'approved'.">Tree ensembles score each card payment from features such as amount, merchant type, country and the time since the last payment.</UseCase>
+<UseCase sector="Finance" icon="🏦" title="Credit scoring" impact="Lenders must be able to explain why an application was refused.">Gradient-boosted trees and smaller, readable models estimate the risk that a loan is not repaid. Feature importance shows which inputs drive the score.</UseCase>
+<UseCase sector="Healthcare" icon="🩺" title="Risk scores from records" impact="Flags patients who may need a closer look.">Trees and forests on tabular patient data (age, lab values, history) estimate the risk of a condition. Simple, explainable models are common here.</UseCase>
+<UseCase sector="Manufacturing" icon="🏭" title="Quality control on sensor data" realtime impact="A bad part is pulled off the line before it is packed.">Random forests and SVMs classify parts as good or faulty from measurements such as temperature, vibration and dimensions.</UseCase>
+<UseCase sector="Retail" icon="🛒" title="Recommendations" impact="'Customers like you also bought' is a nearest-neighbour idea.">Nearest-neighbour search finds the customers or products most similar to the current one, and suggests what they liked.</UseCase>
+<UseCase sector="Automotive" icon="🚶" title="Classic pedestrian detection" impact="The method behind many early camera-based detectors.">HOG features and a linear SVM scan an image window by window. Lesson 13 shows how; deep networks have since taken over.</UseCase>
+</UseCases>
+
+## k-means clustering
+
+Now take the labels away. You have the purchase history of 10,000 customers, and you want to find groups of similar customers. Nobody can tell you the right groups, because there are none to copy. **<Term id="k-means">k-means</Term>** finds $k$ groups by itself, each around a centre.
+
+<Steps title="The k-means algorithm">
+<Step title="Start">Choose $k$ and place $k$ centres, for example on $k$ random data points.</Step>
+<Step title="Assign">Every point joins the cluster of its nearest centre.</Step>
+<Step title="Update">Every centre moves to the mean of the points in its cluster.</Step>
+<Step title="Repeat">Assign and update again, until no point changes its cluster.</Step>
+</Steps>
+
+Here it is on six numbers, 1, 2, 4, 8, 9 and 12, with $k = 2$ and a poor start at 2 and 4.
+
+<KMeansStepsAnimDiagram />
+
+<Columns>
+<Column>
+
+**Iteration 1.** Assign: 1 and 2 are closer to 2; 4, 8, 9 and 12 are closer to 4. Update: the centres move to $(1+2)/2 = 1.5$ and $(4+8+9+12)/4 = 8.25$.
+
+**Iteration 2.** Assign: point 4 is now 2.5 from the first centre and 4.25 from the second, so it switches. Update: $(1+2+4)/3 \approx 2.33$ and $(8+9+12)/3 \approx 9.67$.
+
+**Iteration 3.** Nothing changes, so k-means stops.
+
+</Column>
+<Column>
+
+<Callout type="math" title="What k-means minimizes">
+
+The within-cluster sum of squares adds up the squared distance from every point to its centre:
+
+$$
+\text{WCSS} = \sum_{i} \lVert \mathbf{x}_i - \mathbf{c}_{a(i)} \rVert^2
+$$
+
+where $a(i)$ is the cluster of point $i$. Here it falls from 106 to 33.25, 21.44 and finally 13.33. Each assign step and each update step can only lower it.
+
+</Callout>
+
+</Column>
+</Columns>
+
+k-means always stops, but not always at the best answer: a different start can end in different clusters. Libraries therefore run it several times from different starts and keep the result with the lowest WCSS.
+
+### Choosing k: the elbow
+
+More clusters always lower the WCSS; with one cluster per point it reaches 0. So plot the WCSS against $k$ and look for the **elbow**, the $k$ after which adding a cluster barely helps. In the demo, the 4 blobs preset shows a clear elbow at $k = 4$. Press Step to watch one assign or update at a time, or Play to run to the end.
+
+<KMeansDemo />
+
+Where k-means is used:
+
+- **Customer segments.** Group customers by spending, frequency and product mix, then design one offer per group.
+- **Colour quantization.** Treat every pixel as a point in red, green and blue, run k-means with $k = 16$, and repaint each pixel with its centre's colour. The image now needs only 16 colours. Try the image colours preset in the demo.
+- **Anchor boxes for detectors.** YOLOv2 ran k-means on the widths and heights of the boxes in its training data, with $1 - \text{IoU}$ as the distance, and used the 5 centres as its anchor shapes. Lesson 21, The YOLO family, explains anchors.
+
+<CodeCell title="kmeans_elbow.py">
+
+```python
+import warnings
+warnings.filterwarnings("ignore", category=RuntimeWarning)
+import matplotlib.pyplot as plt
+from sklearn.datasets import make_blobs
+from sklearn.cluster import KMeans
+
+X, _ = make_blobs(n_samples=300, centers=4, cluster_std=0.8, random_state=1)   # labels thrown away
+
+ks = range(1, 9)
+wcss = []
+for k in ks:
+    km = KMeans(n_clusters=k, n_init=10, random_state=0).fit(X)
+    wcss.append(km.inertia_)                      # inertia_ is the WCSS
+    print(f"k = {k}: WCSS = {km.inertia_:.0f}")
+
+km = KMeans(n_clusters=4, n_init=10, random_state=0).fit(X)
+fig, (a, b) = plt.subplots(1, 2, figsize=(10, 4))
+a.plot(list(ks), wcss, "o-"); a.set_xlabel("k"); a.set_ylabel("WCSS"); a.set_title("The elbow is at k = 4")
+b.scatter(X[:, 0], X[:, 1], c=km.labels_, cmap="tab10", s=12)
+b.scatter(*km.cluster_centers_.T, c="black", marker="x", s=120)
+b.set_title("k-means with k = 4")
+plt.show()
+```
+
+</CodeCell>
+
+<Exercise id="kmeans-step" title="One step of k-means">
+
+Write `kmeans_step(points, centres)`. `points` has one point per row (shape `(n, d)`) and `centres` one centre per row (shape `(k, d)`). Do one assign step and one update step, and return the new centres as a float array of shape `(k, d)`.
+
+- Assign every point to the nearest centre by Euclidean distance. If two centres are equally near, pick the one with the smaller index.
+- Move each centre to the mean of its points. If a centre has no points, it **keeps its old position**.
+
+<Starter>
+
+```python
+import numpy as np
+
+def kmeans_step(points, centres):
+    # your code here
+    return centres
+```
+
+</Starter>
+
+<Tests>
+
+```python
+P = np.array([[1], [2], [4], [8], [9], [12]], dtype=float)
+check(lambda: close(kmeans_step(P, np.array([[2.0], [4.0]])), [[1.5], [8.25]]), "from centres 2 and 4, one step gives 1.5 and 8.25")
+check(lambda: close(kmeans_step(P, np.array([[1.5], [8.25]])), [[7 / 3], [29 / 3]]), "the next step moves point 4 over: 7/3 and 29/3")
+check(lambda: close(kmeans_step(P, np.array([[2.0], [4.0], [100.0]])), [[1.5], [8.25], [100.0]]), "a centre with no points keeps its position")
+Q = np.array([[0, 0], [0, 2], [10, 0], [10, 2]], dtype=float)
+check(lambda: close(kmeans_step(Q, np.array([[1.0, 0.0], [9.0, 0.0]])), [[0, 1], [10, 1]]) and kmeans_step(Q, np.array([[1.0, 0.0], [9.0, 0.0]])).shape == (2, 2), "works in 2D and returns shape (k, d)")
+```
+
+</Tests>
+
+<Hint>`points[:, None, :] - centres[None, :, :]` has shape `(n, k, d)`. Square it and sum over the last axis to get all squared distances, then `argmin(axis=1)` gives each point's cluster.</Hint>
+
+<Hint>Start from `new = centres.astype(float).copy()`, then for each cluster `j` with at least one point, set `new[j] = points[assign == j].mean(axis=0)`.</Hint>
+
+<Solution>
+
+```python
+import numpy as np
+
+def kmeans_step(points, centres):
+    d = ((points[:, None, :] - centres[None, :, :]) ** 2).sum(axis=2)
+    assign = d.argmin(axis=1)
+    new = centres.astype(float).copy()
+    for j in range(len(centres)):
+        members = points[assign == j]
+        if len(members) > 0:
+            new[j] = members.mean(axis=0)
+    return new
+```
+
+</Solution>
+
+</Exercise>
+
+## Bag of words
+
+Every model so far needs a row of numbers. How do you feed it an email? The oldest answer is the **<Term id="bag-of-words">bag of words</Term>**: list every word that appears in your texts (the vocabulary), then describe each text by how often it uses each word. Grammar and word order are thrown away, as if the words were shaken in a bag.
+
+Three short sentences give a vocabulary of 8 words, in alphabetical order:
+
+<div data-wide className="overflow-x-auto">
+
+| Sentence | cat | chased | dog | log | mat | on | sat | the |
+|---|---|---|---|---|---|---|---|---|
+| the cat sat on the mat | 1 | 0 | 0 | 0 | 1 | 1 | 1 | 2 |
+| the dog sat on the log | 0 | 0 | 1 | 1 | 0 | 1 | 1 | 2 |
+| the cat chased the dog | 1 | 1 | 1 | 0 | 0 | 0 | 0 | 2 |
+
+</div>
+
+<Columns>
+<Column>
+
+To compare two texts, compare their vectors with the **cosine similarity**: 1 means the same direction (the same word mix), 0 means no word in common.
+
+Sentences 1 and 2 share "on", "sat" and "the" twice: the dot product is $1 + 1 + 2 \times 2 = 6$, and both vectors have length $\sqrt{8}$. Their cosine is $6 / 8 = 0.75$. Sentences 1 and 3 share "cat" and "the": $5 / (\sqrt{8}\sqrt{7}) \approx 0.67$.
+
+</Column>
+<Column>
+
+<Callout type="math" title="Cosine similarity">
+
+$$
+\cos(\mathbf{a}, \mathbf{b}) = \frac{\mathbf{a} \cdot \mathbf{b}}{\lVert \mathbf{a} \rVert \, \lVert \mathbf{b} \rVert}
+$$
+
+Dividing by the lengths means a long email and a short one with the same word mix still score high.
+
+</Callout>
+
+</Column>
+</Columns>
+
+Most of that similarity comes from "the", which says nothing about the topic. Two fixes are common. **Stop words**: drop very common words such as "the", "on" and "a". **<Term id="tf-idf">TF-IDF</Term>**: keep every word but weigh it by how rare it is across the texts.
+
+<Callout type="math" title="TF-IDF">
+
+For a word in a text, out of $N$ texts of which $\text{df}$ contain the word:
+
+$$
+\text{tf-idf} = \text{count in this text} \times \ln \frac{N}{\text{df}}
+$$
+
+"the" is in all 3 sentences: $\ln(3/3) = 0$, so it vanishes. "cat" is in 2: $\ln(3/2) \approx 0.41$. "mat" is in 1: $\ln 3 \approx 1.10$, the most telling word of sentence 1. With these weights, the cosine of sentences 1 and 2 drops from 0.75 to 0.19, and that of 1 and 3 from 0.67 to 0.10.
+
+</Callout>
+
+scikit-learn uses a smoothed version, $\ln \frac{1 + N}{1 + \text{df}} + 1$, which never reaches 0, so its numbers differ a little. Edit the sentences below, switch TF-IDF and stop words on and off, and type a message for the spam filter.
+
+<BagOfWordsDemo />
+
+### A tiny spam filter
+
+Once texts are vectors, any classifier works. The demo uses the simplest one, the **nearest centroid**: average the vectors of all spam messages into one centroid and all normal messages ("ham") into another, then give a new message the label of the centroid it is most similar to.
+
+The classic spam filters of the early 2000s used **naive Bayes**. It learns from counts how likely each word is in spam and in ham, then multiplies these probabilities for the words of a new message, as if the words were independent. That "naive" assumption is wrong for real language, yet the filter works well and trains in one pass over the data.
+
+<CodeCell title="bag_of_words.py">
+
+```python
+from sklearn.feature_extraction.text import CountVectorizer, TfidfVectorizer
+from sklearn.naive_bayes import MultinomialNB
+
+docs = ["the cat sat on the mat", "the dog sat on the log", "the cat chased the dog"]
+
+cv = CountVectorizer()
+counts = cv.fit_transform(docs)          # a sparse matrix: one row per text
+print(cv.get_feature_names_out())
+print(counts.toarray())
+
+tv = TfidfVectorizer()                    # smoothed idf, rows scaled to length 1
+T = tv.fit_transform(docs).toarray()
+print("cosine similarities with TF-IDF:\n", (T @ T.T).round(2))
+
+# word order is lost: these two get the same vector
+cv2 = CountVectorizer().fit(["dog bites man"])
+print(cv2.transform(["dog bites man", "man bites dog"]).toarray())
+
+# a tiny spam filter with naive Bayes
+texts = ["win a free prize now", "free money click now", "claim your free prize",
+         "lunch at noon tomorrow", "can you send the report", "meeting moved to monday"]
+labels = ["spam", "spam", "spam", "ham", "ham", "ham"]
+vec = CountVectorizer()
+nb = MultinomialNB().fit(vec.fit_transform(texts), labels)
+print(nb.predict(vec.transform(["free prize inside", "see you at the meeting"])))
+```
+
+</CodeCell>
+
+### The limits of a bag
+
+A bag of words forgets the order: "dog bites man" and "man bites dog" get exactly the same vector. It also treats every word as unrelated to every other, so "car" and "automobile" are as different as "car" and "banana". Lesson 26, Words as vectors, fixes the second problem with <Term id="embedding">embeddings</Term>, learned vectors in which similar words lie close together, and later lessons on attention take the order into account.
+
+The same idea works for images. The **<Term id="bag-of-visual-words">bag of visual words</Term>** clusters small image patches with k-means into a vocabulary of "visual words", then describes each image by how often each visual word appears. Lesson 13, Filters and features, shows it.
+
+<Quiz
+  id="bow-word-order"
+  question="With a plain bag of words, how similar are 'dog bites man' and 'man bites dog'?"
+  options={["Cosine similarity 0", "Cosine similarity about 0.5", "Cosine similarity 1, they are identical vectors", "It depends on TF-IDF"]}
+  answer={2}
+  explanation="Both sentences have one 'dog', one 'bites' and one 'man'. The bag keeps the counts and drops the order, so the two vectors are identical and their cosine is 1. TF-IDF changes the weights but not the order problem."
+/>
+
+<UseCases title="Where clustering and bag of words work" intro="Grouping without labels, and turning text into numbers.">
+<UseCase sector="Software" icon="📧" title="Spam filtering" realtime impact="Each message is sorted as it arrives.">Word-count features with naive Bayes or linear models were the backbone of early spam filters, and simple word features are still part of many filters.</UseCase>
+<UseCase sector="Software" icon="🎫" title="Support ticket routing" impact="Tickets reach the right team without someone reading each one first.">A TF-IDF vector of the ticket text and a linear classifier pick the queue: billing, delivery, technical problem.</UseCase>
+<UseCase sector="Retail" icon="👥" title="Customer segments" impact="One offer per group instead of one for everyone.">k-means groups customers by spending, visit frequency and product mix.</UseCase>
+<UseCase sector="Media" icon="🎨" title="Colour quantization" impact="An image with a small palette of k colours.">k-means on the pixel colours picks the k colours that represent the image best, for GIFs, posters or compression.</UseCase>
+<UseCase sector="Software" icon="🔎" title="Keyword search" impact="Ranks documents by the words you typed.">Search engines have long ranked pages with word-weighting formulas in the TF-IDF family, such as BM25.</UseCase>
+</UseCases>
+
+## Which model when
+
+<Compare title="The four supervised models side by side" options={["k-NN", "SVM", "Decision tree", "Random forest, boosting"]}
+  rows={[
+    ["Training", "None, just stores the data", "Linear: fast. RBF: slow beyond tens of thousands of rows", "Fast", "Medium: hundreds of trees"],
+    ["Prediction", "Slow on big data: compares with every stored point", "Linear: very fast. RBF: medium", "Very fast", "Fast"],
+    ["Data needed", "Small to medium, scaled features", "Linear: small to large. RBF: small to medium. Scaled features", "Any, no scaling", "Medium to large tables, no scaling"],
+    ["Curved boundaries", "Yes", "Only with a kernel such as RBF", "Yes, in boxes", "Yes, in many small boxes"],
+    ["Explainable", "Yes: \"these neighbours\"", "Linear: one weight per feature. RBF: hard", "Yes, readable rules", "Feature importance"],
+    ["Typical uses", "Recommendations, baselines", "Text, HOG features, small scientific and sensor datasets", "Rules people must check", "Risk scores, sensors, fraud, credit, competitions"]
+  ]}
+  best={[0, 2, 2, -1, 2, -1]}
+  verdict="For a table of data, start with a random forest or gradient boosting; switch to a shallow tree when people must read the rules." />
+
+k-means is the odd one out because it needs no labels. It trains and predicts fast, finds round groups, and its centres are easy to read. Use it for customer segments, colour palettes and anchor shapes.
+
+<Steps title="A quick decision flow">
+<Step title="Do you have labels?">No: cluster with k-means (choose $k$ with the elbow). Yes: go on.</Step>
+<Step title="Is it a table of numbers and categories?">Start with a random forest or gradient boosting. They need no scaling and handle mixed features.</Step>
+<Step title="Must people read every rule?">Use a shallow decision tree and accept a little less accuracy.</Step>
+<Step title="Few examples, well-chosen features?">Try an SVM (scale first), and k-NN as a quick baseline.</Step>
+<Step title="Is it text?">Bag of words or TF-IDF with a linear model or naive Bayes is a fast, strong baseline.</Step>
+<Step title="Raw images, sound or long text, with lots of data?">This is where neural networks win, from lesson 6, The artificial neuron, onward.</Step>
+</Steps>
+
+Accuracy alone can mislead when one class is rare, such as fraud. Lesson 15, Measuring a model, introduces precision, recall and F1 for that case.
+
+<KeyIdeas>
+
+- Supervised models learn from labelled rows; k-means finds groups without labels.
+- k-NN votes among the $k$ closest examples, an SVM draws the boundary with the widest margin (curved with a kernel), and a tree asks yes/no questions chosen by Gini impurity.
+- Distance-based models (k-NN, SVM, k-means) need scaled features; trees do not.
+- A random forest averages many randomized trees, and gradient boosting adds trees that fix earlier errors. Both are strong defaults for tables of data.
+- A bag of words turns text into word counts. TF-IDF weighs rare words up, but word order is lost.
+
+</KeyIdeas>

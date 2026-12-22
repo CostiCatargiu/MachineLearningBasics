@@ -1,0 +1,657 @@
+When a chat assistant's answer appears on your screen a few letters at a time, you are watching the loop of this lesson: each new piece is one token, chosen right after the one before. Chatbots such as ChatGPT, Claude and Gemini are built on a <Term id="llm">large language model</Term>, or LLM. An LLM is a <Term id="transformer">transformer</Term>, the network from lesson 27, Attention and transformers, made very large and trained on one task: predict the next <Term id="token">token</Term>. This lesson follows what happens when an LLM writes, and ends with a tiny language model in Python.
+
+## Tokens: pieces of words
+
+Before the model can read text, the text has to be cut into tokens. There are two extremes and a middle way:
+
+<Cards cols={3}>
+<Card title="Whole words" icon="📚">Lesson 26, Words as vectors: embeddings, split text at the spaces. Then "learn", "learns", "learned" and "learning" are four separate entries, plus every name, typo and new word. A word that is not in the list cannot be read at all.</Card>
+<Card title="Single characters" icon="🔤">The vocabulary is tiny, about a hundred symbols for English, and any text can be written with it. But a 1,000-word text has about 5,000 characters, and attention compares every token with every earlier token, so longer inputs cost much more. Each character also carries very little meaning on its own.</Card>
+<Card title="Subword tokens" icon="🧩">Real LLMs use something in between. Common words are one token. Rare words are split into a few common pieces.</Card>
+</Cards>
+
+<Columns>
+<Column>
+
+The usual method to find the pieces is <Term id="bpe">byte-pair encoding</Term> (BPE). It was first a method for compressing data. It learns its pieces from a training text in four steps:
+
+1. Start with every character as its own token.
+2. Count every pair of neighbouring tokens in the text.
+3. Merge the most frequent pair into one new token, and add it to the vocabulary.
+4. Repeat steps 2 and 3 until the vocabulary has the size you want.
+
+The tokenizer saves its list of merges. To split new text, it applies the same merges in the same order.
+
+</Column>
+<Column>
+
+<Steps title="Byte-pair encoding on a tiny text">
+<Step title="Start from characters">
+
+The training text is "hug hug hugs bug bugs". Merges happen inside words, so we only look at the four words. The starting vocabulary is the five characters h, u, g, s and b.
+
+</Step>
+<Step title="Merge 1: u + g">
+
+Count the pairs: "h u" appears 3 times (in hug, hug and hugs), "u g" 5 times, "g s" 2 times and "b u" 2 times. The winner is "u g". It becomes the new token "ug". The words are now h·ug, h·ug, h·ug·s, b·ug and b·ug·s, where the dot separates tokens.
+
+</Step>
+<Step title="Merge 2: h + ug">
+
+Count again: "h ug" appears 3 times, "ug s" 2 times and "b ug" 2 times. Merge "h ug" into "hug". The words are hug, hug, hug·s, b·ug and b·ug·s.
+
+</Step>
+<Step title="Merge 3: b + ug">
+
+Now "b ug" appears 2 times, more than any other pair. Merge it into "bug". The words are hug, hug, hug·s, bug and bug·s. Every remaining pair appears only once, so we stop here. The vocabulary has 8 tokens: h, u, g, s, b, ug, hug and bug.
+
+</Step>
+<Step title="Split a new word">
+
+The word "hugs" becomes hug·s, 2 tokens. A word the tokenizer never saw, such as "mug", still works: m·ug. Only a character that is missing from the vocabulary would be a problem.
+
+</Step>
+</Steps>
+
+</Column>
+</Columns>
+
+The tokenizer below learned its merges from a few paragraphs, in your browser.
+
+<TokenizerDemo />
+
+<Columns>
+<Column>
+
+Real tokenizers start from the 256 possible byte values instead of characters. Every text in every language, and every emoji, is a sequence of bytes, so nothing is ever missing. They learn tens of thousands to a few hundred thousand merges from huge amounts of text. GPT-2, for example, has 50,257 tokens.
+
+A space usually belongs to the word after it, so " cat" with a space and "cat" without one are different tokens.
+
+<Callout type="info" title="How many tokens is a text?">
+
+A common rule of thumb for English is that one token is about three quarters of a word, so 100 tokens are roughly 75 words. This is only approximate. It depends on the tokenizer, and other languages and computer code often need more tokens per word.
+
+</Callout>
+
+</Column>
+<Column>
+
+<Callout type="exercise" title="Experiments">
+
+1. Set the number of merges to 0. How many tokens does the text have, compared with its number of characters?
+2. Move the slider up slowly and watch the merges list. Which pairs are merged first, and why those?
+3. Move the slider to the right end. At the end of your text, type a space and a word from the training text, such as "learning". Then type a space and a long word that is not in it, such as "unbelievable". Which one becomes a single token?
+4. Try the last example button. Why do some characters turn into two or more tokens shown like `<c3>`?
+
+</Callout>
+
+</Column>
+</Columns>
+
+### What the model actually receives
+
+The model never sees letters. The tokenizer replaces each token with its number in the vocabulary, its **token id**, and only this list of whole numbers goes into the network. With GPT-2's tokenizer:
+
+| Text piece | "The" | " cat" | " sat" | " on" | " the" |
+|---|---|---|---|---|---|
+| Token id | 464 | 3797 | 3332 | 319 | 262 |
+
+Each id then picks one row of the embedding table, as in lesson 26. Two details follow from this:
+
+- " the" with a space (262) and "The" with a capital letter (464) are unrelated numbers. The model has to learn from examples that they mean nearly the same thing.
+- A whole word is often one id. In GPT-2's vocabulary, " strawberry" is the single token 41236. The model receives one number, not ten letters, so a question such as "how many r's are in strawberry?" asks about something it never saw directly.
+
+<Callout type="warning" title="Common mistake">
+
+Thinking the model reads words or letters the way you do. It reads token ids. Spelling, counting letters and reversing words are hard for it, because the letters are hidden inside the tokens.
+
+</Callout>
+
+## Predicting the next token
+
+Now the model itself. It turns the token ids into <Term id="embedding">embeddings</Term> (lesson 26), and its transformer blocks let every token gather information from the tokens before it (lesson 27). At the last position, the final layer outputs one <Term id="logit">logit</Term> for every token in the vocabulary: 50,257 numbers for GPT-2.
+
+<Term id="softmax">Softmax</Term>, from lesson 7, Loss functions and softmax, turns the logits into probabilities that add up to 1. This is <Term id="next-token">next-token prediction</Term>: the model's whole output is one probability for each possible next token.
+
+<LlmLoopDiagram />
+
+<Columns>
+<Column>
+
+To write text, the model repeats this step in a loop:
+
+1. Split the prompt into tokens.
+2. Run the model on all tokens so far and get the probabilities for the next token.
+3. Choose one token, using one of the rules in the next section.
+4. Append it to the tokens and go back to step 2.
+5. Stop when the model chooses a special "end of text" token, or when a length limit is reached.
+
+Each new token becomes part of the input for the next one. This is called **autoregressive** generation. The model never writes a whole sentence at once. Everything it writes comes from repeating this one step.
+
+</Column>
+<Column>
+
+<Callout type="math" title="Probabilities of tokens and of whole texts">
+
+Write the tokens so far as $x_1, \dots, x_t$ and the logits from the last layer as $z_1, \dots, z_V$, one per vocabulary token. $V$ is the vocabulary size. The probability that the next token is token $i$ is
+
+$$
+P(x_{t+1} = i \mid x_1, \dots, x_t) = \frac{e^{z_i}}{\sum_{j=1}^{V} e^{z_j}}
+$$
+
+The bar $\mid$ reads "given": the probability of the next token, given the tokens before it.
+
+The probability of a whole text is the product of these one-step probabilities:
+
+$$
+\begin{aligned}
+P(x_1, x_2, \dots, x_n) = {} & P(x_1) \cdot P(x_2 \mid x_1) \\
+& \cdot P(x_3 \mid x_1, x_2) \cdots P(x_n \mid x_1, \dots, x_{n-1})
+\end{aligned}
+$$
+
+For example, if $P(\text{the}) = 0.05$, $P(\text{cat} \mid \text{the}) = 0.02$ and $P(\text{sat} \mid \text{the cat}) = 0.1$, then $P(\text{the cat sat}) = 0.05 \cdot 0.02 \cdot 0.1 = 0.0001$.
+
+</Callout>
+
+</Column>
+</Columns>
+
+The animation runs this loop with the small word model of the demo in the next section.
+
+<GenerationAnimDiagram />
+
+### Why long answers take time: the key-value cache
+
+The loop above has a hidden cost. To get token 51, the model is run on the prompt plus 50 tokens. To get token 52, on the prompt plus 51 tokens, and so on. Run naively, every step repeats almost all the work of the step before.
+
+<KvCacheAnimDiagram />
+
+<Columns>
+<Column>
+
+The causal mask from lesson 27 saves this. A token only looks at itself and the tokens to its left, so its keys and values never change when later tokens arrive. The model can store them once and reuse them. This store is the <Term id="kv-cache">key-value cache</Term>, or KV cache.
+
+With the cache, each step runs only the newest token through the layers. Its query is compared with all the stored keys, and its output mixes all the stored values. Nothing is lost: the result is exactly the same as running everything again.
+
+</Column>
+<Column>
+
+<Steps title="A 400-token answer to a 100-token prompt">
+<Step title="Without a cache">
+
+Step 1 runs 100 tokens, step 2 runs 101, and step 400 runs 499. In total $100 + 101 + \dots + 499 = 119{,}800$ token runs.
+
+</Step>
+<Step title="With a cache">
+
+Step 1 runs the 100 prompt tokens and stores their keys and values. Each of the 399 later steps runs 1 token. In total $100 + 399 = 499$ token runs, 240 times fewer.
+
+</Step>
+</Steps>
+
+</Column>
+</Columns>
+
+The cache costs memory. Every layer stores one key and one value vector per token. GPT-2 small, for example, has 12 layers with vectors of 768 numbers, so each token adds $2 \cdot 12 \cdot 768 = 18{,}432$ numbers. Stored as 16-bit numbers, 2 bytes each, that is about 37 KB per token, and about 38 MB for GPT-2's full window of 1,024 tokens. Larger models with longer windows need gigabytes, which is one reason long conversations are expensive to serve.
+
+<InShort>The KV cache stores the keys and values of earlier tokens, so each new token costs one pass of one token instead of a pass over the whole text.</InShort>
+
+<Callout type="warning" title="It still slows down a little">
+
+Even with the cache, the new token attends to every earlier token. Token 1,000 compares its query with 999 stored keys, token 10 with only 9. So each token of a long answer, or of a long chat, costs a bit more than the one before.
+
+</Callout>
+
+### How fast is fast enough?
+
+Apps show the answer while it is being written, token by token, because you can start reading at once. The numbers below are example values, using the rule of thumb of three quarters of a word per token.
+
+<Steps title="Tokens per second to keep ahead of a reader">
+<Step title="Your reading speed">
+
+Take a reader at 250 words per minute, an example value. That is $250 / 60 \approx 4.17$ words per second.
+
+</Step>
+<Step title="Convert to tokens">
+
+At 0.75 words per token, $4.17 / 0.75 \approx 5.6$ tokens per second. A model that writes faster than this stays ahead of you.
+
+</Step>
+<Step title="A whole answer">
+
+A 300-word answer is about $300 / 0.75 = 400$ tokens. At an example speed of 50 tokens per second the model needs $400 / 50 = 8$ seconds, while reading it takes you $300 / 250 = 1.2$ minutes, or 72 seconds.
+
+</Step>
+</Steps>
+
+<InShort>Each token is one trip through the loop, and the loop only has to beat your reading speed.</InShort>
+
+<UseCases title="Where next-token prediction writes for you" intro="The same loop, with different prompts and different stopping rules.">
+<UseCase sector="Software" icon="💬" title="Chat assistants" realtime impact="You read the answer while it is still being written.">The app sends the conversation to the model and streams each token to your screen as soon as it is chosen. It stops at the end-of-text token.</UseCase>
+<UseCase sector="Software" icon="⌨️" title="Code completion" realtime impact="Suggests the rest of a line or a whole function as you type.">An editor sends the code around your cursor as the prompt. The model continues it for a few lines, and you accept the suggestion with one key or keep typing.</UseCase>
+<UseCase sector="Phones" icon="📱" title="Autocomplete and smart replies" realtime impact="Saves typing on a small screen.">A small language model on the phone proposes the next word or a short reply. It has to answer within the time between two key presses.</UseCase>
+<UseCase sector="Media" icon="📝" title="Summarization" impact="Turns a long report or meeting transcript into a few lines.">The document goes into the context window with an instruction such as "Summarize in five bullet points", and the model writes the summary token by token.</UseCase>
+<UseCase sector="Finance" icon="📧" title="Drafting customer replies" impact="A person reviews a draft instead of writing from scratch.">Support teams let a model draft an answer from the customer's message and the help pages, then an agent checks and edits it before sending.</UseCase>
+</UseCases>
+
+<Quiz
+  id="generation-loop"
+  question="An LLM has written the first 50 tokens of its answer. How does it produce token 51?"
+  options={["It runs the model on the prompt plus those 50 tokens, gets a probability for every token in the vocabulary, and picks one", "It looks up the next token in a stored copy of its training text", "It planned all tokens of the answer at the start and now reads out number 51", "It looks only at token 50"]}
+  answer={0}
+  explanation="Generation is a loop. Each step runs the model on everything so far and outputs one probability distribution over the whole vocabulary. One token is chosen from it and appended."
+/>
+
+## Choosing the next token
+
+The model gives probabilities. A separate rule decides which token to take, and the rule changes the text a lot.
+
+There are two basic rules:
+
+- **Greedy decoding** always takes the most likely token, so it gives the same output every time. It also tends to repeat itself: once the text returns to a context it has seen, the same choices follow, and it can loop forever.
+- **Sampling** draws a token at random, with the model's probabilities: a token with probability 0.3 is chosen 3 times out of 10. The text is more varied. But tens of thousands of unlikely tokens can add up to a noticeable share, and one odd choice can send the text off course.
+
+Three settings control sampling:
+
+- <Term id="temperature">Temperature</Term> $T$ divides every logit by $T$ before the softmax, as in the softmax demo of lesson 7.
+- **Top-k** keeps only the $k$ most likely tokens.
+- **Top-p**, also called nucleus sampling, keeps the most likely tokens until their probabilities add up to at least $p$.
+
+Top-k and top-p set the other tokens to 0 and rescale the kept ones so that they add up to 1.
+
+<Compare title="Four ways to choose the next token, on the logits (2, 1, 0.1)" options={["Greedy", "Sampling, temperature T", "Top-k sampling", "Top-p sampling"]}
+  rows={[["Rule", "Take the most likely token", "Divide the logits by T, then draw", "Keep the k most likely tokens, then draw", "Keep the most likely tokens until they add up to p, then draw"], ["Example probabilities (T = 1: 0.659, 0.242, 0.099)", "Token 1 every time", "T = 2: 0.502, 0.304, 0.194; T = 0.5: 0.864, 0.117, 0.019", "k = 2: 0.731, 0.269, 0", "p = 0.9: 0.731, 0.269, 0 (the first two add up to 0.901)"], ["Same output every run", "Yes", "No (T close to 0 behaves like greedy)", "No", "No"], ["Main risk", "Repeats itself, can loop forever", "Below 1: safer but repetitive; above 1: flatter, and the text rambles", "A fixed k is too many when the model is sure and too few when it is not", "When the model is unsure, it still keeps many tokens"], ["Tokens kept", "1", "All", "Always k", "One or two when the model is sure, hundreds when it is unsure"]]}
+  best={[-1, -1, -1, -1, 3]} verdict="Chat apps usually combine a temperature around 1 or a bit lower with top-p or top-k." />
+The demo below uses a much smaller model than an LLM. It counts which words follow which in about 400 words of simple sentences, and predicts the next word from the last two. The loop and the sampling rules are the same.
+
+<NextTokenDemo />
+
+<Columns>
+<Column>
+
+<Callout type="exercise" title="Experiments">
+
+1. With the prompt "the cat", click Greedy. What happens after a few sentences? Why does greedy decoding repeat itself?
+2. Click Reset, set the temperature to 2 and click Generate 20. Then try a temperature of 0.3. How does the text change?
+3. Keep the temperature at 2 and set top-k to 3. Then switch top-k off and set top-p to 0.5. Is the text readable again? Look at how many words each setting keeps.
+4. Click Reset, then Generate 20, twice. Do you get the same text? Now change the seed.
+
+</Callout>
+
+<Quiz
+  id="temperature-effect"
+  question="You lower the temperature from 1 to 0.2 and keep everything else the same. What happens to the next-token probabilities?"
+  options={["They get closer to equal", "The most likely token gets an even larger share", "They no longer add up to 1", "The order of the tokens changes"]}
+  answer={1}
+  explanation="Dividing the logits by 0.2 makes the gaps between them 5 times larger. After softmax, the largest logit takes most of the probability. The order stays the same, and the probabilities still add up to 1."
+/>
+
+</Column>
+<Column>
+
+<Callout type="math" title="Temperature, top-k and top-p">
+
+With logits $z_1, \dots, z_V$ and temperature $T \gt 0$:
+
+$$
+p_i = \frac{e^{z_i / T}}{\sum_{j=1}^{V} e^{z_j / T}}
+$$
+
+For the logits $(2, 1, 0.1)$:
+
+| $T$ | $p_1$ | $p_2$ | $p_3$ |
+|---|---|---|---|
+| 0.5 | 0.864 | 0.117 | 0.019 |
+| 1 | 0.659 | 0.242 | 0.099 |
+| 2 | 0.502 | 0.304 | 0.194 |
+
+As $T$ goes to 0, all probability goes to the largest logit. As $T$ grows, every $p_i$ approaches $1/V$. Dividing by $T$ never changes the order of the tokens.
+
+**Top-k** and **top-p** choose a set $S$ of tokens to keep, then rescale:
+
+$$
+p'_i = \begin{cases} \dfrac{p_i}{\sum_{j \in S} p_j} & \text{if } i \in S \\[2mm] 0 & \text{otherwise} \end{cases}
+$$
+
+For top-k, $S$ holds the $k$ tokens with the largest $p_i$. For top-p, $S$ is the smallest set of most likely tokens with $\sum_{j \in S} p_j \ge p$.
+
+</Callout>
+
+</Column>
+</Columns>
+
+### One step with every number
+
+Here is one full step, from logits to the chosen token, with a temperature and top-p together. The prompt is "The weather today is". The six logits are example values for six of the vocabulary's tokens; a real model computes one for every token. The settings are $T = 0.7$ and $p = 0.9$.
+
+<SamplingStepAnimDiagram />
+
+<Steps title="From logits to the next token">
+<Step title="Logits">
+
+The model gives sunny 3.0, cloudy 2.4, rainy 2.0, cold 1.2, purple -1.0 and banana -2.5. Logits can be any number, also negative.
+
+</Step>
+<Step title="Divide by the temperature">
+
+Divide each by $T = 0.7$: 4.29, 3.43, 2.86, 1.71, -1.43 and -3.57. The gap between sunny and cloudy grew from 0.6 to 0.86.
+
+</Step>
+<Step title="Softmax">
+
+$e^{4.29} \approx 72.65$, $e^{3.43} \approx 30.83$, $e^{2.86} \approx 17.41$, $e^{1.71} \approx 5.55$, $e^{-1.43} \approx 0.24$ and $e^{-3.57} \approx 0.03$. They add up to 126.72. Dividing by the sum gives the probabilities 0.573, 0.243, 0.137, 0.044, 0.002 and 0.000.
+
+</Step>
+<Step title="Top-p cut">
+
+Add the probabilities from the largest: 0.573, then 0.817, then 0.954. The total first reaches 0.9 at rainy, so sunny, cloudy and rainy stay and the other three get 0.
+
+</Step>
+<Step title="Rescale">
+
+The kept ones add up to 0.954. Divide each by it: 0.601, 0.255 and 0.144. They add up to 1 again.
+
+</Step>
+<Step title="Sample">
+
+Lay the three on a line from 0 to 1: sunny covers 0 to 0.601, cloudy 0.601 to 0.856, rainy 0.856 to 1. Draw a random number, here 0.7. It falls in cloudy's part, so the text becomes "The weather today is cloudy". Another draw might give sunny, and greedy decoding would always give sunny.
+
+</Step>
+</Steps>
+
+<Callout type="tip" title="Why the order of the steps matters">
+
+Temperature changes the logits, so it runs before softmax. Top-k and top-p cut the probabilities, so they run after it. With $T = 1$ instead of 0.7, the top-p cut at 0.9 still keeps three words, but with 0.522, 0.286 and 0.192: rainy is chosen more often.
+
+</Callout>
+
+## The context window
+
+An LLM can only look at a limited number of tokens at once: its <Term id="context-window">context window</Term>. GPT-3, from 2020, had a context window of 2,048 tokens. Some recent models accept hundreds of thousands. Anything outside the window does not exist for the model.
+
+<Columns>
+<Column>
+
+In a chat, more than your message goes into the window:
+
+- a **system message**: instructions from the app maker that you usually don't see, such as "You are a helpful assistant";
+- the whole chat history so far, both your messages and the model's answers;
+- documents or code you paste in;
+- the answer the model is writing right now.
+
+The model itself keeps nothing between messages. Each time you send a message, the app sends the conversation so far again. When a conversation gets longer than the window, the app has to drop or shorten older parts, and the model can no longer see them.
+
+</Column>
+<Column>
+
+Length also has a cost. The attention part of a transformer compares every token with every earlier token, so its work grows with the square of the length. Online services usually charge per token, for the input and for the output, so a long prompt costs more and takes longer.
+
+<Callout type="math" title="How attention work grows with length">
+
+With a causal mask, token $t$ attends to $t$ tokens: itself and the $t - 1$ before it. For a text of $n$ tokens, one attention head in one layer computes
+
+$$
+1 + 2 + \dots + n = \frac{n(n+1)}{2}
+$$
+
+scores. For $n = 1{,}000$ that is $500{,}500$. For $n = 100{,}000$ it is about 5 billion, 10,000 times more for 100 times the length.
+
+</Callout>
+
+</Column>
+</Columns>
+
+### A window budget in numbers
+
+The window is shared. Take a model with a window of 8,192 tokens, an example size, and a chat in which you pasted a report.
+
+<ContextBudgetDiagram />
+
+<Steps title="Where the 8,192 tokens go">
+<Step title="Fixed parts">
+
+The system message takes 300 tokens and the pasted report 4,400. At three quarters of a word per token, the report is about 3,300 words.
+
+</Step>
+<Step title="The conversation">
+
+Earlier messages, yours and the model's, take 2,500 tokens. Together: $300 + 4{,}400 + 2{,}500 = 7{,}200$ tokens.
+
+</Step>
+<Step title="Room for the answer">
+
+$8{,}192 - 7{,}200 = 992$ tokens are left, about 740 words. A longer answer would be cut off, or the app must drop something first.
+
+</Step>
+<Step title="The chat goes on">
+
+1,500 more tokens of messages arrive. To make room, the app drops the oldest 1,500 tokens of history. If you set a rule in your first message, such as "always answer in French", the model may no longer see it.
+
+</Step>
+</Steps>
+
+<Callout type="warning" title="Common mistake">
+
+Assuming the model remembers the whole conversation. It only sees what is in the window right now. If an early instruction matters, repeat it, or put it where the app keeps it, such as a system message or the start of a new chat.
+
+</Callout>
+
+## A tiny language model in code
+
+A **bigram model** is the simplest language model. It predicts the next word from the current word only, using counts: how often does each word follow "the" in the training text? Divide the counts by their total and you have probabilities.
+
+The demo above used the last two words. LLMs use thousands of tokens and a transformer, but generate in the same loop.
+
+<CodeCell title="bigram_model.py">
+
+```python
+import numpy as np
+
+text = """the cat sat on the mat . the dog sat on the rug .
+the cat likes the sun . the dog likes the park .
+the cat and the dog play in the park . the sun is warm ."""
+
+words = text.split()                      # word-level tokens
+vocab = sorted(set(words))
+index = {w: i for i, w in enumerate(vocab)}
+V = len(vocab)
+
+# counts[a, b] = how often word b follows word a
+counts = np.zeros((V, V))
+for a, b in zip(words[:-1], words[1:]):
+    counts[index[a], index[b]] += 1
+
+# add a small count to every pair, so that no word has probability exactly 0
+counts += 0.01
+probs = counts / counts.sum(axis=1, keepdims=True)   # each row adds up to 1
+
+print(V, "words in the vocabulary")
+row = probs[index["the"]]
+print("most likely words after 'the':")
+for i in np.argsort(row)[::-1][:5]:
+    print(f"  {vocab[i]:5s} {row[i]:.3f}")
+```
+
+</CodeCell>
+
+The next cell uses the model from the cell above. The logits are the logarithms of the probabilities, so softmax with $T = 1$ gives back the same probabilities. Each temperature starts from the same seed, so the differences come from $T$ alone.
+
+<CodeCell title="generate.py">
+
+```python
+import numpy as np
+
+def generate(start, n, T, rng):
+    out = [start]
+    for _ in range(n):
+        logits = np.log(probs[index[out[-1]]])     # scores for the next word
+        z = logits / T                              # temperature
+        p = np.exp(z - z.max())
+        p = p / p.sum()                             # softmax
+        out.append(vocab[rng.choice(V, p=p)])       # sample one word
+    return " ".join(out)
+
+for T in [0.5, 1.0, 1.5]:
+    rng = np.random.default_rng(0)
+    print(f"T = {T}")
+    for _ in range(3):
+        print("   ", generate("the", 12, T, rng))
+```
+
+</CodeCell>
+
+At $T = 0.5$ the samples stick to the most common phrases. At $T = 1.5$ the word pairs that never appeared in the text, which only have the tiny added count, get chosen more often, and the text stops making sense.
+
+<Exercise id="sample-probs" title="Softmax with temperature">
+
+Write `sample_probs(logits, temperature)`. `logits` is a 1D numpy array and `temperature` is a positive number. Return the probabilities $\text{softmax}(\text{logits} / T)$ as a numpy array of the same length. Subtract the largest value before you call `np.exp`, so that large logits don't overflow.
+
+<Starter>
+
+```python
+import numpy as np
+
+def sample_probs(logits, temperature):
+    z = np.asarray(logits, dtype=float)
+    # your code here
+    return np.zeros_like(z)
+```
+
+</Starter>
+
+<Tests>
+
+```python
+zt = np.array([2.0, 1.0, 0.1])
+check(lambda: close(sample_probs(zt, 1.0).sum(), 1), "the probabilities add up to 1")
+check(lambda: close(sample_probs(zt, 1.0), [0.659001, 0.242433, 0.098566], tol=1e-4), "T = 1 gives the plain softmax, about 0.659, 0.242 and 0.099")
+check(lambda: sample_probs(zt, 0.5).max() > sample_probs(zt, 1.0).max(), "a lower temperature makes the largest probability larger")
+check(lambda: close(sample_probs(zt, 1000.0), [1/3, 1/3, 1/3], tol=1e-2), "a very high temperature gives nearly equal probabilities")
+check(lambda: close(sample_probs(np.array([1000.0, 1001.0]), 0.5).sum(), 1), "large logits with a low temperature work without overflow")
+```
+
+</Tests>
+
+<Hint>Divide first: `z = np.asarray(logits, dtype=float) / temperature`.</Hint>
+
+<Hint>Then `z = z - z.max()`, `e = np.exp(z)` and return `e / e.sum()`.</Hint>
+
+<Solution>
+
+```python
+import numpy as np
+
+def sample_probs(logits, temperature):
+    z = np.asarray(logits, dtype=float) / temperature
+    z = z - z.max()
+    e = np.exp(z)
+    return e / e.sum()
+```
+
+</Solution>
+
+</Exercise>
+
+<Exercise id="top-k" title="Top-k filtering">
+
+Write `top_k_filter(probs, k)`. `probs` is a 1D numpy array of probabilities, all different, that add up to 1. Keep the `k` largest probabilities in their places, set all others to 0, and divide by the sum of the kept ones so that the result adds up to 1 again. If `k` is at least the length of `probs`, return the probabilities unchanged.
+
+<Starter>
+
+```python
+import numpy as np
+
+def top_k_filter(probs, k):
+    probs = np.asarray(probs, dtype=float)
+    # your code here
+    return probs
+```
+
+</Starter>
+
+<Tests>
+
+```python
+pk = np.array([0.1, 0.4, 0.2, 0.3])
+check(lambda: close(top_k_filter(pk, 2).sum(), 1), "the result adds up to 1")
+check(lambda: np.count_nonzero(top_k_filter(pk, 2)) == 2, "k = 2 leaves exactly 2 probabilities that are not 0")
+check(lambda: close(top_k_filter(pk, 2), [0, 4/7, 0, 3/7]), "k = 2 keeps 0.4 and 0.3 in their places and rescales them to 4/7 and 3/7")
+check(lambda: close(top_k_filter(pk, 1), [0, 1, 0, 0]), "k = 1 puts all the probability on the most likely token")
+check(lambda: close(top_k_filter(pk, 4), pk) and close(top_k_filter(pk, 10), pk), "k at least the length returns the probabilities unchanged")
+```
+
+</Tests>
+
+<Hint>`np.argsort(probs)` gives the indices from the smallest to the largest probability. `np.argsort(probs)[::-1][:k]` gives the indices of the `k` largest.</Hint>
+
+<Hint>Make `out = np.zeros_like(probs)`, copy the kept entries with `out[keep] = probs[keep]`, and return `out / out.sum()`.</Hint>
+
+<Solution>
+
+```python
+import numpy as np
+
+def top_k_filter(probs, k):
+    probs = np.asarray(probs, dtype=float)
+    if k >= len(probs):
+        return probs.copy()
+    keep = np.argsort(probs)[::-1][:k]    # indices of the k largest
+    out = np.zeros_like(probs)
+    out[keep] = probs[keep]
+    return out / out.sum()
+```
+
+</Solution>
+
+</Exercise>
+
+## Recap: one answer, start to finish
+
+Here are all the pieces of this lesson working together once, for the prompt "The weather today is" sent to a GPT-2-sized model.
+
+<Steps title="One answer, start to finish">
+<Step title="Tokenize">
+
+The text becomes token ids, here 464, 6193, 1909 and 318. Only these 4 numbers go into the model.
+
+</Step>
+<Step title="Run the prompt">
+
+The model runs all 4 tokens through its layers at once. It stores their keys and values in the KV cache and outputs 50,257 logits for the next position.
+
+</Step>
+<Step title="Choose a token">
+
+Divide the logits by the temperature, apply softmax, cut with top-p, rescale and draw. With the example numbers of the section "One step with every number", the draw 0.7 gave " cloudy".
+
+</Step>
+<Step title="Append and repeat">
+
+" cloudy" becomes token 5. The next step runs only this one token, reads the 4 stored keys and values, and gives new logits.
+
+</Step>
+<Step title="Stop">
+
+The loop ends when the model draws GPT-2's end-of-text token, id 50256, or when the app's length limit or the window of 1,024 tokens is reached.
+
+</Step>
+</Steps>
+
+<Quiz
+  id="kv-cache"
+  question="An LLM uses a key-value cache. It has written 300 tokens of an answer. What does it run through its layers to get token 301?"
+  options={["The prompt and all 300 tokens, from scratch", "Only token 300, which attends to the stored keys and values of all earlier tokens", "Only token 300, without looking at earlier tokens", "Nothing: token 301 was computed together with the prompt"]}
+  answer={1}
+  explanation="The keys and values of earlier tokens never change because of the causal mask, so they are stored. Each step runs only the newest token, and its attention still reads every stored key and value."
+/>
+
+<KeyIdeas>
+
+- An LLM is a large transformer trained to predict the next token. Chatbots are built on one.
+- Text is split into subword tokens. Byte-pair encoding starts from single bytes or characters and repeatedly merges the most frequent pair. In English, one token is roughly three quarters of a word.
+- For each step, the model outputs one logit per vocabulary token, and softmax turns them into probabilities. Text is generated one token at a time, and each new token is appended to the input.
+- Greedy decoding takes the most likely token and tends to repeat itself. Sampling with a temperature, top-k or top-p trades predictability for variety.
+- The model only sees its context window: system message, chat history and its own answer all count, and longer inputs cost more.
+
+</KeyIdeas>

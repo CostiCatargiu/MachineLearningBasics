@@ -1,0 +1,766 @@
+A drone that follows a cyclist, or a camera that counts people at a stadium gate, must find every object in a frame before the next frame arrives. One-stage detectors were designed for that deadline.
+
+A two-stage detector looks at an image twice: once to propose regions, once to classify each of them. A <Term id="one-stage-detector">one-stage detector</Term> skips the proposals and predicts classes and boxes at every position of the image in a single pass of one network. This lesson shows how that works in YOLO, SSD and RetinaNet, and how newer detectors drop anchors and even non-maximum suppression.
+
+## One pass instead of two
+
+<Columns>
+<Column>
+
+In lesson 17, Two-stage detectors, Faster R-CNN first finds a few hundred regions that may hold an object, then runs a second network head on each region. The second stage costs time for every proposal.
+
+A one-stage detector turns detection into one big prediction problem. The network outputs a fixed-size block of numbers. Every position of that block describes the boxes and classes near one spot of the image. Turning this block into a list of detections only needs a score threshold and non-maximum suppression (NMS) from lesson 16, Object detection.
+
+</Column>
+<Column>
+
+<Cards cols={2}>
+<Card title="Speed" icon="⏱️">A video at 30 frames per second leaves $1000 / 30 \approx 33$ milliseconds per frame. One pass with no per-region work fits that budget more easily.</Card>
+<Card title="Fixed cost" icon="📏">The network does the same work for an empty road and for a busy crossing. Only the cheap post-processing grows with the number of objects.</Card>
+<Card title="Simple to deploy" icon="🧩">One network, trained with one loss, exported as one model. No proposal sampling or region cropping in between.</Card>
+<Card title="Small hardware" icon="🚗">Cars, phones, drones and robots run detectors on small chips with a limited power budget. One-stage detectors are the usual choice there.</Card>
+</Cards>
+
+</Column>
+</Columns>
+
+The price, for a long time, was accuracy: the first one-stage detectors missed more small objects and placed boxes less precisely. The rest of this lesson follows the ideas that closed that gap.
+
+<UseCases title="Where one-stage detectors run" intro="Live video, small chips and a fixed time per frame: the setting one-stage detectors were built for.">
+<UseCase sector="Automotive" icon="🚗" title="Driver assistance" realtime impact="At 30 frames per second, each frame has about 33 ms, every time.">Cameras behind the windscreen detect cars, pedestrians, cyclists and traffic signs on a small chip in the car. The fixed cost per frame matters: a busy crossing must not take longer than an empty road.</UseCase>
+<UseCase sector="Robotics" icon="🛸" title="Drones" realtime impact="The drone reacts to what it sees without a connection to a server.">A detector on the drone's own processor finds the person or vehicle it follows, or obstacles in its path. Every watt spent on computing is flight time lost, so small one-stage models are the usual choice.</UseCase>
+<UseCase sector="Security" icon="📹" title="Video analytics" realtime impact="One server watches many cameras at once.">Detectors find people and vehicles in the streams of many cameras, to count visitors, spot a car in a no-parking zone or raise an alarm when someone enters a closed area at night.</UseCase>
+<UseCase sector="Sports" icon="⚽" title="Tracking players and the ball" realtime impact="Statistics and graphics appear during the live broadcast.">Broadcast and stadium cameras detect every player and the ball in each frame. Linking the boxes from frame to frame gives running distances, speeds and positions.</UseCase>
+<UseCase sector="Environment" icon="♻️" title="Recycling sorting" realtime impact="Items are picked out of the stream while the belt keeps moving.">A camera above a fast conveyor detects bottles, cans and cartons. Each box tells a robot arm or a jet of air where to push the item out of the stream.</UseCase>
+</UseCases>
+
+### How many cameras can one chip serve?
+
+Suppose a one-stage detector takes 10 ms per frame on one accelerator chip, whatever is in the frame. A chip has 1,000 ms each second, so it can process 100 frames per second:
+
+| Frames needed per camera | Work per camera each second | Cameras per chip |
+|---|---|---|
+| 30 per second (full video) | $30 \cdot 10 = 300$ ms | 3 |
+| 10 per second | $10 \cdot 10 = 100$ ms | 10 |
+| 5 per second (counting people) | $5 \cdot 10 = 50$ ms | 20 |
+
+Because the cost per frame is fixed, this plan holds on the busiest day too. A two-stage detector's time grows with the number of proposals it keeps, so its plan needs a safety margin.
+
+## YOLO: a grid that predicts boxes
+
+YOLO, "You Only Look Once" (2016), resizes every image to 448 × 448 pixels and splits it into an $S \times S$ grid. The rule that makes it work is simple: **the cell that contains the center of an object is responsible for that object.** A car whose center falls into the cell in row 4, column 2 must be found by that cell, even if the car covers ten other cells.
+
+Each cell predicts two kinds of things:
+
+<Cards cols={2}>
+<Card title="B boxes" icon="🔲">Each box is 5 numbers: the center $(x, y)$ relative to the cell, the width and height $(w, h)$ relative to the whole image, and a **confidence**. The confidence says how sure the cell is that the box holds an object, times how well it expects the box to fit (its IoU with the true box). This is an <Term id="objectness">objectness score</Term>: it says nothing about the class.</Card>
+<Card title="C class probabilities" icon="🏷️">One set per cell, shared by its B boxes: $P(\text{car} \mid \text{object})$, $P(\text{person} \mid \text{object})$ and so on. They say which class the object would be, if there is one.</Card>
+</Cards>
+
+<YoloDiagram />
+
+<Columns>
+<Column>
+
+The network is an ordinary CNN, 24 convolution layers followed by 2 fully connected layers in YOLOv1. Its last layer outputs $7 \cdot 7 \cdot 30 = 1{,}470$ numbers, which are read as a $7 \times 7 \times 30$ block. Nothing in the network knows about "cells": the meaning of each number comes only from the loss, which compares, for example, the fifth number of cell (2, 4) with the target confidence of that cell.
+
+During training, each of a cell's B boxes tends to specialise in certain sizes and shapes. For a given object, only the box whose prediction has the highest IoU with the true box is trained to fit it.
+
+</Column>
+<Column>
+
+<Callout type="math" title="YOLO's output and scores">
+
+With $S \times S$ cells, $B$ boxes per cell and $C$ classes, the output has shape
+
+$$
+S \times S \times (B \cdot 5 + C).
+$$
+
+YOLOv1 used $S = 7$, $B = 2$ and $C = 20$ (the classes of the Pascal VOC dataset), so $7 \times 7 \times (2 \cdot 5 + 20) = 7 \times 7 \times 30$.
+
+The score of box $j$ in a cell for class $k$ is
+
+$$
+\text{score}_{jk} = \text{conf}_j \cdot P(\text{class}_k \mid \text{object}).
+$$
+
+A box scores high only if the cell is sure there is an object **and** sure which class it is.
+
+</Callout>
+
+</Column>
+</Columns>
+
+### One object, step by step
+
+Here is the whole path for one object, from its true box to the numbers in the target and back.
+
+<Steps title="Find the responsible cell and decode a box">
+<Step title="The setup">
+
+The image is 448 × 448 pixels and $S = 7$, so each cell is $448 / 7 = 64$ pixels wide and high. A person has the box $(x_1, y_1, x_2, y_2) = (244, 38, 356, 262)$. Its center is $((244 + 356)/2, (38 + 262)/2) = (300, 150)$, its width $356 - 244 = 112$ and its height $262 - 38 = 224$.
+
+</Step>
+<Step title="The responsible cell">
+
+Column $= \lfloor 300 / 64 \rfloor = \lfloor 4.69 \rfloor = 4$ and row $= \lfloor 150 / 64 \rfloor = \lfloor 2.34 \rfloor = 2$. Rows and columns count from 0 at the top-left, so cell (row 2, column 4) covers $x$ from 256 to 320 and $y$ from 128 to 192.
+
+</Step>
+<Step title="Center relative to the cell">
+
+$x = (300 - 4 \cdot 64) / 64 = 44 / 64 = 0.6875$ and $y = (150 - 2 \cdot 64) / 64 = 22 / 64 = 0.34375$. Both are between 0 and 1: the center lies a bit right of the middle and in the upper half of the cell.
+
+</Step>
+<Step title="Size relative to the image">
+
+$w = 112 / 448 = 0.25$ and $h = 224 / 448 = 0.5$. The box is a quarter of the image wide and half of it high, much larger than its cell.
+
+</Step>
+<Step title="Decoding back to pixels">
+
+Suppose the network outputs exactly these numbers in cell (2, 4). The center is $((4 + 0.6875) \cdot 64, (2 + 0.34375) \cdot 64) = (300, 150)$, the size is $0.25 \cdot 448 = 112$ by $0.5 \cdot 448 = 224$, and the corners are $(300 - 56, 150 - 112, 300 + 56, 150 + 112) = (244, 38, 356, 262)$, the original box.
+
+</Step>
+<Step title="The score">
+
+If the box has confidence 0.9 and the cell gives $P(\text{person} \mid \text{object}) = 0.8$, its person score is $0.9 \cdot 0.8 = 0.72$. With a threshold of 0.2, it survives and goes on to NMS.
+
+</Step>
+</Steps>
+
+<YoloCellAnimDiagram />
+
+Try it in the demo. The scene is 448 × 448 pixels, so with $S = 7$ it matches the numbers above.
+
+<YoloGridDemo />
+
+<Columns>
+<Column>
+
+<Callout type="exercise" title="Experiments">
+
+1. With the YOLOv1 settings, read the warning. Go to step 4, NMS. Which label does the dog get?
+2. Move S to 9. Does the warning go away, and is the dog found now?
+3. Click a cell with no object center. What are its confidences, and why are its class probabilities still not zero?
+4. Set B = 3 and C = 80. What is the output shape, and how many numbers is that?
+5. Go through steps 2, 3 and 4 and note the three counts. Then lower the threshold to 0.05. What survives NMS now?
+
+</Callout>
+
+</Column>
+<Column>
+
+<Quiz
+  id="yolo-output-shape"
+  question="A YOLO-style detector uses a 13 × 13 grid, 3 boxes per cell and the 80 classes of COCO, with one set of class probabilities per cell. What is the shape of its output?"
+  options={["13 × 13 × 95", "13 × 13 × 83", "13 × 13 × 88", "13 × 13 × 400"]}
+  answer={0}
+  explanation="Each cell holds B · 5 + C numbers: 3 · 5 = 15 for the boxes plus 80 class probabilities, so 95. The whole output is 13 × 13 × 95 = 16,055 numbers."
+/>
+
+</Column>
+</Columns>
+
+### What YOLOv1 got wrong
+
+YOLOv1 ran at about 45 images per second on a 2015 graphics card, fast enough for live video. Its design also set hard limits:
+
+<Cards cols={3}>
+<Card title="One class per cell" icon="1️⃣">A cell has one set of class probabilities and at most B = 2 boxes. A person and a dog whose centers share a cell get one label between them, and a third object in that cell is lost.</Card>
+<Card title="Small objects in groups" icon="🐦">The paper names flocks of birds as an example. With 64-pixel cells, many small objects fall into the same cell.</Card>
+<Card title="Coarse boxes" icon="📐">Every box comes from a 7 × 7 grid of coarse features, so boxes are placed less precisely than in Faster R-CNN, especially for small objects.</Card>
+</Cards>
+
+<Columns>
+<Column>
+
+<Callout type="info" title="Two details of the YOLOv1 loss">
+
+The loss weights box errors by $\lambda_\text{coord} = 5$ and the confidence of cells without an object by $\lambda_\text{noobj} = 0.5$, because those empty cells would otherwise swamp the rest. It also compares the square roots of $w$ and $h$, so a 10-pixel error costs more on a small box than on a large one.
+
+</Callout>
+
+</Column>
+<Column>
+
+The code builds the training target for two objects on a 7 × 7 grid: the person of the worked example and a car. Each object writes its box and a one-hot class vector into the vector of its responsible cell. All other cells stay zero, which tells the network "no object here, confidence 0".
+
+</Column>
+</Columns>
+
+<CodeCell title="yolo_target.py">
+
+```python
+import numpy as np
+
+S, B, C, IMG = 7, 2, 20, 448
+VOC = ["aeroplane", "bicycle", "bird", "boat", "bottle", "bus", "car", "cat", "chair", "cow",
+       "diningtable", "dog", "horse", "motorbike", "person", "pottedplant", "sheep", "sofa", "train", "tvmonitor"]
+
+def make_target(objects, S=7, B=2, C=20, img=448):
+    target = np.zeros((S, S, B * 5 + C))
+    cell = img / S
+    for x1, y1, x2, y2, cls in objects:
+        cx, cy = (x1 + x2) / 2, (y1 + y2) / 2
+        col = min(int(cx * S / img), S - 1)
+        row = min(int(cy * S / img), S - 1)
+        x, y = cx / cell - col, cy / cell - row      # center inside the cell, 0 to 1
+        w, h = (x2 - x1) / img, (y2 - y1) / img      # size relative to the image
+        # YOLOv1 decides during training which of the B boxes learns this object,
+        # so here every box slot of the cell gets the same target.
+        for b in range(B):
+            target[row, col, b * 5:(b + 1) * 5] = [x, y, w, h, 1.0]
+        target[row, col, B * 5 + cls] = 1.0         # one-hot class
+        print(f"{VOC[cls]:>7}: center ({cx:.0f}, {cy:.0f}) -> cell (row {row}, col {col}), "
+              f"x={x:.4f} y={y:.4f} w={w:.4f} h={h:.4f}")
+    return target
+
+objects = [(244, 38, 356, 262, VOC.index("person")),   # the worked example
+           (30, 250, 230, 370, VOC.index("car"))]
+target = make_target(objects)
+
+print("shape:", target.shape, "=", target.size, "numbers")
+print("cells with an object:", [(int(r), int(c)) for r, c in np.argwhere(target[:, :, 4] == 1)])
+print("vector of cell (2, 4):")
+print(np.round(target[2, 4], 4))
+```
+
+</CodeCell>
+
+At test time the network fills the same block with its own guesses. The next cell fakes such an output: random low-confidence boxes everywhere, a person, a car, and a second, shifted person box from a neighbouring cell. Decoding turns every box slot into pixel coordinates and a score. The threshold and NMS do the rest.
+
+<CodeCell title="yolo_decode.py">
+
+```python
+import numpy as np
+import matplotlib.pyplot as plt
+from matplotlib.patches import Rectangle
+
+S, B, C, IMG = 7, 2, 20, 448
+CAR, PERSON = 6, 14
+rng = np.random.default_rng(0)
+
+# A fake network output: noise everywhere, with low confidences (slots 4 and 9)
+pred = np.zeros((S, S, B * 5 + C))
+pred[..., :B * 5] = rng.uniform(0.05, 0.4, (S, S, B * 5))
+pred[..., [4, 9]] = rng.uniform(0, 0.1, (S, S, 2))
+pred[..., B * 5:] = rng.dirichlet(np.ones(C), (S, S))
+
+def put(row, col, box, cls, p_cls):
+    pred[row, col, :5] = box
+    probs = np.full(C, (1 - p_cls) / (C - 1))
+    probs[cls] = p_cls
+    pred[row, col, B * 5:] = probs
+
+put(2, 4, [0.69, 0.34, 0.25, 0.50, 0.90], PERSON, 0.85)   # the person
+put(4, 2, [0.03, 0.84, 0.45, 0.27, 0.80], CAR, 0.90)      # the car
+put(3, 4, [0.65, 0.05, 0.24, 0.50, 0.55], PERSON, 0.70)   # a duplicate of the person
+
+def decode(pred, S=7, B=2, img=448):
+    cell = img / S
+    boxes, scores, labels = [], [], []
+    for row in range(S):
+        for col in range(S):
+            probs = pred[row, col, B * 5:]
+            cls = int(np.argmax(probs))                    # one class per cell
+            for b in range(B):
+                x, y, w, h, conf = pred[row, col, b * 5:(b + 1) * 5]
+                cx, cy, bw, bh = (col + x) * cell, (row + y) * cell, w * img, h * img
+                boxes.append([cx - bw / 2, cy - bh / 2, cx + bw / 2, cy + bh / 2])
+                scores.append(conf * probs[cls])
+                labels.append(cls)
+    return np.array(boxes), np.array(scores), np.array(labels)
+
+def iou(a, b):
+    w = max(0, min(a[2], b[2]) - max(a[0], b[0]))
+    h = max(0, min(a[3], b[3]) - max(a[1], b[1]))
+    inter = w * h
+    return inter / ((a[2] - a[0]) * (a[3] - a[1]) + (b[2] - b[0]) * (b[3] - b[1]) - inter)
+
+def nms(boxes, scores, threshold=0.5):
+    order = list(np.argsort(-scores))
+    keep = []
+    while order:
+        best = order.pop(0)
+        keep.append(best)
+        order = [i for i in order if iou(boxes[best], boxes[i]) <= threshold]
+    return keep
+
+boxes, scores, labels = decode(pred)
+passed = np.where(scores >= 0.2)[0]
+final = []
+for cls in np.unique(labels[passed]):                      # NMS per class
+    idx = passed[labels[passed] == cls]
+    final += [int(idx[k]) for k in nms(boxes[idx], scores[idx])]
+
+print(f"{len(boxes)} boxes -> {len(passed)} above 0.2 -> {len(final)} after NMS")
+main, dup = (2 * S + 4) * B, (3 * S + 4) * B               # flat index of cell (row, col), box 1
+print("IoU of the person box and its duplicate:", round(iou(boxes[main], boxes[dup]), 3))
+names = {CAR: "car", PERSON: "person"}
+for i in final:
+    print(f"{names[labels[i]]:>7} score {scores[i]:.2f} box {np.round(boxes[i]).astype(int).tolist()}")
+
+fig, axes = plt.subplots(1, 2, figsize=(9, 4.5))
+for ax, shown, title in [(axes[0], passed, "above the threshold"), (axes[1], final, "after NMS")]:
+    ax.set_xlim(0, IMG); ax.set_ylim(IMG, 0); ax.set_aspect("equal")
+    for k in range(S + 1):
+        ax.axhline(k * IMG / S, color="0.85", lw=0.8); ax.axvline(k * IMG / S, color="0.85", lw=0.8)
+    for i in shown:
+        x1, y1, x2, y2 = boxes[i]
+        color = "tab:pink" if labels[i] == PERSON else "tab:cyan"
+        ax.add_patch(Rectangle((x1, y1), x2 - x1, y2 - y1, fill=False, edgecolor=color, lw=2))
+        ax.text(x1 + 3, y1 + 14, f"{scores[i]:.2f}", color=color)
+    ax.set_title(f"{title}: {len(shown)} boxes")
+plt.show()
+```
+
+</CodeCell>
+
+<Exercise id="responsible-cell" title="Find the responsible cell">
+
+Write `responsible_cell(cx, cy, img_w, img_h, S)`. It gets the center `(cx, cy)` of an object in pixels, the image size and the grid size `S`, and returns the tuple `(row, col)` of the cell that is responsible for the object. Rows and columns count from 0 at the top-left.
+
+A center exactly on a line between two cells belongs to the cell to its right or below. A center exactly on the right or bottom border of the image belongs to the last cell, `S - 1`.
+
+<Starter>
+
+```python
+def responsible_cell(cx, cy, img_w, img_h, S):
+    # your code here
+    return (0, 0)
+```
+
+</Starter>
+
+<Tests>
+
+```python
+check(lambda: tuple(responsible_cell(300, 150, 448, 448, 7)) == (2, 4), "the worked example: center (300, 150) on 448 x 448 with S = 7 is cell (2, 4)")
+check(lambda: tuple(responsible_cell(0, 0, 448, 448, 7)) == (0, 0), "the top-left corner is cell (0, 0)")
+check(lambda: tuple(responsible_cell(448, 448, 448, 448, 7)) == (6, 6), "a center on the right and bottom border goes to the last cell, (6, 6)")
+check(lambda: tuple(responsible_cell(64, 10, 448, 448, 7)) == (0, 1), "a center on the line x = 64 between columns 0 and 1 belongs to column 1")
+check(lambda: tuple(responsible_cell(639, 100, 640, 480, 4)) == (0, 3), "non-square image 640 x 480, S = 4: center (639, 100) is cell (0, 3)")
+```
+
+</Tests>
+
+<Hint>The column is how many whole cell widths fit to the left of `cx`. A cell is `img_w / S` pixels wide, so the column is `int(cx * S / img_w)`. Multiplying first avoids rounding surprises.</Hint>
+
+<Hint>For `cx = img_w` that formula gives `S`, one past the last column. Use `min(..., S - 1)`, and do the same for the row with `cy` and `img_h`.</Hint>
+
+<Solution>
+
+```python
+def responsible_cell(cx, cy, img_w, img_h, S):
+    col = min(int(cx * S / img_w), S - 1)
+    row = min(int(cy * S / img_h), S - 1)
+    return (row, col)
+```
+
+</Solution>
+
+</Exercise>
+
+## SSD: predicting at several scales
+
+<Columns>
+<Column>
+
+A CNN shrinks its <Term id="feature-map">feature maps</Term> layer by layer. An early map with stride 8 has one cell per 8 × 8 pixels and sees fine detail. A late map with stride 32 has one cell per 32 × 32 pixels, but each cell sees a large part of the image. YOLOv1 predicted only from its last, coarsest features.
+
+The Single Shot MultiBox Detector, **SSD** (2016), predicts from several feature maps at once. At every cell of every map it places a few **default boxes**, which are <Term id="anchor-box">anchor boxes</Term> as in lesson 17, Two-stage detectors, with sizes that grow with the stride. For each default box, a small 3 × 3 convolution predicts class scores and four offsets that shift and resize it.
+
+</Column>
+<Column>
+
+<Callout type="math" title="Counting SSD's boxes">
+
+A feature map of $m \times n$ cells with $k$ default boxes per cell and $c$ classes, counting "background" as a class, gives
+
+$$
+m \cdot n \cdot k \cdot (c + 4)
+$$
+
+numbers: $c$ class scores and 4 box offsets per default box. SSD300 takes 300 × 300 images and predicts from six maps:
+
+$$
+\begin{aligned}
+&38^2 \cdot 4 + 19^2 \cdot 6 + 10^2 \cdot 6 + 5^2 \cdot 6 + 3^2 \cdot 4 + 1^2 \cdot 4 \\
+&= 5{,}776 + 2{,}166 + 600 + 150 + 36 + 4 = 8{,}732
+\end{aligned}
+$$
+
+default boxes per image. Two thirds of them sit on the finest map.
+
+</Callout>
+
+</Column>
+</Columns>
+
+Each object is matched to the default boxes that fit it, judged by IoU. A small object fits the small default boxes of a fine map, a large one the large boxes of a coarse map. The demo uses three levels with strides 8, 16 and 32 and anchors of 32, 64 and 128 pixels, as in many modern detectors.
+
+<MultiScaleDemo />
+
+<Columns>
+<Column>
+
+<Callout type="exercise" title="Experiments">
+
+1. Switch on only stride 32 and select the small person. How many cells wide is it, and what does its column in the feature map below look like?
+2. Grow the small person with the slider until it moves to another level. At what box size does that happen?
+3. Shrink the large car to × 0.4. Which level takes it over?
+4. Switch on all three levels. Why does each level need its own anchor size?
+
+</Callout>
+
+</Column>
+<Column>
+
+The finest map has the most detail but has gone through the fewest layers, so its features are weak at recognising *what* an object is. A <Term id="fpn">feature pyramid network</Term> (FPN), from lesson 17, Two-stage detectors, fixes this: a top-down path brings the strong features of the deep layers back to the fine maps. Most detectors since 2017, one-stage and two-stage, predict from an FPN.
+
+</Column>
+</Columns>
+
+## Too much background: the focal loss
+
+### Why easy background floods the loss
+
+<Columns>
+<Column>
+
+Count the candidates of a one-stage detector. RetinaNet (2017) predicts from five FPN levels with strides 8 to 128 and places 9 anchors (3 sizes times 3 aspect ratios) at every cell. For a 640 × 640 image:
+
+$$
+(80^2 + 40^2 + 20^2 + 10^2 + 5^2) \cdot 9 = 8{,}525 \cdot 9 = 76{,}725
+$$
+
+anchors. A street photo has maybe a dozen objects, so nearly all anchors are background, and most of those are **easy**: sky or road that the network rejects with high confidence after a little training.
+
+</Column>
+<Column>
+
+Each easy example adds only a small <Term id="cross-entropy">cross-entropy</Term> loss. But tens of thousands of small losses add up to more than the few large losses of the real objects. The gradient then mostly says "background is background", which the network already knows.
+
+Two-stage detectors suffer less: the proposal stage throws out most background, and the second stage trains on a sample of proposals with a fixed share of objects, one in four in Fast R-CNN. A one-stage detector has no such filter.
+
+</Column>
+</Columns>
+
+### Turning down the easy examples
+
+<Analogy title="A practice test where easy questions stop counting" icon="📝" limits="An easy question never counts exactly zero: its weight shrinks smoothly as confidence grows, 100 times at p_t = 0.9 with γ = 2. And the focal loss looks at confidence, not only right or wrong: a correct answer given with 60 % confidence still counts.">You revise with a practice test of 10,050 questions. You answer 10,000 of them correctly and confidently, and get 50 wrong. If even a confident right answer costs you a little, those 10,000 small costs outweigh the 50 mistakes, and your revision goes to questions you already know. The focal loss marks the test so that a question stops counting once you answer it right with confidence, which sends your effort to the 50 you get wrong.</Analogy>
+
+<Columns>
+<Column>
+
+The <Term id="focal-loss">focal loss</Term> of RetinaNet changes the loss itself. Write $p$ for the predicted probability of "object" and $y$ for the label, 1 for object and 0 for background. Let $p_t$ be the probability of the **correct** answer: $p_t = p$ if $y = 1$ and $p_t = 1 - p$ if $y = 0$. Cross-entropy from lesson 7, Loss functions and softmax, is $-\ln p_t$.
+
+The focal loss multiplies it by $(1 - p_t)^\gamma$. For a well-classified example, $p_t$ is close to 1 and this factor is close to 0. For a misclassified one, the factor is close to 1 and the loss stays almost unchanged. A second weight, $\alpha_t$, balances objects against background.
+
+</Column>
+<Column>
+
+<Callout type="math" title="Focal loss">
+
+$$
+\text{FL}(p_t) = -\alpha_t \, (1 - p_t)^{\gamma} \ln p_t
+$$
+
+- $\gamma \ge 0$ sets how strongly easy examples are turned down. $\gamma = 0$ gives back the weighted cross-entropy.
+- $\alpha_t = \alpha$ for objects and $\alpha_t = 1 - \alpha$ for background.
+- The RetinaNet paper uses $\gamma = 2$ and $\alpha = 0.25$.
+
+That $\alpha = 0.25$ gives the rare objects the **smaller** weight looks backwards. In the paper's experiments it worked best together with $\gamma = 2$, because the $\gamma$ factor has already removed most of the background loss.
+
+</Callout>
+
+</Column>
+</Columns>
+
+<Steps title="Cross-entropy vs focal loss for an easy and a hard example">
+<Step title="Two examples">
+
+An **easy** background anchor: the network gives "object" probability $p = 0.1$ and the label is $y = 0$, so $p_t = 1 - 0.1 = 0.9$. A **hard** object anchor: $p = 0.1$ but $y = 1$, so $p_t = 0.1$.
+
+</Step>
+<Step title="Cross-entropy">
+
+Easy: $-\ln 0.9 \approx 0.1054$. Hard: $-\ln 0.1 \approx 2.3026$. The hard example costs $2.3026 / 0.1054 \approx 21.9$ times as much.
+
+</Step>
+<Step title="The focusing factor, γ = 2">
+
+Easy: $(1 - 0.9)^2 = 0.01$. Hard: $(1 - 0.1)^2 = 0.81$. The easy loss shrinks 100-fold, the hard loss by less than a fifth.
+
+</Step>
+<Step title="The class weight, α = 0.25">
+
+The easy example is background, so $\alpha_t = 0.75$; the hard one is an object, so $\alpha_t = 0.25$.
+
+Easy: $0.75 \cdot 0.01 \cdot 0.1054 \approx 0.00079$. Hard: $0.25 \cdot 0.81 \cdot 2.3026 \approx 0.4663$.
+
+</Step>
+<Step title="Compare">
+
+Now the hard example costs $0.4663 / 0.00079 \approx 590$ times as much as the easy one, instead of 21.9 times.
+
+</Step>
+<Step title="A whole batch">
+
+Take 10,000 easy background anchors and 50 hard objects. Cross-entropy: easy $10{,}000 \cdot 0.1054 \approx 1{,}053.6$, hard $50 \cdot 2.3026 \approx 115.1$, so the easy examples make **90 %** of the loss. Focal loss: easy $10{,}000 \cdot 0.00079 \approx 7.90$, hard $50 \cdot 0.4663 \approx 23.31$, so the easy examples make only **25 %**.
+
+</Step>
+</Steps>
+
+<InShort>The factor $(1 - p_t)^\gamma$ shrinks the loss of examples the network already gets right, so the few hard objects drive training.</InShort>
+
+Change $\gamma$ and $\alpha$ in the demo and watch both the curves and the batch.
+
+<FocalLossDemo />
+
+<Columns>
+<Column>
+
+<Callout type="exercise" title="Experiments">
+
+1. Press "γ = 0, α = 0.5". How do the focal curves relate to cross-entropy now?
+2. Press "Paper" and check the numbers of the worked example: the loss ratio and the 90 % and 25 % shares.
+3. Set 100,000 easy examples. With the paper's settings, the easy share climbs again. Now move the easy p_t to 0.99, which is closer to how sure a trained network is about plain sky. What happens?
+4. Move γ to 5. What happens to the loss of the hard example, and why might too large a γ slow down training?
+5. Switch on the log scale. Between which p_t values do the focal and cross-entropy curves differ by more than a factor of 10?
+
+</Callout>
+
+</Column>
+<Column>
+
+**RetinaNet** is a plain one-stage detector: a ResNet backbone with an FPN, and two small convolutional heads on every FPN level, one for the classes and one for the box offsets. The focal loss was the main new ingredient. With it, RetinaNet matched the accuracy of the best two-stage detectors of its time on the COCO dataset and stayed a one-stage detector.
+
+<Quiz
+  id="two-stage-imbalance"
+  question="Why did two-stage detectors suffer less from the flood of easy background boxes than one-stage detectors?"
+  options={["Their proposal stage removes most background, and the second stage trains on a sample with a fixed share of objects", "They use a deeper backbone network, which ignores background", "They train without cross-entropy", "Their training images contain fewer background pixels"]}
+  answer={0}
+  explanation="The region proposal network keeps only a few hundred to a few thousand likely regions, and the second stage samples them so that, for example, one in four is an object. A one-stage detector scores every anchor, so it needs another fix, such as the focal loss."
+/>
+
+</Column>
+</Columns>
+
+The code uses a batch like that of the demo, but with random probabilities: 10,000 background anchors the network already rejects and 50 objects it still misses. It compares the total loss and the share of the easy examples for several values of $\gamma$.
+
+<CodeCell title="focal_vs_ce.py">
+
+```python
+import numpy as np
+
+rng = np.random.default_rng(0)
+n_easy, n_hard = 10_000, 50
+p = np.concatenate([rng.uniform(0.01, 0.2, n_easy),    # "object" probability of easy background anchors
+                    rng.uniform(0.05, 0.4, n_hard)])   # ... and of object anchors the network still misses
+y = np.concatenate([np.zeros(n_easy), np.ones(n_hard)])
+
+def per_example(p, y, gamma=2.0, alpha=0.25):
+    p_t = np.where(y == 1, p, 1 - p)
+    alpha_t = np.where(y == 1, alpha, 1 - alpha)
+    return -alpha_t * (1 - p_t) ** gamma * np.log(p_t)
+
+ce = -np.log(np.where(y == 1, p, 1 - p))
+print(f"cross-entropy:  total {ce.sum():8.2f}   easy share {ce[:n_easy].sum() / ce.sum():6.1%}")
+
+for gamma in [0.5, 1, 2, 5]:
+    fl = per_example(p, y, gamma=gamma, alpha=0.25)
+    print(f"focal, gamma={gamma:<3}: total {fl.sum():8.2f}   easy share {fl[:n_easy].sum() / fl.sum():6.1%}")
+
+fl = per_example(p, y)
+print("\naverage loss of one easy example:", round(ce[:n_easy].mean(), 4), "->", round(fl[:n_easy].mean(), 6))
+print("average loss of one hard example:", round(ce[n_easy:].mean(), 4), "->", round(fl[n_easy:].mean(), 4))
+```
+
+</CodeCell>
+
+With cross-entropy, the easy examples make 93.8 % of the loss. At $\gamma = 2$ their share falls to 59.9 %, and at $\gamma = 5$ to 1.2 %. The share at $\gamma = 2$ is higher than the 25 % of the worked example, because some easy examples here have $p_t$ as low as 0.8 and some hard ones have $p_t$ up to 0.4.
+
+<Exercise id="focal-loss" title="Implement the focal loss">
+
+Write `focal_loss(p, y, gamma=2.0, alpha=0.25)`. `p` is a numpy array of predicted probabilities of the class "object", strictly between 0 and 1, and `y` an array of the same shape with labels 1 (object) or 0 (background). Compute $p_t$ and $\alpha_t$ for every example as in the lesson, the focal loss $-\alpha_t (1 - p_t)^\gamma \ln p_t$ of every example, and return their **mean** as a number.
+
+<Starter>
+
+```python
+import numpy as np
+
+def focal_loss(p, y, gamma=2.0, alpha=0.25):
+    # your code here
+    return 0.0
+```
+
+</Starter>
+
+<Tests>
+
+```python
+p_ = np.array([0.9, 0.2, 0.6]); y_ = np.array([1, 0, 1])
+check(lambda: close(focal_loss(p_, y_, gamma=0.0, alpha=0.5), 0.5 * np.mean(-np.log([0.9, 0.8, 0.6]))), "with gamma = 0 and alpha = 0.5, the focal loss is half the cross-entropy")
+check(lambda: close(focal_loss(np.array([0.1]), np.array([1])), 0.25 * 0.81 * -np.log(0.1)), "a hard object (p = 0.1, y = 1) costs 0.25 * 0.81 * 2.3026 = 0.4663")
+check(lambda: close(focal_loss(np.array([0.1]), np.array([0])), 0.75 * 0.01 * -np.log(0.9)), "an easy background example (p = 0.1, y = 0) costs 0.75 * 0.01 * 0.1054 = 0.00079")
+check(lambda: focal_loss(np.array([0.1]), np.array([1])) > 500 * focal_loss(np.array([0.1]), np.array([0])), "the hard example costs more than 500 times the easy one")
+check(lambda: close(focal_loss(np.array([0.1, 0.1]), np.array([1, 0])), (0.25 * 0.81 * -np.log(0.1) + 0.75 * 0.01 * -np.log(0.9)) / 2), "the function returns the mean over all examples")
+```
+
+</Tests>
+
+<Hint>`np.where(y == 1, p, 1 - p)` gives `p_t` for every example at once. In the same way, `np.where(y == 1, alpha, 1 - alpha)` gives `alpha_t`.</Hint>
+
+<Hint>Then `loss = -alpha_t * (1 - p_t) ** gamma * np.log(p_t)` and return `loss.mean()`.</Hint>
+
+<Solution>
+
+```python
+import numpy as np
+
+def focal_loss(p, y, gamma=2.0, alpha=0.25):
+    p_t = np.where(y == 1, p, 1 - p)
+    alpha_t = np.where(y == 1, alpha, 1 - alpha)
+    loss = -alpha_t * (1 - p_t) ** gamma * np.log(p_t)
+    return loss.mean()
+```
+
+</Solution>
+
+</Exercise>
+
+## Without anchors, and without NMS
+
+### Anchor-free detectors
+
+Anchors work, but they come with many settings: how many sizes and aspect ratios, which sizes on which level, and which IoU makes an anchor positive or negative. These settings depend on the dataset, and a detector tuned for cars may do badly on long, thin objects such as poles. Two ideas from 2019 removed anchors altogether. Such detectors are called <Term id="anchor-free">anchor-free</Term>.
+
+<Columns>
+<Column>
+
+<Cards cols={2}>
+<Card title="FCOS" icon="📍">At every location of every FPN level, FCOS predicts the class scores and four distances: from the location to the left, top, right and bottom side of the box. It adds a "centerness" score that is low for locations near the edge of an object, so their poor boxes rank lower before NMS.</Card>
+<Card title="CenterNet" icon="🎯">"Objects as points": the network outputs one heatmap per class, whose peaks are object centers, plus the width and height of the box at each peak. A peak is a pixel that is larger than its 8 neighbours, found with a 3 × 3 max pooling instead of NMS.</Card>
+</Cards>
+
+</Column>
+<Column>
+
+<Callout type="math" title="Decoding an FCOS box">
+
+A location at $(x, y)$ on the image predicts the distances $l, t, r, b$ to the four sides. The box is
+
+$$
+(x_1, y_1, x_2, y_2) = (x - l,\; y - t,\; x + r,\; y + b).
+$$
+
+For example, the location $(200, 120)$ with $l = 50$, $t = 30$, $r = 70$, $b = 90$ gives the box $(150, 90, 270, 210)$. Every location inside an object can predict that object's box, so there are no anchors to match.
+
+</Callout>
+
+</Column>
+</Columns>
+
+The YOLO family did not stop at version 1. Over the following years, many versions by different authors added anchors, then multi-scale predictions with a neck in the style of FPN, stronger backbones and better training recipes. Several recent versions are anchor-free.
+
+The name now stands for a family of fast one-stage detectors more than for one design. Lesson 21, The YOLO family, follows these versions from YOLOv1 to YOLO26.
+
+### DETR: no anchors and no NMS
+
+<Columns>
+<Column>
+
+**DETR** (DEtection TRansformer, 2020) goes one step further. A CNN computes features, and a <Term id="transformer">transformer</Term>, the attention-based network of lesson 27, Attention and transformers, turns them into a fixed set of predictions: 100 in the paper, each one a class and a box. Most of them predict the extra class "no object".
+
+During training, a **bipartite matching**, computed with the Hungarian algorithm, pairs every true object with exactly one prediction, the pairing with the lowest total cost of class and box errors. Only matched predictions learn a box. All others learn "no object". Because each object has exactly one partner, the network learns not to produce duplicates, and DETR needs neither anchors nor NMS.
+
+</Column>
+<Column>
+
+<Callout type="info" title="Matching, not thresholds">
+
+Anchor-based detectors decide which predictions learn an object by IoU thresholds, so one object trains many anchors, and NMS must clean up afterwards. DETR's one-to-one matching removes that step. The first DETR needed much longer training than Faster R-CNN and was weaker on small objects; later versions improved both.
+
+</Callout>
+
+</Column>
+</Columns>
+
+### What each detector changed
+
+Every one-stage detector in this lesson fixed one weakness of the one before it.
+
+<Compare title="Five one-stage detectors, one change each" options={["YOLOv1 (2016)", "SSD (2016)", "RetinaNet (2017)", "FCOS (2019)", "DETR (2020)"]}
+  rows={[
+    ["What it changed", "One network pass on an S × S grid, no proposals", "Default boxes (anchors) on six feature maps", "The focal loss, on an FPN", "No anchors: four distances from each location", "A transformer and one-to-one matching"],
+    ["Predicts from", "The last, coarsest features", "Six maps, 38 × 38 down to 1 × 1 for SSD300", "Five FPN levels, strides 8 to 128", "Every location of every FPN level", "100 learned queries"],
+    ["Anchors", "No (B = 2 boxes per cell)", "Yes, 8,732 in SSD300", "Yes, 9 per cell", "No", "No"],
+    ["NMS needed", "Yes", "Yes", "Yes", "Yes", "No"],
+    ["Weakness it fixed", "The slow second stage of two-stage detectors", "Small objects lost on one coarse grid", "Easy background flooding the loss", "Many anchor settings to tune", "Duplicates and hand-made post-processing"],
+  ]}
+  best={[-1, -1, -1, 4, -1]}
+  verdict="Modern one-stage detectors combine these ideas: multi-scale features, a loss that handles imbalance, and often no anchors." />
+
+<DetectorFamiliesDiagram />
+
+The comparison of the families below is qualitative: real speed and accuracy depend on the backbone, the image size and the hardware.
+
+<Compare title="Two-stage, one-stage, anchor-free and transformer detectors" options={["Two-stage (Faster R-CNN)", "One-stage with anchors (SSD, RetinaNet)", "Anchor-free (FCOS, CenterNet)", "Transformer (DETR)"]}
+  rows={[
+    ["Proposal step", "Yes, a region proposal network", "No", "No", "No"],
+    ["Anchors", "Yes", "Yes", "No", "No, a fixed set of learned queries"],
+    ["NMS needed", "Yes", "Yes", "FCOS yes, CenterNet no (peak picking)", "No, one-to-one matching"],
+    ["Typical strength", "Precise boxes, small and crowded objects", "Fast, simple, good with focal loss and FPN", "Fewer settings to tune, fast", "Simplest output, no hand-made post-processing"],
+    ["Typical weakness", "Slower, more parts", "Many anchor settings", "Still needs care on small objects", "Long training, weaker on small objects at first"],
+  ]}
+  best={[-1, -1, 3, -1, -1]}
+  verdict="No family wins every row; the job, the hardware and the objects decide." />
+
+Lesson 19, One-stage or two-stage? Choosing a detector, turns this comparison into a choice for a real product.
+
+<Columns>
+<Column>
+
+torchvision has pretrained one-stage detectors, among them RetinaNet, SSD and FCOS. The code below runs FCOS on a photo. PyTorch does not run in the browser, so copy it into a Colab notebook and upload a photo there. The model applies its score threshold and NMS internally and returns one row per detection.
+
+</Column>
+<Column>
+
+```python
+# Runs in Colab, not here: a pretrained anchor-free FCOS detector from torchvision
+import torch
+from torchvision.io import read_image
+from torchvision.models.detection import fcos_resnet50_fpn, FCOS_ResNet50_FPN_Weights
+
+weights = FCOS_ResNet50_FPN_Weights.DEFAULT        # trained on COCO
+model = fcos_resnet50_fpn(weights=weights).eval()
+preprocess = weights.transforms()
+names = weights.meta["categories"]
+
+image = read_image("street.jpg")                   # your photo: uint8, shape (3, H, W)
+with torch.no_grad():
+    out = model([preprocess(image)])[0]            # one dict per image
+
+for box, label, score in zip(out["boxes"], out["labels"], out["scores"]):
+    if score >= 0.5:
+        print(f"{names[int(label)]:>12} {score:.2f}", [round(v) for v in box.tolist()])
+
+# For RetinaNet, use retinanet_resnet50_fpn and RetinaNet_ResNet50_FPN_Weights instead.
+```
+
+</Column>
+</Columns>
+
+To compare detectors properly, you need numbers: precision, recall, AP and mAP. That is the subject of lesson 20, Evaluating detectors.
+
+<KeyIdeas>
+
+- One-stage detectors predict classes and boxes at every position of a feature map in one pass. They are fast, have a fixed cost per image and are the usual choice for real-time video on small hardware.
+- YOLO splits the image into an $S \times S$ grid. The cell holding an object's center is responsible for it and predicts $B$ boxes $(x, y, w, h, \text{conf})$ plus $C$ class probabilities, so the output is $S \times S \times (B \cdot 5 + C)$, $7 \times 7 \times 30$ in YOLOv1.
+- SSD and later detectors predict from several feature maps: fine maps with small anchors for small objects, coarse maps with large anchors for large ones. An FPN gives the fine maps strong features.
+- Nearly all candidates are easy background. The focal loss $-\alpha_t (1 - p_t)^\gamma \ln p_t$ turns their loss down, so training focuses on the hard examples. With it, RetinaNet matched two-stage accuracy.
+- Anchor-free detectors (FCOS, CenterNet) predict boxes from points, and DETR matches a fixed set of predictions one-to-one to the objects, with no anchors and no NMS.
+
+</KeyIdeas>

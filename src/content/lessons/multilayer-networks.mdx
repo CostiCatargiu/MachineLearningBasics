@@ -1,0 +1,561 @@
+Reading a handwritten postcode on an envelope, or telling a cat from a dog in a photo, needs a boundary far more bent than any straight line. Networks with layers of neurons draw such boundaries, and they are the base of every image and language model in this course.
+
+In lesson 6, The artificial neuron, one neuron split the plane with a single straight line. Many problems need a curved boundary, and some simple ones can't be solved by any line at all. Stacking neurons in layers fixes this: later neurons combine the lines drawn by earlier ones.
+
+## One neuron draws one line
+
+<Columns>
+<Column>
+
+A <Term id="neuron">neuron</Term> computes $z = w_1 x_1 + w_2 x_2 + b$ and says "class 1" when $z \gt 0$. The points where $z = 0$ form a straight line, so the <Term id="decision-boundary">decision boundary</Term> of one neuron is always a straight line.
+
+Now look at XOR ("exclusive or"). The output is 1 when exactly one of the two inputs is 1:
+
+| $x_1$ | $x_2$ | $x_1$ XOR $x_2$ |
+|---|---|---|
+| 0 | 0 | 0 |
+| 0 | 1 | 1 |
+| 1 | 0 | 1 |
+| 1 | 1 | 0 |
+
+Draw the four points as corners of a square. The two class-1 points, $(0, 1)$ and $(1, 0)$, sit on one diagonal. The two class-0 points, $(0, 0)$ and $(1, 1)$, sit on the other.
+
+Try to draw one straight line with both class-1 corners on one side and both class-0 corners on the other: it can't be done.
+
+</Column>
+<Column>
+
+<Callout type="math" title="Why no single neuron solves XOR">
+
+Suppose some $w_1, w_2, b$ worked. The four points give four conditions:
+
+- $(0, 0)$ is class 0, so $b \lt 0$;
+- $(0, 1)$ is class 1, so $w_2 + b \gt 0$;
+- $(1, 0)$ is class 1, so $w_1 + b \gt 0$;
+- $(1, 1)$ is class 0, so $w_1 + w_2 + b \lt 0$.
+
+Add the two middle conditions: $w_1 + w_2 + 2b \gt 0$, so $w_1 + w_2 + b \gt -b$. The first condition says $-b \gt 0$. Together, $w_1 + w_2 + b \gt 0$, which breaks the last condition. No choice of weights satisfies all four.
+
+</Callout>
+
+</Column>
+</Columns>
+
+## Hidden layers
+
+The fix is to put a layer of neurons between the inputs and the output. It is called a <Term id="hidden-layer">hidden layer</Term>, because the training data never says what its values should be. The network decides that itself.
+
+Each hidden neuron draws its own line, and the output neuron combines their answers. For XOR, two hidden neurons are enough:
+
+<Cards cols={3}>
+<Card title="Hidden neuron h₁" icon="➕">Asks "is at least one input on?"</Card>
+<Card title="Hidden neuron h₂" icon="✖️">Asks "are both inputs on?"</Card>
+<Card title="Output neuron" icon="🎯">Says "1 if $h_1$ is on but $h_2$ is not".</Card>
+</Cards>
+
+A network where every neuron in one layer connects to every neuron in the next is called a fully connected network, or a <Term id="mlp">multi-layer perceptron (MLP)</Term>. The figure shows one with two hidden layers, the shape of each weight matrix, and how many parameters each layer has.
+
+<NetworkDiagram />
+
+<Columns>
+<Column>
+
+In code we don't compute one neuron at a time. We put the examples in the rows of a matrix and compute a whole layer with one matrix product.
+
+<Callout type="math" title="A two-layer network as matrix operations">
+
+$$
+h = \mathrm{act}(X W_1 + b_1)
+$$
+
+$$
+\hat{y} = \sigma(h W_2 + b_2)
+$$
+
+$\mathrm{act}$ is the hidden <Term id="activation">activation function</Term>, applied to every entry, for example <Term id="relu">ReLU</Term> $\max(0, z)$. $\sigma$ is the sigmoid, so the output is between 0 and 1.
+
+</Callout>
+
+</Column>
+<Column>
+
+<Callout type="math" title="The shapes">
+
+For $n$ examples with $d$ input features and $k$ hidden neurons:
+
+- $X$ is $n \times d$: one row per example, one column per feature;
+- $W_1$ is $d \times k$: column $j$ holds the weights of hidden neuron $j$;
+- $b_1$ has length $k$: one bias per hidden neuron, added to every row;
+- $h$ is $n \times k$: the hidden values of every example;
+- $W_2$ is $k \times 1$ and $b_2$ has length 1, because there is one output neuron;
+- $\hat{y}$ is $n \times 1$: one probability per example.
+
+</Callout>
+
+</Column>
+</Columns>
+
+Before the code, follow one example through these formulas by hand. The weights are the hand-picked XOR weights of the cell below: $W_1 = \begin{pmatrix} 1 & 1 \\ 1 & 1 \end{pmatrix}$, $b_1 = (0, -1)$, $W_2 = \begin{pmatrix} 10 \\ -20 \end{pmatrix}$, $b_2 = -5$.
+
+<Steps title="The input (1, 1) through the network">
+<Step title="One row times W₁">
+
+$X W_1$ for the row $(1, 1)$: column 1 gives $1 \cdot 1 + 1 \cdot 1 = 2$, column 2 also gives 2. Each column of $W_1$ is the weights of one hidden neuron, so this one product ran both neurons at once.
+
+</Step>
+<Step title="Add the bias">
+
+$(2, 2) + (0, -1) = (2, 1)$. The bias $-1$ means hidden neuron 2 needs $x_1 + x_2$ above 1 before it fires.
+
+</Step>
+<Step title="Activation">
+
+$\mathrm{ReLU}(2, 1) = (2, 1)$. Both values are positive, so nothing changes here. For the input $(0, 0)$ the second value would be $-1$, and ReLU would make it 0.
+
+</Step>
+<Step title="Output layer">
+
+$h W_2 + b_2 = 2 \cdot 10 + 1 \cdot (-20) - 5 = -5$, and $\sigma(-5) = 0.007$. Class 0, as XOR requires for $(1, 1)$.
+
+</Step>
+</Steps>
+
+Here are the same hand-picked weights in code. Run the cell and read the four predictions.
+
+<CodeCell title="xor_by_hand.py">
+
+```python
+import numpy as np
+
+def relu(z):
+    return np.maximum(0, z)
+
+def sigmoid(z):
+    return 1 / (1 + np.exp(-z))
+
+X = np.array([[0, 0],
+              [0, 1],
+              [1, 0],
+              [1, 1]], dtype=float)     # shape (4, 2)
+
+W1 = np.array([[1.0, 1.0],
+               [1.0, 1.0]])             # shape (2, 2): both neurons compute x1 + x2
+b1 = np.array([0.0, -1.0])              # h2 only turns on when x1 + x2 > 1
+W2 = np.array([[10.0],
+               [-20.0]])                # shape (2, 1)
+b2 = np.array([-5.0])
+
+h = relu(X @ W1 + b1)                   # shape (4, 2)
+y_hat = sigmoid(h @ W2 + b2)            # shape (4, 1)
+
+for x, hi, p in zip(X, h, y_hat):
+    print(f"x = {x}  h = {hi}  y_hat = {p[0]:.4f}  class = {int(p[0] > 0.5)}")
+```
+
+</CodeCell>
+
+<Columns>
+<Column>
+
+The hidden neurons turn the four inputs into new values $h_1$ and $h_2$. The output neuron computes $10 h_1 - 20 h_2 - 5$, and the sigmoid turns that into a probability. Rounded to a class, the four outputs are exactly the XOR table: 0, 1, 1, 0.
+
+</Column>
+<Column>
+
+| $x$ | $h_1$ | $h_2$ | $10 h_1 - 20 h_2 - 5$ | $\hat{y}$ |
+|---|---|---|---|---|
+| (0, 0) | 0 | 0 | −5 | 0.007 |
+| (0, 1) | 1 | 0 | 5 | 0.993 |
+| (1, 0) | 1 | 0 | 5 | 0.993 |
+| (1, 1) | 2 | 1 | −5 | 0.007 |
+
+</Column>
+</Columns>
+
+The animation sends the four examples through the network one at a time and fills in the same table.
+
+<XorForwardAnimDiagram />
+
+### What the hidden layer does to the points
+
+Look at the table again, column by column. The hidden layer gives each example new coordinates $(h_1, h_2)$. The corners $(0, 1)$ and $(1, 0)$ both become $(1, 0)$: the hidden layer cannot tell them apart, and does not need to. The corner $(1, 1)$ moves out to $(2, 1)$.
+
+In the new coordinates, one straight line separates the classes: the output neuron's line $10 h_1 - 20 h_2 - 5 = 0$. The output neuron is still a single neuron drawing a single line. The hidden layer moved the points until one line was enough.
+
+<XorRemapDiagram />
+
+<InShort>A hidden layer does not draw the curve itself. It moves the points into new coordinates where the next layer's straight line does the job.</InShort>
+
+Drawn back in the original inputs, the output's one line becomes two: the network says 1 exactly when $0.5 \lt x_1 + x_2 \lt 1.5$. For example, the point $(0.4, 0.4)$ is not in the training data. It gives $h = (0.8, 0)$, $z = 10 \cdot 0.8 - 5 = 3$ and $\hat{y} = 0.953$, because $0.8$ lies inside the band.
+
+The same trick solves everyday problems. A single neuron that reads the room temperature $t$ can say "warmer than 18 °C", but not "comfortable", meaning between 18 and 24 °C: that needs two boundaries. Three ReLU hidden neurons can build a bump:
+
+$$
+\text{bump} = \mathrm{ReLU}(t - 18) - 2\,\mathrm{ReLU}(t - 21) + \mathrm{ReLU}(t - 24)
+$$
+
+The output neuron says "comfortable" when $z = 2 \cdot \text{bump} - 1 \gt 0$. Below, $h_1$, $h_2$ and $h_3$ are the three ReLU terms in order.
+
+| $t$ (°C) | $(h_1, h_2, h_3)$ | bump | $z$ | Comfortable? |
+|---|---|---|---|---|
+| 15 | (0, 0, 0) | 0 | −1 | no |
+| 19 | (1, 0, 0) | 1 | 1 | yes |
+| 21 | (3, 0, 0) | 3 | 5 | yes |
+| 23 | (5, 2, 0) | 1 | 1 | yes |
+| 27 | (9, 6, 3) | 0 | −1 | no |
+
+Each hidden neuron adds a kink at its own temperature, and the output combines the kinks into a band from 18.5 to 23.5 °C.
+
+<ReluBumpDiagram />
+
+### More hidden neurons, more bends
+
+In two dimensions the same idea builds closed shapes. Each ReLU hidden neuron draws one line and fires on its far side. The output neuron says "class 1" where none of them fires much. With one hidden neuron the region is a half-plane, with three lines it is a triangle, with four a square. The animation shows this on points inside a circle (class 1) and on a ring around it (class 0).
+
+<HiddenSidesAnimDiagram />
+
+| Hidden neurons | Shape of the class-1 region | Parameters | Points right (of 96) |
+|---|---|---|---|
+| 1 | Half-plane | 5 | 63 |
+| 2 | Band | 9 | 80 |
+| 3 | Triangle | 13 | 93 |
+| 4 | Square | 17 | 96 |
+| 8 | Octagon | 33 | 96 |
+
+The weights in the animation are hand-picked, so the numbers are an example: training finds its own lines. Each hidden neuron has 2 weights and 1 bias, and adds 1 weight to the output neuron, so the parameter count is $4k + 1$ for $k$ hidden neurons.
+
+<Callout type="warning" title="More neurons is not always better">
+
+Four neurons already classify every training point here. Eight draw a rounder shape, but with 96 points both score 100 %. On noisy data, extra neurons also bend around the noise, and the network does worse on new points. Lesson 10, Overfitting and regularization, measures this.
+
+</Callout>
+
+<InShort>Hidden neurons each draw a simple piece, and the next layer combines the pieces into a shape no single neuron can draw.</InShort>
+
+<UseCases title="Where layered networks work" intro="Each of these needs a boundary that one neuron cannot draw.">
+<UseCase sector="Transport" icon="✉️" title="Reading postcodes" realtime impact="Letters are sorted at machine speed, with no one reading them.">Mail sorting machines read handwritten postcodes. Early neural networks for handwritten digits were built for exactly this task.</UseCase>
+<UseCase sector="Finance" icon="💳" title="Fraud from combinations" realtime impact="Scored while the payment is waiting.">A large payment is normal, and so is a payment abroad. A large payment abroad at 3 a.m. from a new device may not be. Hidden layers learn such combinations, as the XOR network does.</UseCase>
+<UseCase sector="Phones" icon="🗣️" title="Wake words" realtime impact="Runs all the time on a small chip, so it must be tiny.">Smart speakers and phones listen for a wake word with a small network that runs on the device. Only after it fires does the device start the larger speech system.</UseCase>
+<UseCase sector="Media" icon="🎵" title="Recommendations" impact="Shapes what appears on your home screen.">Recommendation networks take features of you and of each item, pass them through hidden layers and output how likely you are to watch or play it.</UseCase>
+<UseCase sector="Phones" icon="🔓" title="Face unlock" realtime impact="Decides in a moment, every time you pick up the phone.">A deep network turns the camera image into numbers that describe a face, layer by layer. The phone compares them with the numbers it stored when you set it up.</UseCase>
+</UseCases>
+
+## Why the non-linearity is needed
+
+<Columns>
+<Column>
+
+What if we left out the activation function and used $h = X W_1 + b_1$? Then the whole network is a linear function, and a linear function is no better than one neuron.
+
+The activation function bends the output of each layer. ReLU, for example, sets every negative value to 0. In the XOR cell, ReLU turned $x_1 + x_2 - 1 = -1$ into $h_2 = 0$ for the input $(0, 0)$. That kink is what lets the network draw something other than a line.
+
+</Column>
+<Column>
+
+<Callout type="math" title="Two linear layers collapse into one">
+
+Without an activation, the output before the sigmoid is
+
+$$
+(X W_1 + b_1) W_2 + b_2 = X (W_1 W_2) + (b_1 W_2 + b_2) = X W + b
+$$
+
+with $W = W_1 W_2$ and $b = b_1 W_2 + b_2$. That is a single layer with weights $W$ and bias $b$. Its decision boundary is again one straight line, however many linear layers you stack.
+
+</Callout>
+
+</Column>
+</Columns>
+
+Try it on the XOR network. Remove the ReLU and write $s = x_1 + x_2$. Then $h_1 = s$ and $h_2 = s - 1$, and the output is
+
+$$
+z = 10 s - 20 (s - 1) - 5 = -10 s + 15
+$$
+
+That is one neuron with weights $(-10, -10)$ and bias 15. It gives $z = 15$ for $(0, 0)$, $z = 5$ for $(0, 1)$ and $(1, 0)$, and $z = -5$ for $(1, 1)$. Three of the four corners land on the "1" side, so it gets $(0, 0)$ wrong. The ReLU on $h_2$ is what turned $-1$ into 0 for that corner.
+
+<Callout type="tip" title="Linear layers are still useful">
+
+A layer without activation is not wrong, it just adds no new shapes. The last layer usually has none before its softmax or sigmoid, and some networks use a linear layer to shrink many features into few. The rule: put a non-linearity between two linear layers.
+
+</Callout>
+
+## Try it: train a network
+
+<Callout type="info" title="Why it is called deep learning">
+
+A network with many hidden layers is called deep. That is all the "deep" in <Term id="deep-learning">deep learning</Term> means: many layers, each transforming the output of the previous one. There is no exact number of layers where "deep" starts.
+
+</Callout>
+
+The playground trains a small network on 2D points while you watch. The background colour is the network's prediction, and the loss curve shows the cross-entropy going down. You choose the dataset, the number of hidden layers and the number of neurons per layer.
+
+<NetworkPlayground />
+
+Try these four experiments:
+
+<Cards cols={4}>
+<Card title="XOR" icon="❎">Pick the XOR data. Find the smallest network that separates it. How many hidden neurons did you need?</Card>
+<Card title="Circle" icon="⭕">Train with very few hidden neurons, then with more. How does the shape of the boundary change?</Card>
+<Card title="Spiral" icon="🌀">Compare one wide hidden layer with two or three smaller layers. Which reaches a low loss first?</Card>
+<Card title="Train twice" icon="🔁">Train the same network twice. Do you get the same boundary both times? Why could it differ?</Card>
+</Cards>
+
+## Counting parameters
+
+<Columns>
+<Column>
+
+The weights and biases are the network's parameters, the numbers that training adjusts. A fully connected layer from $n_{\text{in}}$ neurons to $n_{\text{out}}$ neurons has:
+
+- $n_{\text{in}} \cdot n_{\text{out}}$ weights, one for each connection;
+- $n_{\text{out}}$ biases, one for each neuron in the receiving layer.
+
+<Callout type="math" title="Parameters of a fully connected network">
+
+For layer sizes $n_0, n_1, \dots, n_L$, where $n_0$ is the number of inputs and $n_L$ the number of outputs:
+
+$$
+\text{parameters} = \sum_{l=1}^{L} \left( n_{l-1} \cdot n_l + n_l \right)
+$$
+
+Example: sizes $[2, 4, 1]$ give $(2 \cdot 4 + 4) + (4 \cdot 1 + 1) = 12 + 5 = 17$.
+
+</Callout>
+
+</Column>
+<Column>
+
+The numbers grow fast. A network for 28 × 28 pixel digit images has 784 inputs. With one hidden layer of 128 neurons and 10 outputs, it has $(784 \cdot 128 + 128) + (128 \cdot 10 + 10) = 100{,}480 + 1{,}290 = 101{,}770$ parameters. Almost all of them sit in the first layer.
+
+In PyTorch, the $[2, 4, 1]$ network from the example is written like this. It runs in Colab, not in the browser.
+
+```python
+import torch.nn as nn
+
+model = nn.Sequential(
+    nn.Linear(2, 4),    # 2*4 weights + 4 biases = 12
+    nn.ReLU(),
+    nn.Linear(4, 1),    # 4*1 weights + 1 bias = 5
+    nn.Sigmoid(),
+)
+print(sum(p.numel() for p in model.parameters()))   # 17
+```
+
+</Column>
+</Columns>
+
+<Exercise id="count-params" title="Count the parameters">
+
+Complete `count_params(sizes)`. `sizes` is a list of layer sizes, from the inputs to the outputs, for example `[2, 4, 1]`. Every layer is fully connected to the next. Return the total number of weights plus biases as an integer.
+
+<Starter>
+
+```python
+def count_params(sizes):
+    # your code here
+    return 0
+```
+
+</Starter>
+
+<Tests>
+
+```python
+check(lambda: count_params([2, 4, 1]) == 17, "[2, 4, 1] has 17 parameters")
+check(lambda: count_params([784, 128, 10]) == 101770, "[784, 128, 10] has 101,770 parameters")
+check(lambda: count_params([3, 1]) == 4, "[3, 1], a single neuron with 3 inputs, has 4 parameters")
+check(lambda: count_params([2, 8, 8, 1]) == 105, "[2, 8, 8, 1] with two hidden layers has 105 parameters")
+```
+
+</Tests>
+
+<Hint>Go through neighbouring pairs of sizes. `zip(sizes[:-1], sizes[1:])` gives `(2, 4)` and then `(4, 1)` for `[2, 4, 1]`.</Hint>
+
+<Hint>For each pair `(n_in, n_out)`, add `n_in * n_out + n_out` to a running total.</Hint>
+
+<Solution>
+
+```python
+def count_params(sizes):
+    total = 0
+    for n_in, n_out in zip(sizes[:-1], sizes[1:]):
+        total += n_in * n_out + n_out
+    return total
+```
+
+</Solution>
+
+</Exercise>
+
+<Exercise id="forward" title="The forward pass of a two-layer network">
+
+Complete `forward(X, W1, b1, W2, b2)`. Compute $h = \mathrm{ReLU}(X W_1 + b_1)$ and return $\hat{y} = \sigma(h W_2 + b_2)$. `X` has shape `(n, d)`, `W1` has shape `(d, k)`, `b1` has length `k`, `W2` has shape `(k, 1)` and `b2` has length 1. The result must have shape `(n, 1)`. The helpers `relu` and `sigmoid` are already written for you.
+
+<Starter>
+
+```python
+import numpy as np
+
+def relu(z):
+    return np.maximum(0, z)
+
+def sigmoid(z):
+    return 1 / (1 + np.exp(-z))
+
+def forward(X, W1, b1, W2, b2):
+    # your code here
+    return np.zeros((X.shape[0], 1))
+```
+
+</Starter>
+
+<Tests>
+
+```python
+_X = np.array([[1.0, 2.0], [-1.0, 0.5], [0.0, 0.0]])
+_W1 = np.array([[1.0, -1.0, 0.5], [0.5, 1.0, -1.0]])
+_b1 = np.array([0.0, 0.5, -0.5])
+_W2 = np.array([[1.0], [-1.0], [2.0]])
+_b2 = np.array([0.1])
+check(lambda: forward(_X, _W1, _b1, _W2, _b2).shape == (3, 1), "3 examples give an output of shape (3, 1)")
+check(lambda: close(forward(_X, _W1, _b1, _W2, _b2), [[0.645656], [0.130108], [0.401312]]), "the outputs for the 3 test examples are about 0.646, 0.130 and 0.401")
+check(lambda: close(forward(np.array([[-1.0, -1.0]]), np.eye(2), np.zeros(2), np.ones((2, 1)), np.zeros(1)), [[0.5]]), "ReLU sets negative hidden values to 0, so this output is sigmoid(0) = 0.5")
+check(lambda: close(forward(np.array([[0.0, 0.0], [0.0, 1.0], [1.0, 0.0], [1.0, 1.0]]), np.ones((2, 2)), np.array([0.0, -1.0]), np.array([[10.0], [-20.0]]), np.array([-5.0])).round(4), [[0.0067], [0.9933], [0.9933], [0.0067]]), "the hand-picked XOR weights give 0.0067, 0.9933, 0.9933, 0.0067")
+```
+
+</Tests>
+
+<Hint>`@` multiplies matrices: `X @ W1` has shape `(n, k)`. Adding `b1` adds the bias to every row.</Hint>
+
+<Hint>Two lines: `h = relu(X @ W1 + b1)`, then `return sigmoid(h @ W2 + b2)`.</Hint>
+
+<Solution>
+
+```python
+import numpy as np
+
+def relu(z):
+    return np.maximum(0, z)
+
+def sigmoid(z):
+    return 1 / (1 + np.exp(-z))
+
+def forward(X, W1, b1, W2, b2):
+    h = relu(X @ W1 + b1)
+    return sigmoid(h @ W2 + b2)
+```
+
+</Solution>
+
+</Exercise>
+
+<Exercise id="collapse" title="Collapse two linear layers into one">
+
+Complete `collapse(W1, b1, W2, b2)`. It describes a network with no activation: $\hat{y} = (X W_1 + b_1) W_2 + b_2$. Return the pair `(W, b)` of the single layer that gives the same output for every `X`: $W = W_1 W_2$ and $b = b_1 W_2 + b_2$. Shapes: `W1` is `(d, k)`, `b1` has length `k`, `W2` is `(k, m)`, `b2` has length `m`.
+
+<Starter>
+
+```python
+import numpy as np
+
+def collapse(W1, b1, W2, b2):
+    # your code here
+    return W1, b1
+```
+
+</Starter>
+
+<Tests>
+
+```python
+_W1 = np.ones((2, 2)); _b1 = np.array([0.0, -1.0]); _W2 = np.array([[10.0], [-20.0]]); _b2 = np.array([-5.0])
+_W, _b = collapse(_W1, _b1, _W2, _b2)
+check(lambda: close(_W, [[-10.0], [-10.0]]), "the XOR weights without ReLU collapse to W = (-10, -10)")
+check(lambda: close(_b, [15.0]), "and to b = 15")
+_rng = np.random.default_rng(0)
+_A, _a, _B, _c = _rng.normal(size=(3, 4)), _rng.normal(size=4), _rng.normal(size=(4, 2)), _rng.normal(size=2)
+_X = _rng.normal(size=(5, 3))
+check(lambda: close(_X @ collapse(_A, _a, _B, _c)[0] + collapse(_A, _a, _B, _c)[1], (_X @ _A + _a) @ _B + _c), "gives the same output as the two layers for random weights and inputs")
+check(lambda: np.shape(collapse(_A, _a, _B, _c)[0]) == (3, 2), "W has shape (d, m), here (3, 2)")
+```
+
+</Tests>
+
+<Hint>Expand $(X W_1 + b_1) W_2 + b_2$ into $X (W_1 W_2) + (b_1 W_2 + b_2)$.</Hint>
+
+<Hint>Return `W1 @ W2, b1 @ W2 + b2`.</Hint>
+
+<Solution>
+
+```python
+import numpy as np
+
+def collapse(W1, b1, W2, b2):
+    return W1 @ W2, b1 @ W2 + b2
+```
+
+</Solution>
+
+</Exercise>
+
+## What can a network learn?
+
+How many layers and neurons do you need for a given problem? There is a famous answer about what is possible at all, called the [universal approximation theorem](https://en.wikipedia.org/wiki/Universal_approximation_theorem). In plain words: a network with a single hidden layer, a non-linear activation and enough hidden neurons can approximate any continuous function on a bounded region as closely as you like.
+
+This sounds like one hidden layer is always enough. Three warnings:
+
+<Cards cols={3}>
+<Card title="Enough can be huge" icon="📈">"Enough neurons" can mean a very large number.</Card>
+<Card title="Exists is not found" icon="🔍">The theorem says good weights exist. It does not say that gradient descent will find them.</Card>
+<Card title="Nothing about new data" icon="🆕">A network can fit the training points perfectly and still predict badly on new examples.</Card>
+</Cards>
+
+In practice, networks with several layers often learn the same function with far fewer parameters than one huge hidden layer. That is one reason deep networks are used.
+
+### Recap: the XOR network from end to end
+
+| Piece | What it does | For the input (0, 1) |
+|---|---|---|
+| Input | Two numbers | $x = (0, 1)$ |
+| Hidden layer | $h = \mathrm{ReLU}(x W_1 + b_1)$: two lines, two new coordinates | $\mathrm{ReLU}(1, 0) = (1, 0)$ |
+| Output layer | One neuron, one line in the hidden coordinates | $z = 10 \cdot 1 - 20 \cdot 0 - 5 = 5$ |
+| Sigmoid | Turns $z$ into a probability | $\sigma(5) = 0.993$, class 1 |
+| Parameters | $(2 \cdot 2 + 2) + (2 \cdot 1 + 1)$ | 9 numbers in total |
+| Without ReLU | Collapses to one neuron, $z = -10 s + 15$ | Still 5 here, but $(0, 0)$ goes wrong |
+
+<Columns>
+<Column>
+
+<Quiz
+  id="params-2-3-1"
+  question="A fully connected network has 2 inputs, one hidden layer with 3 neurons and 1 output. How many parameters (weights plus biases) does it have?"
+  options={["6", "9", "13", "15"]}
+  answer={2}
+  explanation="The first layer has 2·3 = 6 weights and 3 biases. The second has 3·1 = 3 weights and 1 bias. In total 6 + 3 + 3 + 1 = 13."
+/>
+
+</Column>
+<Column>
+
+<Quiz
+  id="no-activation"
+  question="You stack five fully connected layers but forget the activation functions between them. What decision boundaries can the network draw?"
+  options={["Only straight lines, like a single neuron", "Any curve, because it has five layers", "Only circles", "None, because the network can't be trained"]}
+  answer={0}
+  explanation="Without activations each layer is linear, and a chain of linear layers equals one linear layer with W = W1·W2·…·W5. Its boundary is a straight line."
+/>
+
+</Column>
+</Columns>
+
+<KeyIdeas>
+
+- One neuron draws one straight line, so it can't solve XOR.
+- A hidden layer lets the network combine several lines into a curved boundary. It moves the points into new coordinates where the next layer's line is enough.
+- A layer is a matrix product plus a bias, followed by an activation: $h = \mathrm{act}(X W_1 + b_1)$.
+- Without a non-linear activation, any number of layers collapses into one linear layer.
+- A fully connected layer from $n_{\text{in}}$ to $n_{\text{out}}$ neurons has $n_{\text{in}} \cdot n_{\text{out}} + n_{\text{out}}$ parameters.
+
+</KeyIdeas>

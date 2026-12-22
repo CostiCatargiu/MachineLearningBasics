@@ -1,0 +1,632 @@
+When you ask a chat assistant to fix the tone of an email and it answers with a better version, instead of continuing your text with more emails, that behavior was trained into it after it had learned language. Lesson 28, How LLMs generate text, showed what an <Term id="llm">LLM</Term> does: it predicts the next token, again and again. This lesson shows how it learns to do that in three stages, and how a model that only continues text becomes an assistant that answers questions.
+
+<LlmTrainingPipelineDiagram />
+
+<Analogy title="School, then job training, then a manager's feedback" icon="🎓" limits="A person understands why an answer is good and can check facts; the model only shifts the probabilities of tokens. And a person's schooling is not millions of times larger than their job training, while pretraining uses far more data than the other two stages together.">Pretraining is a general education: years of reading about everything, without any particular job in mind. Instruction tuning is job training: a few worked examples of the tasks the job involves and the format they must follow. Learning from feedback is a manager who does not write your reports but tells you which of two drafts is better, so you drift toward what people prefer.</Analogy>
+
+## Stage 1: pretraining
+
+<Columns>
+<Column>
+
+<Term id="pretraining">Pretraining</Term> teaches the model <Term id="next-token">next-token prediction</Term> on a huge collection of text: web pages, books, articles and computer code. It is the first stage and by far the largest.
+
+Nobody has to label this data. Every position in a text is a training example: the tokens so far are the input, and the token that comes next is the correct answer. A sentence of 7 tokens gives 6 examples.
+
+The text is its own label, so this kind of training is called **self-supervised**, and any text will do.
+
+The loss is the <Term id="cross-entropy">cross-entropy</Term> from lesson 7, Loss functions and softmax. At every position, the model gives a probability to every token of the vocabulary, and the loss is minus the log of the probability it gave to the true next token. The losses of all positions are averaged.
+
+Then <Term id="backpropagation">backpropagation</Term> computes the gradient, and an optimizer such as Adam, from lesson 11, Optimizers: momentum and Adam, updates the weights. Thanks to the causal mask from lesson 27, Attention and transformers, one pass through the model computes the predictions for all positions of a text at once.
+
+</Column>
+<Column>
+
+<Callout type="math" title="The pretraining loss">
+
+For a text of $n$ tokens $x_1, \dots, x_n$, the model predicts tokens 2 to $n$, each from the tokens before it:
+
+$$
+L = -\frac{1}{n-1} \sum_{t=1}^{n-1} \log P(x_{t+1} \mid x_1, \dots, x_t)
+$$
+
+- $P(x_{t+1} \mid x_1, \dots, x_t)$ is the probability the model gave to the true next token at position $t$.
+- $\log$ is the natural logarithm. If the model is certain and right, $P = 1$ and that position adds 0 to the loss.
+- A model that gives every token the same probability $1/V$, where $V$ is the vocabulary size, has $L = \log V$. For GPT-2's 50,257 tokens that is about 10.8. Training pushes the loss far below that.
+
+</Callout>
+
+</Column>
+</Columns>
+
+<Columns>
+<Column>
+
+What changed over the years is mostly scale: more parameters, more text and more computing power. GPT-2, from 2019, had 1.5 billion parameters. GPT-3, from 2020, had 175 billion and was trained on about 300 billion tokens.
+
+Later models were trained on trillions of tokens; Llama 2, from 2023, for example, on 2 trillion. Training a large model keeps thousands of GPUs busy for weeks or months.
+
+</Column>
+<Column>
+
+The result is a **base model**. It writes fluent text in many styles and has picked up many facts and patterns from its training text. But it was only trained to continue documents.
+
+Ask it a question and it may continue with more questions, because lists of questions are common on the web. It has not learned that it is supposed to answer.
+
+</Column>
+</Columns>
+
+<Steps title="How much text is 2 trillion tokens?">
+<Step title="Tokens to words">
+
+With the rule of thumb of three quarters of a word per token, Llama 2's 2 trillion tokens are about $2 \cdot 10^{12} \cdot 0.75 = 1.5$ trillion words.
+
+</Step>
+<Step title="A very keen reader">
+
+Take a person who reads 250 words per minute, 8 hours a day, every day (example values). That is $250 \cdot 60 \cdot 8 = 120{,}000$ words a day, or about 43.8 million words a year.
+
+</Step>
+<Step title="The result">
+
+$1.5 \cdot 10^{12} / 43.8 \cdot 10^{6} \approx 34{,}000$ years of reading. The model reads it in weeks, spread over thousands of GPUs.
+
+</Step>
+</Steps>
+
+<InShort>Pretraining is next-token prediction on more text than a person could read in many lifetimes.</InShort>
+
+### The scale of pretraining, from the official sources
+
+The numbers below come from the papers and model cards the developers published. Parameters are the weights of the model; tokens are the size of the pretraining text.
+
+| Model | Published by | Parameters | Pretraining tokens | Tokens per parameter | Source |
+|---|---|---|---|---|---|
+| GPT-2 (2019) | OpenAI | 1.5 billion | not given in the model card | not given | GPT-2 model card |
+| GPT-3 (2020) | OpenAI | 175 billion | 300 billion | about 1.7 | "Language Models are Few-Shot Learners", Table 2.1 |
+| Llama 2 70B (2023) | Meta | 70 billion | 2 trillion | about 29 | Llama 2 model card |
+| Llama 3 8B (2024) | Meta | 8 billion | over 15 trillion | over 1,800 | Llama 3 model card |
+
+Two trends show. The text grew much faster than the models: Llama 3 8B has about 22 times fewer parameters than GPT-3 but read more than 50 times as many tokens. And computing power is measured in GPU hours, one GPU busy for one hour. The Llama 2 model card gives 1,720,320 GPU hours for the 70B model.
+
+<Steps title="How long is 1.7 million GPU hours?">
+<Step title="On one GPU">
+
+$1{,}720{,}320 / 24 \approx 71{,}680$ days, about 196 years.
+
+</Step>
+<Step title="On 2,000 GPUs at once">
+
+With 2,000 GPUs, an example number, $71{,}680 / 2{,}000 \approx 36$ days. This is why pretraining runs on large clusters and takes weeks or months.
+
+</Step>
+</Steps>
+
+<Callout type="info" title="Why more text than weights">
+
+A model with more weights can store more, but it also needs more text to fill them. A smaller model trained on far more text can match a larger one and is cheaper to run, and a model is run far more often than it is trained.
+
+</Callout>
+
+## The training signal in code
+
+Here is the whole training signal on one short sentence. The vocabulary has 6 tokens. The probabilities are made up, as if they came from a model. The code shifts the token ids by one to get the targets, then computes the loss at every position and the average.
+
+<CodeCell title="next_token_loss.py">
+
+```python
+import numpy as np
+
+vocab = ["the", "cat", "sat", "on", "mat", "."]
+ids = [0, 1, 2, 3, 0, 4, 5]                  # "the cat sat on the mat ."
+inputs, targets = ids[:-1], ids[1:]          # predict token t+1 from tokens 1 to t
+
+# made-up model output: row t holds the probabilities for the token after position t
+probs = np.array([
+    [0.05, 0.40, 0.05, 0.05, 0.40, 0.05],    # after "the"
+    [0.05, 0.05, 0.60, 0.10, 0.05, 0.15],    # after "the cat"
+    [0.10, 0.02, 0.03, 0.80, 0.02, 0.03],    # after "the cat sat"
+    [0.90, 0.02, 0.02, 0.02, 0.02, 0.02],    # after "... on"
+    [0.02, 0.30, 0.02, 0.02, 0.60, 0.04],    # after "... on the"
+    [0.05, 0.05, 0.10, 0.10, 0.05, 0.65],    # after "... the mat"
+])
+
+losses = []
+for t, target in enumerate(targets):
+    p = probs[t, target]
+    losses.append(-np.log(p))
+    context = " ".join(vocab[i] for i in ids[:t + 1])
+    print(f"{context:22s} -> {vocab[target]:4s} p = {p:.2f}  loss = {-np.log(p):.3f}")
+
+print(f"average loss: {np.mean(losses):.3f}")
+print(f"a model that guesses uniformly: log(6) = {np.log(len(vocab)):.3f}")
+```
+
+</CodeCell>
+
+The first prediction is the hardest: after "the", both "cat" and "mat" are likely, so the true token only gets 0.4. Change a row of `probs` to see how the loss reacts.
+
+### The same loss, token by token
+
+Each position is one small classification, exactly like the cat photo in lesson 7, Loss functions and softmax: the classes are the 6 tokens, and the loss is minus the log of the probability of the true class. There, $p = 0.659$ for the true class gave a loss of 0.417. Here every position does the same:
+
+| Input so far | True next token | $p$ given to it | Loss $-\log p$ |
+|---|---|---|---|
+| the | cat | 0.40 | 0.916 |
+| the cat | sat | 0.60 | 0.511 |
+| the cat sat | on | 0.80 | 0.223 |
+| the cat sat on | the | 0.90 | 0.105 |
+| the cat sat on the | mat | 0.60 | 0.511 |
+| the cat sat on the mat | . | 0.65 | 0.431 |
+
+The 6 losses add up to 2.697. Their average, $2.697 / 6 \approx 0.450$, is the loss of this sentence. Guessing uniformly among the 6 tokens would give $\log 6 \approx 1.792$ at every position.
+
+<Callout type="tip" title="Reading a loss as a number of choices">
+
+$e^{\text{loss}}$ turns the average loss back into a count: $e^{0.450} \approx 1.57$. The model is as unsure as if it chose among about 1.6 equally likely tokens at each step; the uniform guesser chooses among $e^{1.792} = 6$. This number is called <Term id="perplexity">perplexity</Term>, and it is often reported for language models.
+
+</Callout>
+
+<Callout type="warning" title="Common mistake">
+
+Thinking the model is trained to write the sentence. It is trained to give the true next token a high probability at every position, with the true text as input. During training it never reads its own guesses.
+
+</Callout>
+
+The animation walks through the same sentence, one position at a time.
+
+<NextTokenLossAnimDiagram />
+
+<Exercise id="next-token-targets" title="Inputs and targets">
+
+Write `next_token_targets(ids)`. `ids` is a list or 1D numpy array of token ids. Return a tuple `(inputs, targets)` of two Python lists: `inputs` holds every id except the last, and `targets` every id except the first. Then `targets[t]` is the token that follows `inputs[t]`. A text with fewer than 2 tokens has nothing to predict: return two empty lists.
+
+<Starter>
+
+```python
+def next_token_targets(ids):
+    ids = list(ids)
+    # your code here
+    return ids, ids
+```
+
+</Starter>
+
+<Tests>
+
+```python
+import numpy as np
+check(lambda: [list(x) for x in next_token_targets([5, 2, 9, 4])] == [[5, 2, 9], [2, 9, 4]], "[5, 2, 9, 4] gives inputs [5, 2, 9] and targets [2, 9, 4]")
+check(lambda: [len(x) for x in next_token_targets(list(range(10)))] == [9, 9], "10 tokens give 9 inputs and 9 targets")
+check(lambda: [list(x) for x in next_token_targets(np.array([7, 7, 1]))] == [[7, 7], [7, 1]], "a numpy array works too")
+check(lambda: [list(x) for x in next_token_targets([3])] == [[], []] and [list(x) for x in next_token_targets([])] == [[], []], "one token or no tokens give two empty lists")
+check(lambda: all(isinstance(x, list) for x in next_token_targets(np.array([1, 2, 3]))), "the results are Python lists")
+```
+
+</Tests>
+
+<Hint>Python slices do the work: `ids[:-1]` drops the last element and `ids[1:]` drops the first.</Hint>
+
+<Hint>Slicing an empty list or a list of one element gives an empty list, so the short cases need no special code.</Hint>
+
+<Solution>
+
+```python
+def next_token_targets(ids):
+    ids = list(ids)
+    return ids[:-1], ids[1:]
+```
+
+</Solution>
+
+</Exercise>
+
+<Exercise id="sequence-loss" title="The loss of a whole sequence">
+
+Write `sequence_loss(probs, targets)`. `probs` is a numpy array of shape $(T, V)$: row $t$ holds the model's probabilities for target $t$, over a vocabulary of $V$ tokens. `targets` is a list or array of $T$ token ids. Return the average cross-entropy, the mean over all $t$ of $-\log(\text{probs}[t, \text{targets}[t]])$, as a single number.
+
+<Starter>
+
+```python
+import numpy as np
+
+def sequence_loss(probs, targets):
+    probs = np.asarray(probs, dtype=float)
+    # your code here
+    return 0.0
+```
+
+</Starter>
+
+<Tests>
+
+```python
+check(lambda: close(sequence_loss(np.eye(4), [0, 1, 2, 3]), 0), "perfect predictions (probability 1 on every target) give 0")
+check(lambda: close(sequence_loss(np.full((3, 5), 0.2), [4, 0, 2]), np.log(5)), "uniform guesses over 5 tokens give log(5), about 1.609")
+check(lambda: close(sequence_loss(np.array([[0.7, 0.2, 0.1], [0.1, 0.8, 0.1]]), [0, 1]), 0.289909, tol=1e-5), "probabilities 0.7 and 0.8 for the targets give about 0.290")
+check(lambda: close(sequence_loss(np.array([[0.7, 0.2, 0.1], [0.1, 0.8, 0.1]]), np.array([2, 0])), np.log(10)), "probabilities 0.1 and 0.1 for the targets give log(10)")
+check(lambda: np.ndim(sequence_loss(np.full((2, 3), 1 / 3), [0, 1])) == 0, "the result is a single number")
+```
+
+</Tests>
+
+<Hint>`probs[np.arange(len(targets)), targets]` picks `probs[t, targets[t]]` for every `t` at once. A loop over `t` works too.</Hint>
+
+<Hint>Take `-np.log` of those probabilities and return their `np.mean`.</Hint>
+
+<Solution>
+
+```python
+import numpy as np
+
+def sequence_loss(probs, targets):
+    probs = np.asarray(probs, dtype=float)
+    targets = np.asarray(targets)
+    p = probs[np.arange(len(targets)), targets]
+    return float(np.mean(-np.log(p)))
+```
+
+</Solution>
+
+</Exercise>
+
+## Stage 2: instruction tuning
+
+<Columns>
+<Column>
+
+The second stage turns the base model into an assistant. It is <Term id="fine-tuning">fine-tuning</Term>: training continues from the pretrained weights, on a much smaller dataset. This step is called **supervised fine-tuning** (SFT) or **instruction tuning**.
+
+The data are example conversations: a prompt and a good answer, written or checked by people. Many thousands of them cover explaining, summarizing, writing, coding and saying "I don't know". Special tokens mark who is speaking.
+
+</Column>
+<Column>
+
+The loss is the same next-token cross-entropy as in pretraining, usually counted only on the tokens of the answer. Same model, same loss, different data. The model learns the format: after a user's message comes a helpful answer, not another question.
+
+Most of what it knows still comes from pretraining. Fine-tuning mainly changes how it behaves.
+
+</Column>
+</Columns>
+
+A training example looks something like this:
+
+```text
+<user> Explain gradient descent in one sentence.
+<assistant> Gradient descent finds a low point of the loss by repeatedly taking a small step downhill.
+```
+
+### What the data looks like
+
+Each example is a pair: an instruction, and the answer a careful person would give. A dataset mixes many kinds of tasks, so the model learns the format and not one task. Three example pairs, written for this lesson:
+
+| Instruction | Answer |
+|---|---|
+| Rewrite more politely: "Send me the report now." | Could you please send me the report when you have a moment? |
+| Translate into French: "Where is the station?" | Où est la gare ? |
+| What is the weather in Paris right now? | I can't see live data, so I don't know. A weather service or app can tell you. |
+
+The last pair teaches the model to say when it cannot know. Without such examples, the most likely continuation of a question is a confident answer.
+
+Before training, the template turns each pair into one row of tokens. The special tokens are added to the vocabulary for this purpose, so they never appear in ordinary text.
+
+<SftExampleDiagram />
+
+<Steps title="The loss on one example">
+<Step title="Join">
+
+The tokens of the example are `<user>`, Name, a, primary, colour, ., `<assistant>`, Red, is, a, primary, colour, ., `<end>`: 14 tokens, 7 for the prompt and 7 for the answer.
+
+</Step>
+<Step title="Predict everywhere">
+
+As in pretraining, one pass gives a prediction at every position, 13 in total.
+
+</Step>
+<Step title="Mask the prompt">
+
+The 6 predictions whose targets are prompt tokens are ignored. The model should not learn to write the user's messages.
+
+</Step>
+<Step title="Average the rest">
+
+The loss is the average of $-\log p$ over the 7 answer targets, from "Red" to `<end>`. Learning to predict `<end>` teaches the model when to stop.
+
+</Step>
+</Steps>
+
+The next cell shows the effect with counts instead of a neural network. A bigram model is built from "web text" in which a question is usually followed by another question. Adding a few example conversations shifts the probabilities of what follows a question mark.
+
+<CodeCell title="fine_tune_counts.py">
+
+```python
+from collections import Counter
+
+def pair_counts(text):
+    w = text.split()
+    return Counter(zip(w[:-1], w[1:]))          # how often each word pair occurs
+
+def next_word_probs(counts, word):
+    after = {b: c for (a, b), c in counts.items() if a == word}
+    total = sum(after.values())
+    return {b: c / total for b, c in sorted(after.items(), key=lambda x: -x[1])}
+
+def show(name, probs):
+    print(f"{name:5s} after '?':", ", ".join(f"{w} {p:.2f}" for w, p in probs.items()))
+
+# "web text": lists of questions, as on a quiz page
+pretrain = pair_counts(
+    "what is rain ? what is snow ? how do birds fly ? what is the sun ? "
+    "how do cats see ? the sun is a star . what is a star ? how do fish swim ?")
+
+# example conversations: every question is followed by its answer
+finetune = pair_counts(
+    "what is rain ? rain is water that falls from clouds . "
+    "how do birds fly ? birds fly by flapping their wings . "
+    "what is a star ? a star is a huge ball of hot gas .")
+
+tuned = pretrain.copy()
+for pair, c in finetune.items():
+    tuned[pair] += 3 * c                        # count the examples 3 times, like 3 passes over them
+
+for name, counts in [("base", pretrain), ("tuned", tuned)]:
+    p = next_word_probs(counts, "?")
+    show(name, p)
+    print(f"      chance that another question follows: {p.get('what', 0) + p.get('how', 0):.2f}")
+```
+
+</CodeCell>
+
+<Columns>
+<Column>
+
+After "tuning", a question is followed by another question with probability 0.33 instead of 0.83. A real LLM is fine-tuned with gradient descent on the same loss as in pretraining, not with counts, but the effect is the same: the probabilities move toward the examples.
+
+<Callout type="warning" title="Limits of instruction tuning">
+
+The model copies the style of its examples, so it may write too much. And since every example answers with confidence, it also learns to answer with confidence when it does not know.
+
+</Callout>
+
+</Column>
+<Column>
+
+<Quiz
+  id="base-model"
+  question="Right after pretraining, you give the base model the prompt 'What is the capital of France?'. What is a typical result?"
+  options={["It answers 'Paris.' and stops", "It may continue with more questions, as in a quiz on a web page", "It refuses, because it never saw questions during training", "It asks a person to rank its answer"]}
+  answer={1}
+  explanation="A base model continues text the way documents continue. Lists of questions are common in its training text, so more questions are a likely continuation. It may also answer, but nothing has taught it the question-and-answer format yet."
+/>
+
+</Column>
+</Columns>
+
+## Stage 3: learning from human feedback
+
+<Columns>
+<Column>
+
+Writing the perfect answer to a prompt is hard. Saying which of two answers is better is much easier. The third stage uses this. It is called <Term id="rlhf">RLHF</Term>, reinforcement learning from human feedback:
+
+1. The fine-tuned model writes several answers to the same prompt.
+2. People rank the answers from best to worst.
+3. A <Term id="reward-model">reward model</Term> learns to predict these rankings. It reads a prompt and an answer and outputs one number, the reward. It is trained so that answers people preferred get higher rewards. It is often a copy of the LLM with a different last layer.
+4. The LLM is trained with reinforcement learning to write answers that get a high reward. A penalty keeps it close to the fine-tuned model. Without it, the LLM could drift toward strange text that happens to fool the reward model.
+
+</Column>
+<Column>
+
+<Callout type="math" title="Training the reward model">
+
+Write $r(a)$ for the reward of answer $a$. For a pair where people preferred answer $a$ over answer $b$, the loss is
+
+$$
+L = -\log \sigma\big(r(a) - r(b)\big)
+$$
+
+where $\sigma(z) = 1 / (1 + e^{-z})$ is the sigmoid from lesson 6, The artificial neuron. $\sigma(r(a) - r(b))$ reads as "the probability that $a$ is the better answer". This is the cross-entropy of a yes-or-no prediction.
+
+- If $r(a) = 2$ and $r(b) = 0.5$, then $\sigma(1.5) \approx 0.818$ and $L \approx 0.201$: the reward model agrees with the people.
+- If the rewards are swapped, $\sigma(-1.5) \approx 0.182$ and $L \approx 1.70$: a large loss, so training raises $r(a)$ and lowers $r(b)$.
+
+Then the LLM is trained to make the average reward of its answers high, minus $\beta$ times a measure of how far its probabilities have moved away from the fine-tuned model. $\beta$ is a number chosen by the developers that sets how strong the penalty is.
+
+</Callout>
+
+</Column>
+</Columns>
+
+### What a preference pair looks like
+
+One record of the feedback data is a prompt, two answers from the model, and which one a person preferred. Nobody writes a perfect answer. The person only compares.
+
+| Field | Example |
+|---|---|
+| Prompt | My code says "list index out of range". What does it mean? |
+| Answer A (chosen) | You asked for a position the list does not have. A list of 3 items has positions 0, 1 and 2, so `my_list[3]` fails. Check the index. |
+| Answer B (rejected) | This is a common error with many causes. Check your code carefully. |
+
+The reward model reads the prompt with each answer and gives each one number. It never learns what a "good" reward is in absolute terms: only the **difference** $r(A) - r(B)$ enters the loss. Adding 10 to both rewards changes nothing. So the reward model learns an order: answers like A above answers like B.
+
+<RewardPairAnimDiagram />
+
+<Steps title="Learning from the pair, step by step">
+<Step title="Start the wrong way round">
+
+The untrained reward model gives $r(A) = 0.5$ and $r(B) = 2$. Then $\sigma(0.5 - 2) = \sigma(-1.5) \approx 0.182$: it thinks A is the better answer with only 18 % probability. The loss is $-\log 0.182 \approx 1.70$.
+
+</Step>
+<Step title="The slope">
+
+The slope of the loss is $-(1 - 0.182) = -0.818$ for $r(A)$ and $+0.818$ for $r(B)$, the same "probability minus target" pattern as in lesson 7. Gradient descent therefore raises $r(A)$ and lowers $r(B)$ by the same amount.
+
+</Step>
+<Step title="After a few steps">
+
+With a learning rate of 0.5, each step moves both rewards by $0.5 \cdot (1 - P)$. After 5 steps $r(A) \approx 1.83$ and $r(B) \approx 0.67$, so $P \approx 0.762$ and the loss is 0.272. The steps get smaller as $P$ approaches 1.
+
+</Step>
+</Steps>
+
+<Callout type="warning" title="What can go wrong">
+
+The reward model only learns what people's choices show. If people tend to prefer longer or more confident answers, it learns to reward length and confidence, and the LLM learns to produce them, even when a short "I don't know" would be better. This is why the penalty that keeps the LLM close to the fine-tuned model matters.
+
+</Callout>
+
+<Callout type="info" title="Without a reward model">
+
+Simpler alternatives to RLHF exist. DPO (direct preference optimization), for example, trains the LLM directly on pairs of preferred and rejected answers, without a separate reward model.
+
+</Callout>
+
+<RlhfLoopDiagram />
+
+OpenAI described this pipeline for its InstructGPT models in early 2022. ChatGPT, released in November 2022, was trained in the same way and made the approach widely known.
+
+<Compare title="The three training stages" options={["Pretraining", "Instruction tuning (SFT)", "Learning from feedback (RLHF or DPO)"]}
+  rows={[["Data", "Web pages, books, articles and code", "Example conversations: a prompt and a good answer", "Pairs or rankings of answers to the same prompt"], ["Amount of data", "Huge: trillions of tokens", "Small: many thousands of conversations", "Small: people's comparisons of answers"], ["Who provides it", "Nobody labels it: the text is its own label", "People write or check the answers", "People say which answer is better"], ["Training signal", "Next-token cross-entropy", "The same loss, usually only on the answer tokens", "A reward model's score (RLHF) or the preferred and rejected pairs directly (DPO)"], ["What the model learns", "Language, facts and patterns; it continues text", "The assistant format: answer the question", "Answers people prefer, such as more helpful, honest or safe ones"], ["Cost", "Thousands of GPUs for weeks or months", "Much smaller", "Much smaller"]]}
+  best={[-1, -1, 0, -1, -1, -1]} verdict="Pretraining gives the model its knowledge; the two later, much smaller stages change how it behaves." />
+
+### Recap in numbers: one model through the three stages
+
+The same few formulas, with this lesson's example numbers, carry a model from raw text to an assistant.
+
+<Steps title="Three stages, one loss family">
+<Step title="Pretraining">
+
+On "the cat sat on the mat .", 6 positions give 6 cross-entropy terms with an average of 0.450, against 1.792 for uniform guessing. Repeated over trillions of tokens, this builds the base model.
+
+</Step>
+<Step title="Instruction tuning">
+
+On "Name a primary colour." with the answer "Red is a primary colour.", the same cross-entropy runs over the 7 answer targets only. The model learns that `<assistant>` is followed by an answer, and that the answer ends with `<end>`.
+
+</Step>
+<Step title="Learning from feedback">
+
+On the pair "list index out of range", the reward model's loss $-\log \sigma(r(A) - r(B))$ fell from 1.70 to 0.27 as it learned to rank A first. The LLM is then trained to write answers that this reward model scores high, while a penalty keeps it close to the fine-tuned model.
+
+</Step>
+</Steps>
+
+<Quiz
+  id="answer-only-loss"
+  question="In instruction tuning, an example has 20 prompt tokens and 10 answer tokens. Over how many targets is the loss usually averaged?"
+  options={["30, every token of the example", "29, every token except the first", "10, the answer tokens only", "1, the last token"]}
+  answer={2}
+  explanation="One pass predicts every position, but the predictions whose targets are prompt tokens are masked out. The loss is the average over the 10 answer targets, so the model learns to write answers, not the user's messages."
+/>
+
+Compare the three stages below. The answers are written by hand to show the typical behavior after each stage. They are not outputs of a real model.
+
+<LlmTrainingStages />
+
+<Columns>
+<Column>
+
+<Callout type="exercise" title="Experiments">
+
+1. Pick "What is the capital of Atlantis?" and step through the three stages. At which stage does the model start to answer, and at which stage does it stop making things up?
+2. Read the "Data" line of each stage. Which stage needs the most data, and which needs people to write or judge text?
+3. Look at the haiku after instruction tuning. What did the model get wrong, and why could ranking answers fix it more easily than writing more examples?
+
+</Callout>
+
+</Column>
+<Column>
+
+<Quiz
+  id="reward-source"
+  question="In RLHF, where does the reward for an answer come from?"
+  options={["From a reward model trained on people's rankings of answers", "From the cross-entropy of the answer on web text", "From the number of tokens in the answer", "From a database of checked facts"]}
+  answer={0}
+  explanation="People rank several answers to the same prompt. A reward model learns to predict those rankings, and its score is the reward the LLM is trained to increase."
+/>
+
+</Column>
+</Columns>
+
+<UseCases title="Where these training stages are used" intro="Few teams pretrain a model from scratch. Most start from a pretrained model and use the later stages.">
+<UseCase sector="Healthcare" icon="🩺" title="Domain fine-tuning" impact="Teaches a general model the words and style of one field.">A hospital or a law firm continues training an open model on its own documents, so it handles medical terms or contract clauses better. Private data stays on its own computers.</UseCase>
+<UseCase sector="Software" icon="🧑‍💻" title="Instruction tuning for a product" impact="Makes a base model follow the format a product needs.">A company fine-tunes on a few thousand example conversations in its own style: short answers, a fixed output format, or replies in the customer's language.</UseCase>
+<UseCase sector="Security" icon="🛡️" title="Safety training with feedback" impact="Teaches the model to refuse harmful requests and to say when it does not know.">People compare answers, and the preferred ones are often the safer and more honest ones. RLHF or DPO then moves the model toward them.</UseCase>
+<UseCase sector="Science" icon="📊" title="Evaluation before release" impact="Measures quality and catches regressions after each training run.">Teams keep sets of test questions with known answers and track the loss on held-out text. A new version ships only if it does at least as well as the old one.</UseCase>
+<UseCase sector="Phones" icon="📱" title="Small models for devices" impact="Brings language features to phones without sending text to a server.">A small model is trained to copy the outputs of a large one, then fine-tuned for one task such as summarizing notifications or suggesting replies.</UseCase>
+</UseCases>
+
+## What LLMs can't do reliably
+
+After all three stages, an LLM is still a model of which tokens are likely. That has consequences.
+
+<Cards cols={2}>
+<Card title="Hallucinations" icon="🌀">An LLM can state false things fluently and with confidence: a wrong date, a paper that does not exist, a quote nobody said. These are <Term id="hallucination">hallucinations</Term>. Training rewards likely text, and a made-up answer can be very likely text; nothing in the next-token loss checks whether a sentence is true.</Card>
+<Card title="Knowledge cut-off" icon="📅">The model only knows text collected up to some date. It cannot know what happened later, unless the app adds that information to its context.</Card>
+<Card title="No built-in way to check facts" icon="🔎">The model has no database to look things up in. Its "knowledge" is spread over its weights.</Card>
+<Card title="Sensitivity to the prompt" icon="🎛️">Small changes in wording can change the answer. With sampling, the same question asked twice can get two different answers.</Card>
+</Cards>
+
+There are ways to reduce these problems:
+
+<Cards cols={4}>
+<Card title="Retrieval" icon="📚">RAG, retrieval-augmented generation: the app searches a collection of documents, puts the relevant passages into the context window, and the model answers from them.</Card>
+<Card title="Tools" icon="🧮">The app lets the model call a calculator, run code or search the web, and adds the results to its context.</Card>
+<Card title="Sources" icon="🔗">Ask for sources, then open them. Sources can be invented too.</Card>
+<Card title="Checking" icon="✅">Check important facts yourself, especially for health, law, money and anything you will publish.</Card>
+</Cards>
+
+<Callout type="warning" title="Use LLMs responsibly" wide>
+
+Don't paste private or confidential data into a service you don't control. Say where text was written with AI help when that matters to your readers. And remember that a model learns from its training text, including its biases, as you saw with embeddings in lesson 26.
+
+</Callout>
+
+<KeyIdeas>
+
+- Pretraining is next-token prediction with cross-entropy on a huge amount of text. The text is its own label. The result is a base model that continues text.
+- Instruction tuning fine-tunes the base model on example conversations, with the same loss. The model learns the assistant format.
+- RLHF trains a reward model on people's rankings of answers, then trains the LLM to get high rewards while staying close to the fine-tuned model.
+- LLMs can hallucinate, have a knowledge cut-off and cannot check facts by themselves. Retrieval, tools and your own checking reduce the risk.
+
+</KeyIdeas>
+
+## Where to go next
+
+This is the last lesson about language models. Early in the course you fitted a straight line through data points. Now you know the ideas behind chatbots. The same few ideas carried all the way: a model with weights, a loss, gradients and gradient descent.
+
+The next step is to build and train models with a real library. Lesson 30, The Python toolbox, and lesson 31, Deep learning frameworks, show the tools.
+
+PyTorch is widely used. It runs for free in Google Colab, which also gives you a GPU. Here is the bigram model of lesson 28, trained with gradient descent instead of counting. It needs PyTorch, so it runs in Colab, not on this page:
+
+```python
+import torch
+import torch.nn as nn
+import torch.nn.functional as F
+
+words = "the cat sat on the mat . the dog sat on the rug .".split()
+vocab = sorted(set(words))
+ids = torch.tensor([vocab.index(w) for w in words])
+inputs, targets = ids[:-1], ids[1:]            # shift by one, as in the exercise
+
+model = nn.Embedding(len(vocab), len(vocab))    # one row of logits for each current word
+opt = torch.optim.Adam(model.parameters(), lr=0.1)
+for step in range(200):
+    logits = model(inputs)                      # shape (number of positions, vocabulary size)
+    loss = F.cross_entropy(logits, targets)     # average next-token cross-entropy
+    opt.zero_grad()
+    loss.backward()
+    opt.step()
+print(f"final loss: {loss.item():.3f}")
+```
+
+Places to continue:
+
+<Cards cols={4}>
+<Card title="PyTorch tutorials" icon="🔥">The [official introduction](https://pytorch.org/tutorials/), from tensors to training loops.</Card>
+<Card title="Google Colab" icon="📓">[Run Python notebooks](https://colab.research.google.com/) with a GPU in your browser.</Card>
+<Card title="Wikipedia" icon="📖">Articles on [large language models](https://en.wikipedia.org/wiki/Large_language_model), [transformers](https://en.wikipedia.org/wiki/Transformer_(deep_learning_architecture)) and [RLHF](https://en.wikipedia.org/wiki/Reinforcement_learning_from_human_feedback).</Card>
+<Card title="History of AI" icon="🕰️">The [History of AI](/history) page on this site shows how the ideas of this course were found, from the first artificial neurons to today's language models.</Card>
+</Cards>
+
+You can also come back to any lesson and change the code cells. Running an idea with your own numbers is often the fastest way to understand it.

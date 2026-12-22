@@ -1,0 +1,838 @@
+When an analyst loads a year of sales into a table, plots the weekly totals and fits a first forecast in an afternoon, the tools are the ones in this lesson. Almost every machine learning project in Python uses the same few libraries. Images arrive as arrays, labels sit in tables, results become plots, and a first model is often a few lines of scikit-learn. This lesson covers those libraries, with most of the time spent on arrays: their shape is the first thing to check when code breaks, and the same ideas come back in PyTorch and TensorFlow.
+
+## The scientific Python stack
+
+Python itself is slow at arithmetic: every `+` in a loop goes through the interpreter. The libraries below do the heavy work in compiled C, C++ or Fortran code, and Python only tells them what to do.
+
+They form layers. <Term id="numpy">NumPy</Term> is the base: it defines the n-dimensional array. pandas, SciPy and Matplotlib take NumPy arrays as input.
+
+<Term id="scikit-learn">scikit-learn</Term>, scikit-image and <Term id="opencv">OpenCV</Term> take and return NumPy arrays too. The deep learning frameworks, <Term id="pytorch">PyTorch</Term>, <Term id="tensorflow">TensorFlow</Term> and JAX, have their own array types, called tensors, that convert to and from NumPy in one call.
+
+Learn the bottom layer well and the others become much easier, because they all speak the same language of arrays.
+
+<MlStackDiagram />
+
+These libraries are open source and free. A few dates and names:
+
+<Cards cols={4}>
+<Card title="Matplotlib, 2003" icon="📈">Started by John Hunter, a neuroscientist who wanted MATLAB-style plots in Python.</Card>
+<Card title="NumPy, 2006" icon="🔢">Travis Oliphant merged two older array packages, Numeric and Numarray, into NumPy 1.0.</Card>
+<Card title="pandas, 2008" icon="🐼">Wes McKinney started it at a hedge fund to work with tables of financial data.</Card>
+<Card title="scikit-learn, 2010" icon="🧪">Its first public release came from researchers at Inria, the French institute for computer science.</Card>
+</Cards>
+
+The code cells on this site run these libraries in your browser, with Pyodide. The first run of a page downloads them, which takes a few seconds.
+
+## Arrays and tensors
+
+<Columns>
+<Column>
+
+A <Term id="tensor">tensor</Term> is a block of numbers of one type, arranged along some number of axes. In NumPy it is called an array (`np.ndarray`). Three properties describe it:
+
+- **ndim** (also called the rank): the number of axes.
+- **shape**: the length of each axis, as a tuple.
+- **dtype**: the type of every number in it, for example `uint8` or `float32`.
+
+A scalar has 0 axes, a vector 1, a matrix 2. A color image has 3: height, width and channels. Stack several images and you get 4 axes.
+
+</Column>
+<Column>
+
+| Object | ndim | Typical shape |
+|---|---|---|
+| a loss value | 0 | `()` |
+| a feature vector | 1 | `(512,)` |
+| a gray image | 2 | `(28, 28)`: H, W |
+| a color image | 3 | `(224, 224, 3)`: H, W, C |
+| a batch of images, channels last | 4 | `(32, 224, 224, 3)`: N, H, W, C |
+| the same batch in PyTorch | 4 | `(32, 3, 224, 224)`: N, C, H, W |
+| a video clip | 4 | `(16, 224, 224, 3)`: T, H, W, C |
+
+</Column>
+</Columns>
+
+### Reading a shape
+
+Read a shape from left to right, from the outside in. The first number counts the biggest pieces, and each next number counts the pieces inside one of them.
+
+- `(3, 4)`: 3 rows, and each row holds 4 numbers. That is $3 \times 4 = 12$ numbers.
+- `(32, 224, 224, 3)`: 32 images; each image has 224 rows of pixels; each row has 224 pixels; each pixel has 3 color values. That is $32 \times 224 \times 224 \times 3 = 4{,}816{,}896$ numbers.
+
+Each position in the shape is an **axis**, numbered from 0. Axis 0 is always the first number: the rows of a table, the images of a batch, the frames of a video.
+
+<ArrayShapesDiagram />
+
+An index takes one entry of an axis and removes that axis from the shape. `X[1]` on the `(3, 4)` table is one row, shape `(4,)`. `x[0]` on the batch is one image, shape `(224, 224, 3)`. With two indices, `X[1, 2]`, both axes go and a single number is left.
+
+<Callout type="warning" title="Two orders for the same image">
+
+NumPy, OpenCV, Matplotlib, TensorFlow and Keras put the channels last: `(H, W, C)`. PyTorch puts them first: `(C, H, W)`. Mixing them up is one of the most common bugs. `x.transpose(2, 0, 1)` converts one image from channels last to channels first.
+
+</Callout>
+
+The **dtype** decides how much memory each number takes and which values it can hold. Image files store each color as a whole number from 0 to 255, so a loaded image has dtype `uint8`: one byte per number.
+
+Networks compute with `float32` (4 bytes), usually after dividing by 255 so that the values lie between 0 and 1. NumPy's default for decimals is `float64` (8 bytes), twice the memory of `float32` and rarely needed for deep learning.
+
+<Callout type="math" title="Memory of an array">
+
+$$
+\text{bytes} = \underbrace{N \times H \times W \times C}_{\text{number of elements}} \times \text{bytes per element}
+$$
+
+One color image of $224 \times 224$ pixels has $224 \cdot 224 \cdot 3 = 150{,}528$ numbers: 150.5 KB as `uint8` and 602.1 KB as `float32`. A batch of 32 such images in `float32` takes $32 \cdot 150{,}528 \cdot 4 = 19{,}267{,}584$ bytes, about 19.3 MB.
+
+</Callout>
+
+The demo draws each object as blocks. Change the sizes, the dtype and the layout, then pick an index expression to see which numbers it selects.
+
+<TensorShapesDemo />
+
+<Columns>
+<Column>
+
+<Callout type="exercise" title="Experiments">
+
+1. Pick "Color image" and switch between channels last and channels first. Which numbers sit next to each other in each layout?
+2. With a color image, try `x[:, :, 0]` in both layouts. Why does it select the red channel in one layout and a single column in the other?
+3. Pick "Batch of images". Compare `x[0]` with `x[..., 0]`. What does each one keep?
+4. Change the dtype from `uint8` to `float64`. By how much does the memory grow?
+
+</Callout>
+
+</Column>
+<Column>
+
+**Indexing and slicing.** `x[i]` picks entry `i` of the first axis and removes that axis. A colon keeps a whole axis, and `a:b` keeps the entries from `a` up to but not including `b`. `...` (an ellipsis) stands for "all the axes in between", so `x[..., 0]` always means "entry 0 of the last axis", whatever the ndim.
+
+Cropping an image is just slicing: `img[30:230, 140:340]` keeps rows 30 to 229 and columns 140 to 339. A slice is a **view**: it shares memory with the original, so it costs nothing, but writing into it changes the original. Call `.copy()` when you need an independent array.
+
+</Column>
+</Columns>
+
+A few more operations come up in every project:
+
+| Operation | What it does |
+|---|---|
+| `x.reshape(-1)` | same numbers, new shape; the element count must stay the same. Here `(8, 8)` becomes `(64,)` |
+| `x.transpose(2, 0, 1)` | reorders the axes: `(H, W, C)` becomes `(C, H, W)` |
+| `np.stack(images)` | joins arrays along a **new** axis: 32 images `(H, W, C)` become `(32, H, W, C)` |
+| `np.concatenate([a, b])` | joins along an **existing** axis: two batches `(16, ...)` become `(32, ...)` |
+| `x.astype(np.float32)` | converts the dtype, for example before dividing by 255 |
+| `x.mean(axis=(0, 1))` | reduces along the named axes, which disappear: for an image, the mean color, shape `(3,)` |
+
+The `axis` argument names the axis that gets **collapsed**. For a table with one row per example, `X.mean(axis=0)` averages over the examples and gives one mean per column. For an image, `axis=(0, 1)` averages over all rows and columns and leaves one value per channel.
+
+### axis=0 or axis=1, worked out
+
+"Axis 0" sounds like "rows", so many people expect `sum(axis=0)` to give one number per row. It gives the opposite. Take a small array and do both by hand:
+
+$$
+A = \begin{pmatrix} 1 & 2 & 3 \\ 4 & 5 & 6 \end{pmatrix}, \qquad \text{shape } (2, 3).
+$$
+
+<AxisSumAnimDiagram />
+
+<Columns>
+<Column>
+
+- `A.sum(axis=0)` walks along axis 0, down the rows, once per column: $1 + 4 = 5$, $2 + 5 = 7$, $3 + 6 = 9$. Result `[5, 7, 9]`, shape `(3,)`.
+- `A.sum(axis=1)` walks along axis 1, across the columns, once per row: $1 + 2 + 3 = 6$ and $4 + 5 + 6 = 15$. Result `[6, 15]`, shape `(2,)`.
+- `A.mean(axis=0)` is `[2.5, 3.5, 4.5]` and `A.mean(axis=1)` is `[2, 5]`: each sum divided by the length of the axis that was used up.
+
+</Column>
+<Column>
+
+<Callout type="tip" title="Keep the axis with keepdims">
+
+`A.mean(axis=1, keepdims=True)` keeps the used-up axis with length 1: shape `(2, 1)` instead of `(2,)`. Then `A - A.mean(axis=1, keepdims=True)` subtracts each row's own mean and gives `[[-1, 0, 1], [-1, 0, 1]]`. Without `keepdims`, the shapes `(2, 3)` and `(2,)` do not broadcast, as the next section explains.
+
+</Callout>
+
+</Column>
+</Columns>
+
+<Quiz
+  id="axis-batch-mean"
+  question="x is a batch of color images with shape (32, 224, 224, 3). What is the shape of x.mean(axis=(1, 2))?"
+  options={["(32, 224)", "(32, 3)", "(224, 224)", "(3,)"]}
+  answer={1}
+  explanation="Axes 1 and 2 (the pixel rows and columns) are used up and disappear. What remains is axis 0 (32 images) and axis 3 (3 channels): one mean color per image, shape (32, 3)."
+/>
+
+<CodeCell title="image_as_array.py">
+
+```python
+import numpy as np
+import matplotlib.pyplot as plt
+from skimage import data
+
+img = data.astronaut()                    # a color photo as a NumPy array
+print("shape:", img.shape, " ndim:", img.ndim, " dtype:", img.dtype)
+print("memory:", img.size, "numbers x", img.itemsize, "byte =", img.nbytes, "bytes")
+print("top-left pixel (R, G, B):", img[0, 0])
+
+face = img[30:230, 140:340]               # rows 30..229, columns 140..339: a crop is a slice
+red = img[:, :, 0]                        # one channel: a 2D gray image
+print("crop:", face.shape, " red channel:", red.shape)
+
+as_float = img.astype(np.float32) / 255   # 0..255 integers -> 0..1 floats
+print("float32:", as_float.dtype, as_float.nbytes, "bytes, max", as_float.max())
+
+print("mean color over all pixels:", img.reshape(-1, 3).mean(axis=0).round(1))
+print("mean over axis (0, 1):    ", img.mean(axis=(0, 1)).round(1))
+
+chw = img.transpose(2, 0, 1)              # (H, W, C) -> (C, H, W), PyTorch's order
+batch = np.stack([img, img[:, ::-1]])     # 2 images -> one (N, H, W, C) array
+print("CHW:", chw.shape, " batch:", batch.shape)
+
+fig, axes = plt.subplots(1, 3, figsize=(10, 3.4))
+axes[0].imshow(img); axes[0].set_title(f"img {img.shape}")
+axes[1].imshow(face); axes[1].set_title(f"img[30:230, 140:340] {face.shape}")
+axes[2].imshow(red, cmap="gray"); axes[2].set_title(f"img[:, :, 0] {red.shape}")
+for ax in axes:
+    ax.axis("off")
+plt.show()
+```
+
+</CodeCell>
+
+`img[:, ::-1]` reverses the column axis: that is a horizontal flip in one expression. Two ways of computing the mean color give the same three numbers, because `reshape(-1, 3)` makes a table with one row per pixel.
+
+PyTorch tensors work the same way, with a few different names: `permute` instead of `transpose`, `unsqueeze` to add an axis. Lesson 31, Deep learning frameworks, goes further. This block needs PyTorch, so it runs in Colab, not on this page:
+
+```python
+# The same ideas in PyTorch (run it in Colab)
+import numpy as np
+import torch
+
+img = np.zeros((224, 224, 3), dtype=np.uint8)   # an image as NumPy gives it to you
+t = torch.from_numpy(img)                       # a tensor that shares memory with img
+x = t.permute(2, 0, 1).float() / 255            # (H, W, C) uint8 -> (C, H, W) float32 in 0..1
+batch = x.unsqueeze(0)                          # add the batch axis: (1, 3, 224, 224)
+print(batch.shape, batch.dtype)
+print(batch.numpy().shape)                      # and back to NumPy
+```
+
+<Exercise id="to-batch-chw" title="Stack images into a PyTorch-style batch">
+
+Write `to_batch_chw(images)`. `images` is a list of $N$ NumPy arrays, each of shape `(H, W, 3)` (all the same size). Return one array of shape `(N, 3, H, W)`: the images stacked along a new first axis, with the channel axis moved in front of the rows. Keep the dtype of the input.
+
+<Starter>
+
+```python
+import numpy as np
+
+def to_batch_chw(images):
+    # your code here
+    return np.array(images)
+```
+
+</Starter>
+
+<Tests>
+
+```python
+_imgs = [np.zeros((4, 5, 3), dtype=np.uint8) for _ in range(2)]
+_imgs[1][2, 3, 0] = 7
+_imgs[0][1, 4, 2] = 9
+check(lambda: to_batch_chw(_imgs).shape == (2, 3, 4, 5), "two 4 x 5 color images give shape (2, 3, 4, 5)")
+check(lambda: to_batch_chw(_imgs)[1, 0, 2, 3] == 7, "pixel (row 2, column 3, red) of image 1 ends up at [1, 0, 2, 3]")
+check(lambda: to_batch_chw(_imgs)[0, 2, 1, 4] == 9, "pixel (row 1, column 4, blue) of image 0 ends up at [0, 2, 1, 4]")
+check(lambda: to_batch_chw([np.ones((6, 2, 3))]).shape == (1, 3, 6, 2), "one 6 x 2 image gives shape (1, 3, 6, 2)")
+check(lambda: to_batch_chw(_imgs).dtype == np.uint8, "the dtype stays uint8")
+```
+
+</Tests>
+
+<Hint>`np.stack(images)` gives shape `(N, H, W, 3)`. Now only the axes are in the wrong order.</Hint>
+
+<Hint>The axes of the stacked array are numbered 0 (N), 1 (H), 2 (W), 3 (C). You want the order N, C, H, W: `.transpose(0, 3, 1, 2)`.</Hint>
+
+<Solution>
+
+```python
+import numpy as np
+
+def to_batch_chw(images):
+    return np.stack(images).transpose(0, 3, 1, 2)
+```
+
+</Solution>
+
+</Exercise>
+
+## Broadcasting and vectorization
+
+<Columns>
+<Column>
+
+To normalize a color image, you subtract a mean color and divide by a standard deviation, one value per channel. The image has shape `(H, W, 3)`, the mean has shape `(3,)`. NumPy still lets you write `img - mean`.
+
+This is <Term id="broadcasting">broadcasting</Term>: when two arrays have different shapes, NumPy stretches the smaller one along the missing or length-1 axes, as if it were copied, without using memory for the copies. Here the 3 channel values are reused for every one of the $H \times W$ pixels.
+
+</Column>
+<Column>
+
+<Steps title="The broadcasting rule">
+<Step title="Line up the shapes from the right">
+
+Write the two shapes one above the other, aligned on the **last** axis. If one shape is shorter, pad it on the left with 1s: `(3,)` against `(H, W, 3)` becomes `(1, 1, 3)`.
+
+</Step>
+<Step title="Compare each axis">
+
+Two lengths are compatible when they are **equal**, or when **one of them is 1**. The 1 is stretched to the other length.
+
+</Step>
+<Step title="Result or error">
+
+If every axis is compatible, the result takes the larger length on each axis. If any axis has two different lengths and neither is 1, NumPy raises `ValueError: operands could not be broadcast together`.
+
+</Step>
+</Steps>
+
+</Column>
+</Columns>
+
+<BroadcastingDemo />
+
+<Columns>
+<Column>
+
+The fourth preset is the classic mistake. You have 3 rows and one number per row, shape `(3,)`. Aligned from the right, the 3 meets the 4 columns, and NumPy refuses. Turn the 3 numbers into a column with `b.reshape(3, 1)` or `b[:, None]`: shape `(3, 1)` now stretches across the columns.
+
+</Column>
+<Column>
+
+<Quiz
+  id="broadcast-shapes"
+  question="A has shape (8, 1, 6) and B has shape (7, 1). What is the shape of A + B?"
+  options={["An error: 8 and 7 do not match", "(8, 7, 6)", "(8, 7, 1)", "(56, 6)"]}
+  answer={1}
+  explanation="Pad B on the left to (1, 7, 1) and compare from the right: 6 with 1 gives 6, 1 with 7 gives 7, 8 with 1 gives 8. Every axis has a 1 or equal lengths, so the result is (8, 7, 6)."
+/>
+
+</Column>
+</Columns>
+
+### When broadcasting fails, and when it quietly goes wrong
+
+Take `X = np.arange(6).reshape(2, 3)`, two rows `[0, 1, 2]` and `[3, 4, 5]`, and try to add 10 to the first row and 20 to the second with `X + np.array([10, 20])`. Follow the three steps of the rule:
+
+| | axis 0 | axis 1 |
+|---|---|---|
+| `X` | 2 | 3 |
+| `[10, 20]`, padded on the left | 1 | 2 |
+| compatible? | yes, 1 stretches to 2 | **no**: 3 against 2, and neither is 1 |
+
+NumPy stops with `ValueError: operands could not be broadcast together with shapes (2,3) (2,)`. The two numbers were meant for the rows, but broadcasting always matches the **last** axis first, the columns. The fix is to make them a column: `np.array([10, 20])[:, None]` has shape `(2, 1)`, and the result is `[[10, 11, 12], [23, 24, 25]]`.
+
+An error is the good case: you see it at once. The bad case is a shape that broadcasts when you did not mean it to.
+
+<Columns>
+<Column>
+
+Say a model returns its predictions as a column, shape `(3, 1)`, and the true values are a flat array, shape `(3,)`:
+
+```python
+y_true = np.array([1.0, 2.0, 3.0])          # (3,)
+y_pred = np.array([[1.0], [2.0], [4.0]])    # (3, 1)
+np.mean((y_true - y_pred) ** 2)             # 2.333..., wrong
+np.mean((y_true - y_pred.ravel()) ** 2)     # 0.333..., right
+```
+
+`(3,)` against `(3, 1)` gives `(3, 3)`: every true value is subtracted from every prediction, 9 differences instead of 3. The real error is $(3 - 4)^2 / 3 = 0.33$; the broadcast version averages all 9 squared differences and reports 2.33.
+
+</Column>
+<Column>
+
+<Callout type="warning" title="Check shapes before arithmetic">
+
+When two arrays should match element by element, print both shapes first, or add `assert a.shape == b.shape`. A `(n,)` against `(n, 1)` mix-up gives no error, only a wrong number. `.ravel()` or `.reshape(-1)` flattens the column back to `(n,)`.
+
+</Callout>
+
+</Column>
+</Columns>
+
+<Term id="vectorization">Vectorization</Term> means writing one array expression instead of a Python loop over the elements. The loop runs in the Python interpreter, one element at a time. The array expression runs in compiled code that NumPy ships, over the whole block of memory.
+
+It is often 10 to 100 times faster. The cell below measures it on your machine: the same normalization written with three nested loops and with broadcasting.
+
+<CodeCell title="loop_vs_numpy.py">
+
+```python
+import time
+import numpy as np
+
+rng = np.random.default_rng(0)
+img = rng.integers(0, 256, size=(300, 300, 3), dtype=np.uint8)   # a random 300 x 300 color image
+mean = np.array([0.485, 0.456, 0.406], dtype=np.float32)
+std = np.array([0.229, 0.224, 0.225], dtype=np.float32)
+
+def normalize_loop(img):
+    h, w, c = img.shape
+    out = np.empty((h, w, c), dtype=np.float32)
+    for y in range(h):
+        for x in range(w):
+            for k in range(c):
+                out[y, x, k] = (img[y, x, k] / 255 - mean[k]) / std[k]
+    return out
+
+def normalize_vec(img):
+    return (img.astype(np.float32) / 255 - mean) / std   # (H, W, 3) with (3,): broadcasting
+
+t0 = time.perf_counter()
+a = normalize_loop(img)
+t1 = time.perf_counter()
+for _ in range(10):
+    b = normalize_vec(img)
+t2 = time.perf_counter()
+
+loop_ms = (t1 - t0) * 1000
+vec_ms = (t2 - t1) * 1000 / 10
+print(f"Python loops: {loop_ms:8.1f} ms")
+print(f"NumPy:        {vec_ms:8.2f} ms")
+print(f"speedup:      {loop_ms / vec_ms:8.0f} times")
+print("same result:", np.allclose(a, b, atol=1e-5))
+```
+
+</CodeCell>
+
+The numbers `0.485, 0.456, 0.406` and `0.229, 0.224, 0.225` are the mean and standard deviation of the red, green and blue values of the ImageNet training images, scaled to 0 to 1. Many models pretrained on ImageNet, among them torchvision's, expect their inputs normalized with exactly these values, which is why you see them in so much vision code.
+
+<Exercise id="normalize-image" title="Normalize an image per channel">
+
+Write `normalize_image(img, mean, std)`. `img` is a `uint8` array of shape `(H, W, 3)` with values 0 to 255. `mean` and `std` are arrays of shape `(3,)`, one value per channel, on the 0 to 1 scale. Return a `float32` array of the same shape:
+
+1. convert to `float32` and divide by 255, so the values lie in 0 to 1;
+2. subtract `mean` and divide by `std`, per channel.
+
+Use broadcasting: no Python loops are needed.
+
+<Starter>
+
+```python
+import numpy as np
+
+def normalize_image(img, mean, std):
+    # your code here
+    return img
+```
+
+</Starter>
+
+<Tests>
+
+```python
+_img = np.zeros((2, 3, 3), dtype=np.uint8)
+_img[0, 0] = [255, 0, 51]
+_m0, _s1 = np.zeros(3), np.ones(3)
+check(lambda: normalize_image(_img, _m0, _s1).shape == (2, 3, 3), "the shape stays (H, W, 3)")
+check(lambda: normalize_image(_img, _m0, _s1).dtype == np.float32, "the result has dtype float32")
+check(lambda: close(normalize_image(_img, _m0, _s1)[0, 0], [1.0, 0.0, 0.2]), "with mean 0 and std 1, pixel [255, 0, 51] becomes [1, 0, 0.2]")
+check(lambda: close(normalize_image(np.full((1, 1, 3), 255, np.uint8), np.full(3, 0.5), np.full(3, 0.5)), np.ones((1, 1, 3)), tol=1e-5), "white with mean 0.5 and std 0.5 becomes 1")
+check(lambda: close(normalize_image(_img, np.array([0.0, 0.5, 0.0]), np.array([1.0, 1.0, 0.2]))[0, 0], [1.0, -0.5, 1.0], tol=1e-5), "each channel uses its own mean and std: [255, 0, 51] becomes [1, -0.5, 1]")
+```
+
+</Tests>
+
+<Hint>`img.astype(np.float32) / 255` gives values in 0 to 1. Then `(x - mean) / std` broadcasts `(H, W, 3)` against `(3,)`.</Hint>
+
+<Hint>If the dtype test fails: `mean` and `std` are `float64`, and float32 combined with float64 gives float64. Convert them with `np.asarray(mean, dtype=np.float32)`, or call `.astype(np.float32)` on the result.</Hint>
+
+<Solution>
+
+```python
+import numpy as np
+
+def normalize_image(img, mean, std):
+    x = img.astype(np.float32) / 255
+    mean = np.asarray(mean, dtype=np.float32)
+    std = np.asarray(std, dtype=np.float32)
+    return (x - mean) / std
+```
+
+</Solution>
+
+</Exercise>
+
+## Tables and plots
+
+<Columns>
+<Column>
+
+A NumPy array holds one dtype and has numbered axes. Real datasets also come as **tables**: one row per image, with columns such as the file name, the label, the size and who labelled it. pandas handles those. Its main object is the **DataFrame**: a table with named columns, where each column can have its own dtype.
+
+The functions you use most:
+
+- `pd.read_csv(...)` loads a table; `df.head()` shows the first rows and `df.describe()` gives count, mean, spread and quartiles per numeric column.
+- `df[df["split"] == "train"]` keeps the rows where a condition holds.
+- `df.groupby("label").mean()` computes one summary per group.
+- `df.isna().sum()` counts missing values per column; `fillna` fills them and `dropna` removes the rows.
+
+</Column>
+<Column>
+
+Matplotlib draws the plots. Every plot lives in a **figure** (the whole picture), which holds one or more **axes** (one plot area each). `plt.subplots(1, 3)` creates a figure with 3 axes side by side and returns both.
+
+On an axes `ax` you call `ax.plot(x, y)` for lines, `ax.scatter(x, y)` for points, `ax.bar(...)` for bars and `ax.imshow(img)` for an image. `imshow` expects channels last, `(H, W, 3)`, with `uint8` values 0 to 255 or floats 0 to 1. A gray image needs `cmap="gray"`, otherwise it is drawn in false colors.
+
+pandas can plot directly: `df["label"].value_counts().plot.bar(ax=ax)` draws a bar chart on the axes you pass.
+
+</Column>
+</Columns>
+
+The cell reads a small label file from a string. On your own computer you would pass a file name instead, for example `pd.read_csv("labels.csv")`.
+
+<CodeCell title="labels_table.py">
+
+```python
+import io
+import pandas as pd
+import matplotlib.pyplot as plt
+
+csv = """image,split,label,width,height,brightness
+img_001.jpg,train,cat,640,480,0.52
+img_002.jpg,train,dog,800,600,0.61
+img_003.jpg,train,cat,640,480,
+img_004.jpg,val,dog,1024,768,0.47
+img_005.jpg,train,dog,640,480,0.58
+img_006.jpg,val,cat,800,600,0.39
+img_007.jpg,train,cat,1024,768,0.66
+img_008.jpg,test,dog,640,480,0.55
+"""
+df = pd.read_csv(io.StringIO(csv))       # a file name works the same way: pd.read_csv("labels.csv")
+print(df.head(3))
+print()
+print(df.describe().round(2))
+print()
+print("missing values per column:")
+print(df.isna().sum())
+
+df["brightness"] = df["brightness"].fillna(df["brightness"].mean())
+df["pixels"] = df["width"] * df["height"]
+train = df[df["split"] == "train"]        # filter rows with a condition
+print()
+print("training images:", len(train))
+print(df.groupby("label")[["brightness", "pixels"]].mean().round(2))
+
+fig, axes = plt.subplots(1, 2, figsize=(9, 3.2))
+df["label"].value_counts().plot.bar(ax=axes[0], color=["tab:purple", "tab:cyan"])
+axes[0].set_title("images per label")
+for label, part in df.groupby("label"):
+    axes[1].scatter(part["pixels"] / 1e6, part["brightness"], label=label, s=50)
+axes[1].set_xlabel("megapixels")
+axes[1].set_ylabel("brightness")
+axes[1].legend()
+plt.tight_layout()
+plt.show()
+```
+
+</CodeCell>
+
+`describe` counts 7 brightness values out of 8 rows: image 3 has none. Here the gap is filled with the column mean. In a real dataset, first ask why the value is missing; a broken file is better removed than filled.
+
+### A groupby by hand
+
+`groupby` splits the rows into groups by the value of one column, computes one summary per group and joins the results into a new table. Take five rows of example sales from two shops:
+
+| store | day | sales |
+|---|---|---|
+| A | Mon | 120 |
+| B | Mon | 80 |
+| A | Tue | 100 |
+| B | Tue | 95 |
+| A | Wed | 130 |
+
+`df.groupby("store")["sales"].sum()` collects A's rows (120, 100, 130) and B's rows (80, 95). The result has one row per shop: A 350 and B 175. With `.mean()` instead, A gets $350 / 3 \approx 116.7$ and B gets $175 / 2 = 87.5$.
+
+<InShort>Split by a column, summarize each part, put the summaries in a new table. Most dashboards are a few of these steps in a row.</InShort>
+
+### Cleaning a messy table, step by step
+
+Real label files are rarely clean. Here is an example file of 8 images with the usual problems: a label typed three ways ("cat", "CAT", "Dog " with a trailing space), one image with no label, two with no brightness, and a text column, `camera`, that a model cannot use as it is.
+
+<Steps title="From a messy file to a group summary">
+<Step title="Look before you change anything">
+
+`df.isna().sum()` gives label 1 and brightness 2 missing. `df["label"].value_counts(dropna=False)` shows five different labels: cat 3, dog 2, Dog 1, CAT 1 and 1 missing. There should be two.
+
+</Step>
+<Step title="Fix the spelling of the category">
+
+`df["label"].str.strip().str.lower()` removes spaces at both ends and makes everything lower case. Now the counts are cat 4, dog 3 and 1 missing.
+
+</Step>
+<Step title="Decide per column what a gap means">
+
+A missing **label** cannot be guessed, so that row goes: `df.dropna(subset=["label"])` leaves 7 rows. A missing **brightness** can be filled. The median of the 5 known values left is 0.52; the median is not pulled by one very dark or very bright image, as the mean would be.
+
+</Step>
+<Step title="Turn the text column into numbers">
+
+`pd.get_dummies(df, columns=["camera"], dtype=int)` replaces `camera` with two 0/1 columns, `camera_dslr` and `camera_phone`. This is the one-hot encoding of lesson 2, Data, features and labels.
+
+</Step>
+<Step title="Summarize per group">
+
+`groupby("label").agg(...)` gives one row per label: cat has 4 images, mean brightness 0.522, 3 taken with a phone; dog has 3 images, mean brightness 0.533, 1 with a phone.
+
+</Step>
+</Steps>
+
+<CodeCell title="clean_labels.py">
+
+```python
+import io
+import pandas as pd
+
+csv = """image,label,brightness,camera
+img_01.jpg,cat,0.52,phone
+img_02.jpg,Dog ,0.61,dslr
+img_03.jpg,cat,,phone
+img_04.jpg,dog,0.47,phone
+img_05.jpg,,0.58,dslr
+img_06.jpg,CAT,0.39,dslr
+img_07.jpg,cat,0.66,phone
+img_08.jpg,dog,,dslr
+"""
+df = pd.read_csv(io.StringIO(csv))
+
+print("1. missing per column:", df.isna().sum().to_dict())
+print("   labels as typed:", df["label"].value_counts(dropna=False).to_dict())
+
+df["label"] = df["label"].str.strip().str.lower()           # "Dog " -> "dog", "CAT" -> "cat"
+print("2. labels cleaned:", df["label"].value_counts(dropna=False).to_dict())
+
+df = df.dropna(subset=["label"])                             # no label: drop the row
+median = df["brightness"].median()
+df["brightness"] = df["brightness"].fillna(median)           # no brightness: fill with the median
+print(f"3. rows left: {len(df)}, brightness filled with the median {median}")
+
+df = pd.get_dummies(df, columns=["camera"], dtype=int)       # text column -> 0/1 columns
+print("4. columns now:", list(df.columns))
+
+summary = df.groupby("label").agg(
+    images=("image", "count"),
+    brightness=("brightness", "mean"),
+    phone=("camera_phone", "sum"),
+)
+print("5. one row per label:")
+print(summary.round(3))
+```
+
+</CodeCell>
+
+<Callout type="warning" title="Fill after the split">
+
+In a real project, compute the fill value (the median here) on the training rows only, and use the same value for the test rows. Filling with a statistic of the whole file lets the test rows leak into training, the same mistake as fitting a scaler before the split.
+
+</Callout>
+
+Here are the three libraries you have now met side by side.
+
+<Compare title="NumPy, pandas or scikit-learn?" options={["NumPy", "pandas", "scikit-learn"]}
+  rows={[["Main object", "The n-dimensional array (np.ndarray)", "The DataFrame: a table with named columns", "Estimators: models and preprocessing steps"], ["Types", "One dtype for the whole array", "Each column can have its own dtype", "Takes and returns NumPy arrays"], ["Axes", "Numbered: axis 0, 1, 2 ...", "Named columns and rows", "X has shape (n_samples, n_features)"], ["Typical jobs", "Images, batches, vectorized maths", "Label files, missing values, groupby summaries", "Splitting, scaling, fitting, scoring"], ["Key calls", "reshape, transpose, stack, mean(axis=...)", "read_csv, describe, groupby, fillna", "fit, predict, score, make_pipeline"]]}
+  verdict="They work together: pandas holds the table, NumPy holds the numbers, scikit-learn learns from them." />
+
+## Classic machine learning with scikit-learn
+
+<Columns>
+<Column>
+
+scikit-learn has dozens of models, and they all share one interface, the **estimator API**:
+
+- `model.fit(X, y)` learns from the training data. `X` has shape `(n_samples, n_features)`: one row per example. `y` holds one label per row.
+- `model.predict(X)` returns a prediction per row.
+- `model.score(X, y)` returns a default score: accuracy for classifiers, $R^2$ for regressors.
+
+Preprocessing steps are estimators too, with `fit` and `transform`. `StandardScaler` learns the mean and standard deviation of each column in `fit`, then `transform` subtracts and divides, exactly like the image normalization above.
+
+</Column>
+<Column>
+
+A <Term id="pipeline">pipeline</Term> chains steps into one estimator: `make_pipeline(StandardScaler(), LogisticRegression())`. Calling `fit` on the pipeline fits the scaler on the training data and then the model; `predict` applies the same steps in order.
+
+The pipeline protects you from a subtle bug. If you fit the scaler on the whole dataset before splitting, the training step has seen statistics of the test images, and the test score is too optimistic. Inside a pipeline, every step only ever learns from the data passed to `fit`.
+
+The helpers around the models:
+
+- `train_test_split` keeps a <Term id="test-set">test set</Term> aside, as in lesson 2, Data, features and labels;
+- `cross_val_score` trains and scores k times on k different splits;
+- `classification_report` and `confusion_matrix` give the metrics of lesson 15, Measuring a model.
+
+</Column>
+</Columns>
+
+### One cycle with every number
+
+Before the full project, here is the cycle on a dataset small enough to check by hand. One feature, four training rows, $x = 2, 4, 6, 8$ with labels $0, 0, 1, 1$, and four test rows, $x = 3, 4.5, 6, 7$ with true labels $0, 1, 1, 1$.
+
+<PipelineFlowAnimDiagram />
+
+<Columns>
+<Column>
+
+<Steps title="What each call does">
+<Step title="fit: the scaler learns">
+
+From the training rows only: mean $\mu = (2 + 4 + 6 + 8) / 4 = 5$ and standard deviation $\sigma = \sqrt{(9 + 1 + 1 + 9) / 4} = \sqrt{5} \approx 2.24$. Then it scales them with $z = (x - \mu) / \sigma$: $(2 - 5) / 2.24 = -1.34$, and so on to $-0.45, 0.45, 1.34$.
+
+</Step>
+<Step title="fit: the model learns">
+
+Logistic regression finds a weight $w \approx 0.94$ and a bias $b \approx 0$ for the scaled values. Its probability of class 1 is $p = 1 / (1 + e^{-(wz + b)})$.
+
+</Step>
+<Step title="predict: reuse, do not relearn">
+
+The test value $x = 4.5$ becomes $z = (4.5 - 5) / 2.24 = -0.22$ with the **stored** $\mu$ and $\sigma$. Then $p = 1 / (1 + e^{0.94 \cdot 0.22}) = 0.45$, below 0.5, so the prediction is 0. The four test rows give $p = 0.30, 0.45, 0.60, 0.70$ and predictions $0, 0, 1, 1$.
+
+</Step>
+<Step title="score: compare with the truth">
+
+Predictions $0, 0, 1, 1$ against true labels $0, 1, 1, 1$: 3 of 4 are right, so `score` returns 0.75.
+
+</Step>
+</Steps>
+
+</Column>
+<Column>
+
+<CodeCell title="tiny_pipeline.py">
+
+```python
+import numpy as np
+from sklearn.pipeline import make_pipeline
+from sklearn.preprocessing import StandardScaler
+from sklearn.linear_model import LogisticRegression
+
+X_train = np.array([[2.0], [4.0], [6.0], [8.0]])   # shape (4, 1): 4 rows, 1 feature
+y_train = np.array([0, 0, 1, 1])
+X_test = np.array([[3.0], [4.5], [6.0], [7.0]])
+y_test = np.array([0, 1, 1, 1])
+
+model = make_pipeline(StandardScaler(), LogisticRegression())
+model.fit(X_train, y_train)
+
+scaler = model.named_steps["standardscaler"]
+clf = model.named_steps["logisticregression"]
+print("scaler mean, std:", scaler.mean_, scaler.scale_.round(2))
+print("w, b:", clf.coef_.round(2), clf.intercept_.round(2))
+print("test z:", scaler.transform(X_test).ravel().round(2))
+print("p(class 1):", model.predict_proba(X_test)[:, 1].round(2))
+print("predictions:", model.predict(X_test))
+print("score:", model.score(X_test, y_test))
+```
+
+</CodeCell>
+
+</Column>
+</Columns>
+
+`X_train` has shape `(4, 1)`, not `(4,)`. scikit-learn always wants a table, rows by features, even with one feature; a flat array raises an error that asks you to reshape it with `reshape(-1, 1)`.
+
+Here is a full project in one cell. The digits dataset that comes with scikit-learn has 1,797 gray images of handwritten digits, 8 × 8 pixels each. Each image is flattened into 64 numbers, one row of `X`.
+
+<CodeCell title="digits_end_to_end.py">
+
+```python
+import numpy as np
+import matplotlib.pyplot as plt
+from sklearn.datasets import load_digits
+from sklearn.model_selection import train_test_split, cross_val_score
+from sklearn.preprocessing import StandardScaler
+from sklearn.linear_model import LogisticRegression
+from sklearn.pipeline import make_pipeline
+from sklearn.metrics import classification_report, confusion_matrix
+
+digits = load_digits()                    # 1,797 images of 8 x 8 pixels, values 0..16
+X, y = digits.data, digits.target         # X: (1797, 64), one flattened image per row
+print("X:", X.shape, " y:", y.shape, " images:", digits.images.shape)
+
+X_train, X_test, y_train, y_test = train_test_split(
+    X, y, test_size=0.25, random_state=0, stratify=y)
+
+model = make_pipeline(StandardScaler(), LogisticRegression(max_iter=2000))
+model.fit(X_train, y_train)               # learn from the training set only
+pred = model.predict(X_test)
+print(f"test accuracy: {model.score(X_test, y_test):.3f}")
+
+scores = cross_val_score(model, X_train, y_train, cv=5)
+print("5-fold accuracy:", scores.round(3), f"mean {scores.mean():.3f}")
+
+print(classification_report(y_test, pred, digits=3))
+print(confusion_matrix(y_test, pred))
+
+wrong = np.flatnonzero(pred != y_test)
+print(len(wrong), "of", len(y_test), "test images are wrong")
+fig, axes = plt.subplots(1, min(8, len(wrong)), figsize=(10, 1.8))
+for ax, i in zip(np.atleast_1d(axes), wrong):
+    ax.imshow(X_test[i].reshape(8, 8), cmap="gray_r")
+    ax.set_title(f"true {y_test[i]}\npred {pred[i]}", fontsize=9)
+    ax.axis("off")
+plt.show()
+```
+
+</CodeCell>
+
+A linear model on raw pixels gets about 97% of the 450 test images right, 14 wrong. The five accuracies of cross-validation are close to the test accuracy, a sign that the result does not depend on a lucky split.
+
+In the confusion matrix, 7 of the 14 mistakes are predictions of "1": the classification report shows it as the lowest precision, 0.865. The images make the reason visible: at 8 × 8 pixels, many thin, tilted digits look like a 1.
+
+Try other models by replacing `LogisticRegression(max_iter=2000)`, for example with `KNeighborsClassifier()` from `sklearn.neighbors` or `RandomForestClassifier(random_state=0)` from `sklearn.ensemble`. Nothing else in the cell has to change: that is the point of the shared API. Lesson 5, [Classic classifiers](/lessons/classic-classifiers), explains how these models work.
+
+<UseCases title="Where this toolbox does the work" intro="Most of these jobs need no neural network at all.">
+<UseCase sector="Retail" icon="📊" title="Data analysis" impact="Answers questions like 'which products sell on rainy days?' in minutes.">An analyst loads sales, weather and price tables with pandas, joins them, groups them by week or shop and plots the result with Matplotlib, all in one notebook.</UseCase>
+<UseCase sector="Energy" icon="📈" title="Dashboards and reports" impact="Shows today's numbers on a screen that refreshes by itself.">A script reads the latest meter or sensor readings, aggregates them with pandas and redraws the charts every few minutes. The same code produces the weekly report.</UseCase>
+<UseCase sector="Finance" icon="⚡" title="Quick baselines" impact="Tells you within an hour whether a problem is worth a bigger model.">Before anyone trains a network, a scikit-learn pipeline with logistic regression or gradient boosting gives a first score for tasks such as fraud flags or churn prediction. A deep model has to beat that number.</UseCase>
+<UseCase sector="Healthcare" icon="🧪" title="Research studies" impact="Makes an analysis repeatable: rerun the notebook and get the same numbers.">Researchers clean patient or lab tables with pandas, test their ideas with SciPy and scikit-learn, and share the notebook with the paper.</UseCase>
+<UseCase sector="Software" icon="🖼️" title="Preparing images for any model" impact="The same few array lines run before every vision network.">Loading, cropping, stacking into a batch and normalizing per channel are the NumPy operations of this lesson, whatever framework trains the model afterwards.</UseCase>
+</UseCases>
+
+| Model (scikit-learn class) | Use it when |
+|---|---|
+| **Linear regression** (`LinearRegression`, `Ridge`) | you predict a number and want a simple, explainable baseline (lesson 3) |
+| **Logistic regression** (`LogisticRegression`) | a first classifier; fast, and gives probabilities |
+| **k-nearest neighbours** (`KNeighborsClassifier`) | small datasets where "similar inputs, similar labels" holds; no training, slow prediction on big data |
+| **Support vector machine** (`SVC`) | small to medium datasets with many features; the RBF kernel draws curved boundaries |
+| **Random forest** (`RandomForestClassifier`) | tables with mixed features; works well with little tuning |
+| **Gradient boosting** (`HistGradientBoostingClassifier`) | tables, when you want the best accuracy; often the strongest model on tabular data |
+| **k-means** (`KMeans`) | no labels: group examples into k clusters |
+| **PCA** (`PCA`) | compress many features into a few, for plots or as preprocessing |
+
+<Columns>
+<Column>
+
+<Quiz
+  id="scaler-leak"
+  question="You call StandardScaler().fit(X) on all your data, then split it into training and test sets and train a classifier. What is wrong?"
+  options={["Nothing: scaling does not change the labels", "The scaler learned means and standard deviations that include the test examples, so the test score is slightly too optimistic", "StandardScaler must be fitted on the test set only", "The classifier cannot use scaled features"]}
+  answer={1}
+  explanation="Information from the test set leaked into training through the scaler's statistics. Split first and fit every preprocessing step on the training set only. A Pipeline does this for you, also inside cross_val_score."
+/>
+
+</Column>
+<Column>
+
+<Callout type="tip" title="When to leave scikit-learn">
+
+scikit-learn models run on the CPU and see an image as a flat row of numbers. For photos of real size, convolutional networks trained on a <Term id="gpu">GPU</Term> do far better. That is the job of PyTorch and TensorFlow, in lesson 31, Deep learning frameworks. scikit-learn's metrics and data splitting stay useful there too.
+
+</Callout>
+
+</Column>
+</Columns>
+
+<KeyIdeas>
+
+- NumPy is the base of the Python ML stack. pandas, Matplotlib, scikit-learn, scikit-image and OpenCV exchange data as NumPy arrays, and deep learning tensors convert to them in one call.
+- A tensor has a shape, an ndim and a dtype. Images are `(H, W, C)` `uint8` when loaded; networks want `float32`, and PyTorch wants channels first, `(N, C, H, W)`. Memory is the number of elements times the bytes per element.
+- Slicing crops without copying, `transpose` reorders axes, `stack` adds a batch axis, and `axis=k` names the axis a reduction removes.
+- Broadcasting aligns shapes from the right; two lengths match when they are equal or one is 1. A `(n,)` against `(n, 1)` mix-up gives no error but an `(n, n)` result, so check shapes before arithmetic. Vectorized NumPy code is often 10 to 100 times faster than Python loops.
+- scikit-learn models share `fit`, `predict` and `score`. Put preprocessing in a pipeline so it only learns from the training data, and evaluate on a held-out test set.
+
+</KeyIdeas>

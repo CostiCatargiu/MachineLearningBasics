@@ -1,0 +1,556 @@
+When a search engine finds pages about "low-cost airfare" for your query "cheap flights", although the two share no word, embeddings did the matching. A neural network computes with numbers, but text is made of words. This lesson turns a sentence into numbers, first with one-hot vectors and then with <Term id="embedding">embeddings</Term>: learned vectors where words with similar meanings end up close together. Every modern language model starts with this step.
+
+## From text to tokens
+
+<Columns>
+<Column>
+
+The first step is to cut the text into pieces called <Term id="token">tokens</Term>. The simplest way is to split at the spaces, so each word is one token:
+
+"the cat sat on the mat" becomes "the", "cat", "sat", "on", "the", "mat".
+
+The **vocabulary** is the list of all distinct tokens. Each token gets a number, its **index**. Here the vocabulary has 5 tokens, because "the" appears twice. The sentence becomes the list of indices 4, 0, 3, 2, 4, 1.
+
+<Callout type="info" title="Real tokens are pieces of words">
+
+Real language models do not split at spaces. They cut text into pieces of words, so that a rare word such as "unhappiness" can be built from more common pieces. GPT-2, for example, has a vocabulary of 50,257 tokens. The idea in this lesson is the same for any kind of token.
+
+</Callout>
+
+</Column>
+<Column>
+
+Sorted alphabetically, the vocabulary of this sentence is:
+
+| Token | cat | mat | on | sat | the |
+|---|---|---|---|---|---|
+| Index | 0 | 1 | 2 | 3 | 4 |
+
+An index is only a name. "cat" = 0 and "mat" = 1 does not mean that a cat is close to a mat, and "the" = 4 is not four times "cat". If we fed the index into a network as a number, the network would read meaning into the order of the vocabulary. We need a better representation.
+
+</Column>
+</Columns>
+
+## One-hot vectors
+
+<Columns>
+<Column>
+
+A <Term id="one-hot">one-hot vector</Term> gives each token its own position. For a vocabulary of $V$ tokens, it is a vector of $V$ numbers: all zeros, with a single 1 at the token's index. With our 5 tokens, "cat" is $(1, 0, 0, 0, 0)$ and "sat" is $(0, 0, 0, 1, 0)$.
+
+One-hot vectors have two problems:
+
+1. **They are huge.** With 50,000 tokens, every word is a vector of 50,000 numbers, and all but one of them are 0.
+2. **Every pair of words is equally different.** "cat" and "dog" are exactly as far apart as "cat" and "democracy": the distance is always $\sqrt{2}$. The vectors say nothing about meaning.
+
+</Column>
+<Column>
+
+<Callout type="math" title="One-hot vectors">
+
+The one-hot vector $\mathbf{e}_i$ of token $i$ has $V$ entries. Entry $i$ is 1 and all others are 0.
+
+For two different tokens $i \ne j$:
+
+$$
+\mathbf{e}_i \cdot \mathbf{e}_j = 0 \qquad \text{and} \qquad \|\mathbf{e}_i - \mathbf{e}_j\| = \sqrt{2}
+$$
+
+- $\mathbf{e}_i \cdot \mathbf{e}_j$ is the dot product: multiply entry by entry and add. No position has a 1 in both vectors, so it is 0.
+- $\|\mathbf{e}_i - \mathbf{e}_j\|$ is the distance. The difference has one entry 1 and one entry $-1$, so the distance is $\sqrt{1^2 + 1^2} = \sqrt{2}$.
+
+</Callout>
+
+</Column>
+</Columns>
+
+<CodeCell title="one_hot.py">
+
+```python
+import numpy as np
+
+text = "the cat sat on the mat"
+tokens = text.split()                      # word-level tokens
+vocab = sorted(set(tokens))                # each distinct token once
+index = {w: i for i, w in enumerate(vocab)}
+ids = [index[w] for w in tokens]
+print("vocabulary:", vocab)
+print("indices:   ", ids)
+
+V = len(vocab)
+X = np.eye(V)[ids]     # row i of the identity matrix is the one-hot vector of index i
+print("one-hot vectors, one row per token:")
+print(X)
+
+cat, sat, mat = np.eye(V)[index["cat"]], np.eye(V)[index["sat"]], np.eye(V)[index["mat"]]
+print("cat . sat =", cat @ sat, "  cat . mat =", cat @ mat)
+print("distance cat-sat =", np.linalg.norm(cat - sat).round(3),
+      "  distance cat-mat =", np.linalg.norm(cat - mat).round(3))
+```
+
+</CodeCell>
+
+<Exercise id="one-hot" title="Build a one-hot vector">
+
+Write `one_hot(index, size)` that returns a numpy array of floats with `size` entries. All entries are 0 except entry `index`, which is 1.
+
+<Starter>
+
+```python
+import numpy as np
+
+def one_hot(index, size):
+    v = np.zeros(size)
+    # your code here
+    return v
+```
+
+</Starter>
+
+<Tests>
+
+```python
+check(lambda: one_hot(2, 5).shape == (5,), "one_hot(2, 5) has 5 entries")
+check(lambda: close(one_hot(2, 5), [0, 0, 1, 0, 0]), "one_hot(2, 5) is [0, 0, 1, 0, 0]")
+check(lambda: close(one_hot(0, 3), [1, 0, 0]) and close(one_hot(2, 3), [0, 0, 1]), "the first and the last index work")
+check(lambda: close(one_hot(7, 10).sum(), 1), "the entries add up to 1")
+check(lambda: one_hot(1, 4).dtype.kind == "f", "the array holds floats")
+```
+
+</Tests>
+
+<Hint>Start from `np.zeros(size)`, which is already a float array of the right length.</Hint>
+
+<Hint>Set one entry with `v[index] = 1.0`.</Hint>
+
+<Solution>
+
+```python
+import numpy as np
+
+def one_hot(index, size):
+    v = np.zeros(size)
+    v[index] = 1.0
+    return v
+```
+
+</Solution>
+
+</Exercise>
+
+## Embeddings: a learned table of vectors
+
+<Columns>
+<Column>
+
+An embedding gives each token a short, dense vector instead: $d$ numbers, where $d$ is much smaller than the vocabulary. $d$ is often a few hundred. All the vectors are stored in one table, the **embedding matrix** $E$. It has one row per token and $d$ columns. To find the vector of a word, look up its row.
+
+The numbers in $E$ are <Term id="weight">weights</Term>. They start random and are learned during training, like any other weight of a network. Training moves the vectors so that words used in similar ways get similar vectors.
+
+An embedding table is also much smaller than one-hot vectors suggest. For 50,000 tokens and $d = 300$, $E$ has $50{,}000 \cdot 300 = 15$ million numbers. Each word is described by 300 of them instead of 50,000.
+
+</Column>
+<Column>
+
+<Callout type="math" title="The embedding matrix">
+
+$E$ has shape $V \times d$: $V$ rows, one per token, and $d$ columns. The embedding of token $i$ is row $i$:
+
+$$
+\mathbf{v}_i = E[i]
+$$
+
+Looking up a row is the same as multiplying the one-hot vector, written as a row, by $E$:
+
+$$
+\mathbf{v}_i = \mathbf{e}_i \, E
+$$
+
+So an embedding layer is a dense layer without bias, whose input is a one-hot vector. Libraries do the lookup, because it gives the same result without multiplying by thousands of zeros.
+
+</Callout>
+
+</Column>
+</Columns>
+
+<EmbeddingLookupDiagram />
+
+<Columns>
+<Column>
+
+<Steps title="One-hot times the embedding matrix">
+<Step title="The table">
+
+Take a vocabulary of $V = 4$ tokens (cat, dog, apple, car) and $d = 3$:
+
+$$
+E = \begin{pmatrix} 0.2 & 0.8 & -0.1 \\ 0.3 & 0.7 & 0.0 \\ -0.5 & 0.1 & 0.9 \\ 0.6 & -0.4 & 0.2 \end{pmatrix}
+\begin{matrix} \leftarrow \text{cat} \\ \leftarrow \text{dog} \\ \leftarrow \text{apple} \\ \leftarrow \text{car} \end{matrix}
+$$
+
+</Step>
+<Step title="The one-hot vector">
+
+"dog" has index 1, so $\mathbf{e}_1 = (0, 1, 0, 0)$.
+
+</Step>
+<Step title="Multiply">
+
+Entry $j$ of $\mathbf{e}_1 E$ is $0 \cdot E[0, j] + 1 \cdot E[1, j] + 0 \cdot E[2, j] + 0 \cdot E[3, j] = E[1, j]$. Only the row of "dog" survives.
+
+</Step>
+<Step title="The result">
+
+$\mathbf{e}_1 E = (0.3, 0.7, 0.0)$, exactly row 1 of $E$, the embedding of "dog".
+
+</Step>
+</Steps>
+
+</Column>
+<Column>
+
+<Quiz
+  id="embedding-matrix"
+  question="A model has a vocabulary of 10,000 tokens and embeddings with 64 numbers each. What is the shape of its embedding matrix?"
+  options={["64 × 64", "10,000 × 64", "10,000 × 10,000", "64 × 1"]}
+  answer={1}
+  explanation="There is one row per token (10,000 rows), and each row is the 64-number vector of that token."
+/>
+
+</Column>
+</Columns>
+
+### From a sentence to a matrix
+
+A network reads a whole sentence, not one word. So the embedding layer looks up one row per token and stacks the rows, in sentence order, into a matrix. "the cat sat on the mat" has 6 tokens with the indices 4, 0, 3, 2, 4, 1 from section 1. With $d = 3$, it becomes a 6 × 3 matrix: row 1 is $E[4]$, row 2 is $E[0]$, and so on.
+
+<SentenceMatrixDiagram />
+
+Two things in the picture matter later:
+
+- **No arithmetic happens.** The lookup copies rows. All the learning is in the numbers stored in $E$.
+- **The same token always gets the same row.** Both copies of "the" get $(-0.4, 0.2, 0.1)$. The vector does not know where the word stands or what is around it. Lesson 27, Attention and transformers, adds the position and the context.
+
+In NumPy the whole lookup is one line: `E[[4, 0, 3, 2, 4, 1]]` returns the 6 rows at once. Real models do the same with batches of many sentences.
+
+<Quiz
+  id="sentence-matrix"
+  question="A sentence of 12 tokens goes through an embedding layer with a vocabulary of 50,000 tokens and d = 512. What is the shape of the result?"
+  options={["12 × 50,000", "12 × 512", "50,000 × 512", "1 × 512"]}
+  answer={1}
+  explanation="Each of the 12 tokens looks up one row of 512 numbers. The vocabulary size sets the number of rows in the table, not in the result."
+/>
+
+<Callout type="tip" title="How big is d?">
+
+$d$ is a choice made before training. A larger $d$ can store finer differences between words, but costs memory: the table has $V \cdot d$ numbers. The smallest GPT-2 model, for example, uses $d = 768$ with its 50,257 tokens, so its table holds $50{,}257 \cdot 768 = 38{,}597{,}376$ numbers.
+
+</Callout>
+
+## Similar words, nearby vectors
+
+<Columns>
+<Column>
+
+Once words are vectors, we can measure how similar two words are. The usual measure is the **cosine similarity**: the cosine of the angle between the two vectors. It only looks at the direction of the vectors, not their length.
+
+- Vectors pointing the same way: cosine similarity 1.
+- Vectors at a right angle: 0.
+- Vectors pointing in opposite directions: $-1$.
+
+In trained embeddings, words with similar meanings have a high cosine similarity: "cat" is close to "dog", and "Paris" is close to "London". The **nearest neighbours** of a word, the words with the highest cosine similarity to it, are often words of the same kind.
+
+<InShort>Close directions mean close meanings.</InShort>
+
+</Column>
+<Column>
+
+<Callout type="math" title="Cosine similarity">
+
+$$
+\cos(\mathbf{a}, \mathbf{b}) = \frac{\mathbf{a} \cdot \mathbf{b}}{\|\mathbf{a}\| \, \|\mathbf{b}\|}
+$$
+
+- $\mathbf{a} \cdot \mathbf{b} = a_1 b_1 + a_2 b_2 + \dots + a_d b_d$ is the dot product;
+- $\|\mathbf{a}\| = \sqrt{a_1^2 + a_2^2 + \dots + a_d^2}$ is the length of $\mathbf{a}$.
+
+Example: $\mathbf{a} = (1, 2)$ and $\mathbf{b} = (2, 1)$. The dot product is $1 \cdot 2 + 2 \cdot 1 = 4$. Both lengths are $\sqrt{5}$. So $\cos(\mathbf{a}, \mathbf{b}) = 4 / 5 = 0.8$.
+
+Multiplying a vector by a positive number does not change its direction, so it does not change the cosine similarity: $\cos(3\mathbf{a}, \mathbf{b}) = \cos(\mathbf{a}, \mathbf{b})$.
+
+</Callout>
+
+</Column>
+</Columns>
+
+### Why divide by the lengths
+
+The figure compares $\mathbf{a} = (1, 2)$ with four vectors. The dot product alone grows with the length of the vectors: $\mathbf{a} \cdot \mathbf{b} = 4$, but $\mathbf{a} \cdot \mathbf{c} = 1 \cdot 2 + 2 \cdot 4 = 10$ only because $\mathbf{c} = (2, 4)$ is twice as long as $\mathbf{a}$. Dividing by both lengths removes the size and leaves the direction: $\cos(\mathbf{a}, \mathbf{c}) = 10 / (\sqrt{5} \cdot \sqrt{20}) = 10 / 10 = 1$.
+
+<CosineAnglesDiagram />
+
+<Callout type="warning" title="Cosine is not distance">
+
+$\mathbf{b}$ is closer to $\mathbf{a}$ (distance 1.41) than $\mathbf{c}$ is (2.24), yet $\mathbf{c}$ has the higher cosine similarity. In trained embeddings, the length of a vector can depend on how often the word appeared in training. Comparing directions keeps that side effect out of the similarity.
+
+</Callout>
+
+The cosine also has the meaning its name says. For $\mathbf{a}$ and $\mathbf{b}$, the angle is about 36.87°, and $\cos 36.87° \approx 0.80$. A right angle gives 0, as for $\mathbf{d} = (-2, 1)$, where $\mathbf{a} \cdot \mathbf{d} = -2 + 2 = 0$.
+
+### Worked example: two queries with no shared word
+
+Compare the query "cheap flights" with two texts: "low-cost airfare" and "cheap pizza". A [bag of words](/lessons/classic-classifiers) counts words, so it only sees that "cheap pizza" shares the word "cheap". Embeddings see the meaning.
+
+The vectors below are example values with $d = 3$, chosen by hand so you can read them. The three numbers mean roughly "low price", "air travel" and "food". A simple sentence vector is the average of its word vectors.
+
+| Word (example values) | low price | air travel | food |
+|---|---|---|---|
+| cheap | 0.9 | 0.1 | 0.1 |
+| flights | 0.1 | 0.9 | 0.0 |
+| low-cost | 0.8 | 0.0 | 0.2 |
+| airfare | 0.2 | 0.9 | 0.0 |
+| pizza | 0.1 | 0.0 | 0.9 |
+
+<Steps title="Cosine similarity of two short queries">
+<Step title="Average the word vectors">
+
+"cheap flights" becomes $\mathbf{a} = (0.5, 0.5, 0.05)$, "low-cost airfare" becomes $\mathbf{b} = (0.5, 0.45, 0.1)$ and "cheap pizza" becomes $\mathbf{c} = (0.5, 0.05, 0.5)$.
+
+</Step>
+<Step title="Dot product">
+
+$\mathbf{a} \cdot \mathbf{b} = 0.25 + 0.225 + 0.005 = 0.48$, and $\mathbf{a} \cdot \mathbf{c} = 0.25 + 0.025 + 0.025 = 0.3$.
+
+</Step>
+<Step title="Lengths">
+
+$\|\mathbf{a}\| = \sqrt{0.5025} \approx 0.709$, $\|\mathbf{b}\| = \sqrt{0.4625} \approx 0.680$ and $\|\mathbf{c}\| = \sqrt{0.5025} \approx 0.709$.
+
+</Step>
+<Step title="Compare">
+
+$\cos(\mathbf{a}, \mathbf{b}) = 0.48 / (0.709 \cdot 0.680) \approx 0.996$, while $\cos(\mathbf{a}, \mathbf{c}) = 0.3 / 0.5025 \approx 0.597$. The flight query is closest to "low-cost airfare". Word counting gives the opposite answer: 0 for "low-cost airfare" and 0.5 for "cheap pizza".
+
+</Step>
+</Steps>
+
+Real search systems use embedding models trained on whole sentences instead of a plain average, but the comparison is the same cosine similarity.
+
+<Compare title="Three ways to turn words into numbers" options={["One-hot", "Bag of words (lesson 5)", "Embeddings"]}
+  rows={[["What gets a vector", "One token", "A whole text: a count for each vocabulary word", "One token; a text can average its tokens"], ["Length", "V, the vocabulary size (50,000 numbers for 50,000 tokens)", "V", "d, often a few hundred"], ["Mostly zeros?", "Yes, all but one", "Yes, for a short text", "No, dense"], ["Where the numbers come from", "The token's index", "Counting", "Learned during training"], ["cat and dog", "As far apart as cat and democracy", "Different words, no overlap", "Nearby vectors"], ["\"cheap flights\" against \"low-cost airfare\"", "Made for single tokens; added up over a text, one-hot vectors give the bag of words", "0: no shared word", "0.996 in the example above"]]}
+  best={[-1, 2, 2, -1, 2, 2]} verdict="Only embeddings put words with similar meanings close together, and they are also much shorter." />
+
+<UseCases title="Where embeddings do the matching" intro="Each item becomes a vector once. A query becomes a vector too, and the nearest vectors win.">
+<UseCase sector="Software" icon="🔎" title="Semantic search" realtime impact="Finds pages that answer the question, even with different words.">The search box turns your query into an embedding and compares it with the stored embeddings of documents, help articles or products. "How do I reset my password" finds the page titled "Recover your account".</UseCase>
+<UseCase sector="Media" icon="🎵" title="Recommendations" realtime impact="Suggests the next song, video or product while you browse.">Songs, films and products get embeddings from what people use together. Items near the ones you liked become suggestions, and the lookup is fast enough to run on every page load.</UseCase>
+<UseCase sector="Retail" icon="🧾" title="Duplicate detection" impact="Merges repeated questions, listings and bug reports.">Two support tickets that describe the same problem in different words have embeddings with a high cosine similarity. A threshold flags them as likely duplicates for a person to merge.</UseCase>
+<UseCase sector="Language" icon="💬" title="Retrieval for chat assistants (RAG)" realtime impact="Lets an assistant answer from your own documents.">Before answering, a chat assistant embeds your question, fetches the closest passages from a document store and reads them with the question. This is called retrieval-augmented generation.</UseCase>
+<UseCase sector="Finance" icon="🏦" title="Grouping customer messages" impact="Routes thousands of messages to the right team.">Embeddings of incoming emails are grouped by similarity, so messages about card fraud, loans or address changes land in separate queues.</UseCase>
+</UseCases>
+
+<Callout type="warning" title="Analogies are fragile">
+
+Analogies like the one below work for some relations, such as countries and their capitals, and fail for many others. Nobody designed them. They appear as a side effect of training.
+
+</Callout>
+
+Embeddings show a second, more surprising pattern. Differences between vectors can carry meaning. In word vectors trained with word2vec, the vector
+
+$$
+\text{king} - \text{man} + \text{woman}
+$$
+
+is closest to the vector of "queen", once the three input words themselves are left out of the search. The difference "woman minus man" acts roughly like a direction for gender, and adding it to "king" moves to "queen".
+
+The vectors in the demo below were written by hand, with a meaning for each number, so that you can read them. The map squeezes each vector into 2 numbers, so that it fits on the screen.
+
+<EmbeddingExplorer />
+
+<Columns>
+<Column>
+
+<Callout type="exercise" title="Experiments">
+
+1. Pick a word and look at its nearest neighbours. Are they the same kind of word, such as animals or cities?
+2. Try the analogy king − man + woman. Which word comes out? Then try an analogy of your own.
+3. Are the nearest neighbours in the list always the closest dots on the map? Why could they differ?
+
+</Callout>
+
+</Column>
+<Column>
+
+The code below uses a hand-made embedding matrix with 8 words and $d = 5$. Each column has a meaning we chose: royal, female, person, animal and food. In learned embeddings the columns usually have no simple meaning like this.
+
+The code computes cosine similarities, the nearest neighbours of each word and one analogy. Then it draws the similarity of every pair of words as a heatmap.
+
+</Column>
+</Columns>
+
+<CodeCell title="embeddings.py">
+
+```python
+import numpy as np
+import matplotlib.pyplot as plt
+
+words = ["king", "queen", "man", "woman", "apple", "banana", "cat", "dog"]
+#             royal female person animal food
+E = np.array([[0.9,  0.1,  0.9,   0.0,  0.0],   # king
+              [0.9,  0.9,  0.9,   0.0,  0.0],   # queen
+              [0.1,  0.1,  0.9,   0.0,  0.0],   # man
+              [0.1,  0.9,  0.9,   0.0,  0.0],   # woman
+              [0.0,  0.0,  0.0,   0.1,  0.9],   # apple
+              [0.0,  0.1,  0.0,   0.0,  0.9],   # banana
+              [0.0,  0.2,  0.1,   0.9,  0.0],   # cat
+              [0.0,  0.1,  0.1,   0.9,  0.1]])  # dog
+
+def cosine(a, b):
+    return a @ b / (np.linalg.norm(a) * np.linalg.norm(b))
+
+def vec(word):
+    return E[words.index(word)]          # look up the row
+
+def nearest(v, exclude=(), k=2):
+    sims = [(cosine(v, E[i]), w) for i, w in enumerate(words) if w not in exclude]
+    sims.sort(reverse=True)
+    return ", ".join(f"{w} ({s:.2f})" for s, w in sims[:k])
+
+for w in ["cat", "apple", "king"]:
+    print(f"nearest to {w}: {nearest(vec(w), exclude=[w])}")
+
+target = vec("king") - vec("man") + vec("woman")
+print("king - man + woman is nearest to:", nearest(target, exclude=["king", "man", "woman"], k=1))
+
+# cosine similarity of every pair of words
+S = np.array([[cosine(a, b) for b in E] for a in E])
+plt.imshow(S, cmap="viridis", vmin=0, vmax=1)
+plt.xticks(range(8), words, rotation=45)
+plt.yticks(range(8), words)
+plt.colorbar(label="cosine similarity")
+plt.title("Similar words have similar vectors")
+plt.tight_layout()
+plt.show()
+```
+
+</CodeCell>
+
+<Exercise id="cosine" title="Cosine similarity">
+
+Write `cosine_similarity(a, b)` for two numpy vectors of the same length. Return the dot product divided by the product of the two lengths, as in the formula above.
+
+<Starter>
+
+```python
+import numpy as np
+
+def cosine_similarity(a, b):
+    # your code here
+    return 0.0
+```
+
+</Starter>
+
+<Tests>
+
+```python
+check(lambda: close(cosine_similarity(np.array([1.0, 2.0, 3.0]), np.array([1.0, 2.0, 3.0])), 1), "a vector has similarity 1 with itself")
+check(lambda: close(cosine_similarity(np.array([1.0, 2.0]), np.array([-1.0, -2.0])), -1), "opposite vectors have similarity -1")
+check(lambda: close(cosine_similarity(np.array([1.0, 0.0]), np.array([0.0, 3.0])), 0), "vectors at a right angle have similarity 0")
+check(lambda: close(cosine_similarity(np.array([1.0, 2.0]), np.array([2.0, 1.0])), 0.8), "(1, 2) and (2, 1) have similarity 0.8")
+check(lambda: close(cosine_similarity(np.array([3.0, 6.0]), np.array([2.0, 1.0])), cosine_similarity(np.array([1.0, 2.0]), np.array([2.0, 1.0]))), "scaling a vector does not change the similarity")
+```
+
+</Tests>
+
+<Hint>The dot product is `a @ b`. The length of `a` is `np.linalg.norm(a)`.</Hint>
+
+<Hint>Return `a @ b / (np.linalg.norm(a) * np.linalg.norm(b))`.</Hint>
+
+<Solution>
+
+```python
+import numpy as np
+
+def cosine_similarity(a, b):
+    return a @ b / (np.linalg.norm(a) * np.linalg.norm(b))
+```
+
+</Solution>
+
+</Exercise>
+
+## How embeddings are learned
+
+<Analogy title="Judging people by the company they keep" icon="👥" limits="People are more than their friends, and two words can share contexts without meaning the same thing: 'hot' and 'cold' both appear next to 'water' and 'weather', so opposites often get similar vectors.">If two people always turn up at the same parties, with the same friends, you guess they have something in common, without ever talking to them. Training does the same with words: it only sees which words turn up together.</Analogy>
+
+Nobody writes the numbers of a real embedding table by hand. They are learned from large amounts of text, with one simple idea: **words that appear in similar contexts have similar meanings**. "cat" and "dog" both appear near words such as "pet", "feed" and "vet", so their vectors should be similar.
+
+<Callout type="warning" title="Embeddings copy biases">
+
+Embeddings learn from the text they are trained on, including its biases. If a text often links some jobs with one gender, the vectors will too.
+
+</Callout>
+
+word2vec, published in 2013 by Tomas Mikolov and colleagues at Google, turns this idea into a training task. One version reads a word and predicts the words around it, within a small window. To do well, the network must give "cat" and "dog" vectors that predict similar neighbours, so the two vectors move close together. After training, the prediction part is thrown away and the embedding table is kept.
+
+<EmbeddingTrainingAnimDiagram />
+
+### One training step in numbers
+
+The training data are pairs of a word and a neighbour. With a window of one word on each side, "the cat sat on the mat" gives 10 pairs: (the, cat), (cat, the), (cat, sat), (sat, cat), (sat, on), (on, sat), (on, the), (the, on), (the, mat) and (mat, the). Here is one step on the pair (cat, sat), in the simplest form of word2vec's training, with $d = 2$ and example starting values.
+
+<Steps title="Pull cat towards a word it appeared next to">
+<Step title="Two vectors">
+
+word2vec keeps a second table for words in their role as neighbours. "cat" has the embedding $\mathbf{v} = (0.2, 0.1)$, and "sat" as a neighbour has $\mathbf{u} = (0.3, 0.4)$.
+
+</Step>
+<Step title="Score and probability">
+
+The score is the dot product $\mathbf{v} \cdot \mathbf{u} = 0.06 + 0.04 = 0.1$. The sigmoid from lesson 6, The artificial neuron, turns it into the probability that "sat" really is a neighbour: $\sigma(0.1) \approx 0.525$. The loss is $-\ln 0.525 \approx 0.644$.
+
+</Step>
+<Step title="Gradient step">
+
+For this loss, the gradient with respect to $\mathbf{v}$ is $-(1 - 0.525)\,\mathbf{u}$. With a learning rate of 1, the update moves $\mathbf{v}$ by $0.475 \cdot \mathbf{u}$, a step towards $\mathbf{u}$: $\mathbf{v} = (0.2 + 0.475 \cdot 0.3,\; 0.1 + 0.475 \cdot 0.4) \approx (0.343, 0.290)$.
+
+</Step>
+<Step title="Check">
+
+The new score is $0.343 \cdot 0.3 + 0.290 \cdot 0.4 \approx 0.219$, the probability rises to $0.555$ and the loss falls to $0.590$. If "dog" appears next to the same words in other sentences, its vector is pulled towards the same neighbour vectors and ends up close to "cat".
+
+</Step>
+</Steps>
+
+Real word2vec also shows each word a few random words that were not its neighbours and pushes the vectors apart for those pairs. Without that, every vector could point the same way and every probability would go to 1.
+
+Modern language models learn their embeddings differently. The embedding table is the first layer of the network and is trained together with all other layers, by <Term id="backpropagation">backpropagation</Term> on the model's own task, such as predicting the next token. The idea stays the same: each token is a row in a learned table.
+
+<Columns>
+<Column>
+
+One problem remains. An embedding gives a word the same vector in every sentence, but "bank" means something different in "river bank" and "bank account". Lesson 27, Attention and transformers, shows how attention lets each word take its context into account.
+
+</Column>
+<Column>
+
+<Quiz
+  id="one-hot-cosine"
+  question="What is the cosine similarity between the one-hot vectors of 'cat' and 'dog'?"
+  options={["0", "1", "−1", "It depends on how similar the words are"]}
+  answer={0}
+  explanation="Two different one-hot vectors never have a 1 in the same position, so their dot product, and with it the cosine similarity, is 0. One-hot vectors say nothing about meaning."
+/>
+
+</Column>
+</Columns>
+
+<KeyIdeas>
+
+- Text is cut into tokens, and each token in the vocabulary gets an index.
+- A one-hot vector has a single 1 at the token's index. It is as long as the vocabulary and makes every pair of words equally different.
+- An embedding matrix has one learned row of $d$ numbers per token. Looking up a row equals multiplying the one-hot vector by the matrix.
+- Cosine similarity compares the directions of two vectors. In trained embeddings, similar words have high cosine similarity.
+- Embeddings are learned by predicting words from their context, so words used in similar contexts get similar vectors.
+
+</KeyIdeas>

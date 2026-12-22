@@ -1,0 +1,1021 @@
+When a phone app turns a slanted photo of a receipt into a straight, clean black-and-white page, it usually runs the steps of this lesson: find the edges, find the four corners, straighten the page and threshold the ink. Before a neural network sees a photo, someone has to load it, fix its colors, resize it and often clean it up. Many vision tasks never need a network at all: counting parts on a conveyor belt, scanning a document or measuring a crack. <Term id="opencv">OpenCV</Term> is the library that does this work in most projects, and in this lesson it runs right here in your browser.
+
+## What OpenCV is
+
+<Columns>
+<Column>
+
+OpenCV (Open Source Computer Vision Library) started at Intel around 1999, led by Gary Bradski. Version 1.0 came out in 2006. Today it is run by OpenCV.org, a non-profit, and developed by a large group of contributors.
+
+The core is written in C++, so it is fast. You use it from Python through bindings: `pip install opencv-python`, then `import cv2`. Since version 4.5.0 (2020) it uses the Apache 2.0 license; before that it used the BSD 3-clause license. Both allow free use in commercial products.
+
+It runs in robots, driver-assistance cameras, factory inspection systems, phone apps and scanning tools. It has more than 2,500 algorithms, from reading a JPEG to calibrating a stereo camera.
+
+</Column>
+<Column>
+
+<Cards cols={2}>
+<Card title="Images are arrays" icon="🔢">`cv2.imread` returns a plain <Term id="numpy">NumPy</Term> array. Everything from lesson 30, The Python toolbox, works on it: slicing, `mean()`, broadcasting.</Card>
+<Card title="Functions, not objects" icon="🧩">Almost every step is one function call that takes an array and returns a new array: `out = cv2.GaussianBlur(img, (5, 5), 0)`.</Card>
+<Card title="Fast" icon="⚡">The loops run in optimized C++, often with SIMD instructions and several threads. A Python loop over the same pixels is hundreds of times slower.</Card>
+<Card title="Classic, not learned" icon="📐">Most functions are fixed recipes like the filters of lesson 13. They need no training data, and you can read every step.</Card>
+</Cards>
+
+</Column>
+</Columns>
+
+A typical OpenCV program is a short pipeline: read an image, prepare it, turn it into black and white, then find and measure the white regions. The diagram shows the main steps and the functions you will use for each one in this lesson.
+
+<OpenCvPipelineDiagram />
+
+<UseCases title="Where OpenCV does the work" intro="Fixed recipes, no training data, and fast enough to run on every camera frame.">
+<UseCase sector="Finance" icon="📄" title="Document scanning" impact="A slanted phone photo becomes a straight, readable page.">Scanner apps find the four corners of the page, straighten it with a perspective warp and threshold the ink, often before text recognition reads it.</UseCase>
+<UseCase sector="Manufacturing" icon="📏" title="Industrial measurement" realtime impact="Checks every part on the line, not a sample.">A fixed camera over a conveyor belt thresholds each part, finds its contour and measures its size, holes and position. Parts outside the tolerance are pushed off the belt.</UseCase>
+<UseCase sector="Robotics" icon="🤖" title="Robot vision" realtime impact="Tells the arm where to grab, frame after frame.">A robot finds markers, colored objects or the edges of a box with color masks and contours, then turns their pixel positions into positions in the room with camera calibration.</UseCase>
+<UseCase sector="Media" icon="🕶️" title="Augmented reality" realtime impact="Keeps a virtual object glued to a real surface as the camera moves.">Keypoints matched between frames give a homography or a camera pose, and the app draws the virtual object with that geometry in every frame.</UseCase>
+<UseCase sector="Healthcare" icon="🔬" title="Microscope images" impact="Counts cells in seconds instead of by eye.">Contrast enhancement with CLAHE, a threshold and connected components count and measure cells or colonies on a lab image.</UseCase>
+</UseCases>
+
+<Callout type="info" title="OpenCV in this page">
+
+The code cells below use the real OpenCV, compiled to run in your browser. The first run downloads it once (about 10 MB) together with sample photos from scikit-image. After that, each cell takes a second or two.
+
+</Callout>
+
+## Images are arrays
+
+<Columns>
+<Column>
+
+A color image is a 3D array of shape `(height, width, 3)`: rows first, then columns, then the color channels. Its type is `uint8`: whole numbers from 0 to 255. A gray image is a 2D array of shape `(height, width)`.
+
+You read a pixel with `img[row, column]`, so `img[100, 200]` is the pixel in row 100, column 200: the point at x = 200, y = 100. A slice such as `img[60:200, 160:290]` cuts out a rectangle, called a region of interest (ROI). A slice is a view: if you draw on it, you draw on the original. Call `.copy()` when you want a separate image.
+
+**BGR, not RGB.** OpenCV stores the channels as blue, green, red. The usual explanation is historical: when OpenCV started, BGR was a common byte order in camera hardware and Windows bitmaps, and the library kept it.
+
+Matplotlib, Pillow and most deep learning code expect RGB. Forget to convert, and red and blue swap: skin turns blue.
+
+</Column>
+<Column>
+
+| Task | OpenCV | Note |
+|---|---|---|
+| Read a file | `img = cv2.imread("photo.jpg")` | BGR, `uint8`; returns `None` if the file is missing |
+| Write a file | `cv2.imwrite("out.png", img)` | format from the file extension |
+| Split channels | `b, g, r = cv2.split(img)` | three 2D arrays |
+| Join channels | `cv2.merge([b, g, r])` | back to one 3D array |
+| Show it | `plt.imshow(cv2.cvtColor(img, cv2.COLOR_BGR2RGB))` | `cv2.imshow` needs a desktop window |
+| Draw | `cv2.rectangle`, `cv2.circle`, `cv2.line`, `cv2.putText` | change the image in place |
+
+</Column>
+</Columns>
+
+`cv2.imshow` opens a desktop window, so it works in a normal Python script on your computer but not in the browser or in a hosted notebook such as Google Colab. This lesson always shows images with Matplotlib. Reading a file and a webcam looks like this on your own computer:
+
+```python
+import cv2
+
+img = cv2.imread("photo.jpg")            # None if the file does not exist
+print(img.shape)                         # for example (1080, 1920, 3)
+cv2.imwrite("small.png", cv2.resize(img, (480, 270)))
+
+cap = cv2.VideoCapture(0)                # 0 = the first webcam; a file name also works
+while True:
+    ok, frame = cap.read()               # one BGR frame per call
+    if not ok:
+        break
+    gray = cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY)
+    cv2.imshow("camera", gray)
+    if cv2.waitKey(1) == ord("q"):       # press q to stop
+        break
+cap.release()
+cv2.destroyAllWindows()
+```
+
+The browser has no access to your files or your camera, so the cells below use sample photos from scikit-image. They come as RGB, so the first line converts them to BGR, the order `cv2.imread` would give you.
+
+<CodeCell title="images_as_arrays.py">
+
+```python
+# The first run downloads OpenCV (about 10 MB) and the sample photos once. That takes a few seconds.
+import cv2
+import numpy as np
+import matplotlib.pyplot as plt
+from skimage import data
+
+print("OpenCV", cv2.__version__)
+
+img = cv2.cvtColor(data.astronaut(), cv2.COLOR_RGB2BGR)   # skimage gives RGB; OpenCV works in BGR
+print("shape:", img.shape, " dtype:", img.dtype)           # (height, width, channels)
+print("pixel at row 100, column 200 (B, G, R):", img[100, 200])
+
+face = img[60:200, 160:290].copy()          # a region of interest (ROI) is just a slice
+b, g, r = cv2.split(img)                    # three 2D arrays
+swapped = cv2.merge([r, g, b])              # put them back in the wrong order
+
+canvas = img.copy()                         # drawing changes the array in place
+cv2.rectangle(canvas, (160, 60), (290, 200), (0, 255, 0), 3)       # colors are (B, G, R)
+cv2.circle(canvas, (400, 420), 50, (255, 0, 0), -1)               # thickness -1 fills the shape
+cv2.line(canvas, (0, 511), (511, 300), (0, 255, 255), 4)
+cv2.putText(canvas, "Hello OpenCV", (20, 40), cv2.FONT_HERSHEY_SIMPLEX, 1.2, (255, 255, 255), 2)
+
+panels = [(canvas, "drawing on a copy"), (face, "ROI img[60:200, 160:290]"),
+          (swapped, "B and R swapped"), (r, "red channel alone")]
+fig, axes = plt.subplots(1, 4, figsize=(16, 4))
+for ax, (im, title) in zip(axes, panels):
+    if im.ndim == 3:
+        ax.imshow(cv2.cvtColor(im, cv2.COLOR_BGR2RGB))   # matplotlib expects RGB
+    else:
+        ax.imshow(im, cmap="gray")
+    ax.set_title(title)
+    ax.axis("off")
+plt.tight_layout()
+plt.show()
+```
+
+</CodeCell>
+
+Drawing functions take points as `(x, y)`, but array indexing takes `[y, x]`. The green box from `(160, 60)` to `(290, 200)` covers the same pixels as the slice `img[60:200, 160:290]`. The orange suit is bright in the red channel, so it looks almost white there.
+
+## Color spaces
+
+<Columns>
+<Column>
+
+A <Term id="color-space">color space</Term> is a way to describe a color with numbers. You will use four:
+
+- **BGR** and **RGB**: how much blue, green and red light. Good for screens, poor for "find the orange things", because shadows change all three numbers at once.
+- **Gray**: one brightness number per pixel. Most classic algorithms, such as thresholds, edges and features, work on gray images.
+- **HSV**: hue (which color, as an angle on a color wheel), saturation (how strong the color is, 0 is gray) and value (how bright). In a shadow, V drops but H stays almost the same.
+
+That last property is why HSV is the usual way to pick objects by color: choose a range of hues, ask for enough saturation, and `cv2.inRange` returns a mask, 255 where a pixel is in the range and 0 elsewhere.
+
+</Column>
+<Column>
+
+<Callout type="math" title="Gray and HSV in OpenCV">
+
+`cv2.COLOR_BGR2GRAY` uses the weights of the ITU-R BT.601 standard. Green counts most, because our eyes are most sensitive to it:
+
+$$
+Y = 0.299\,R + 0.587\,G + 0.114\,B
+$$
+
+For HSV, let $V = \max(R, G, B)$ and $m = \min(R, G, B)$. Then $S = 255 \cdot (V - m) / V$, and the hue $H$ is an angle from 0° to 360° that says which channel is largest. Pure red is 0°, green 120°, blue 240°.
+
+An 8-bit number only goes up to 255, so OpenCV stores **half the angle**: $H$ runs from 0 to 179. Red is 0, green 60, blue 120. Red sits at both ends of the range, so a mask for red needs two ranges, one near 0 and one near 179.
+
+</Callout>
+
+</Column>
+</Columns>
+
+<ColorSpaceDemo />
+
+<Callout type="exercise" title="Experiments">
+
+1. Click the orange. Its hue is about 16. With a tolerance of ±10, which other object also lands in the mask? Lower the tolerance until only the orange is left.
+2. Click the red apple. Its hue is close to 179, so the range wraps around 0, and the code shows two `inRange` calls joined with `bitwise_or`. Which other object also ends up in the mask, and why?
+3. Click the orange again and set the minimum saturation to 0. What happens to the table? The table's hue is about 19, close to the orange's, but its saturation is only about 26. Raise the minimum saturation again until only the orange remains.
+4. Hover from the bright side of the blue cup to its dark side. Watch R, G, B and then H, S, V.
+
+</Callout>
+
+<CodeCell title="color_spaces.py">
+
+```python
+import cv2
+import numpy as np
+import matplotlib.pyplot as plt
+from skimage import data
+
+img = cv2.cvtColor(data.astronaut(), cv2.COLOR_RGB2BGR)
+gray = cv2.cvtColor(img, cv2.COLOR_BGR2GRAY)
+hsv = cv2.cvtColor(img, cv2.COLOR_BGR2HSV)       # H is 0-179 in OpenCV, S and V are 0-255
+h, s, v = cv2.split(hsv)
+
+for name, bgr in [("red", (0, 0, 255)), ("green", (0, 255, 0)), ("blue", (255, 0, 0))]:
+    px = np.uint8([[bgr]])
+    print(f"{name:5s} BGR {bgr} -> HSV {cv2.cvtColor(px, cv2.COLOR_BGR2HSV)[0, 0]}, gray {cv2.cvtColor(px, cv2.COLOR_BGR2GRAY)[0, 0]}")
+
+# red sits at both ends of the hue circle, so it needs two ranges
+lower_red = cv2.inRange(hsv, (0, 120, 70), (10, 255, 255))
+upper_red = cv2.inRange(hsv, (170, 120, 70), (179, 255, 255))
+red_mask = cv2.bitwise_or(lower_red, upper_red)
+blue_mask = cv2.inRange(hsv, (100, 120, 50), (130, 255, 255))
+print("red pixels:", cv2.countNonZero(red_mask), " blue pixels:", cv2.countNonZero(blue_mask))
+
+only_red = cv2.bitwise_and(img, img, mask=red_mask)
+
+fig, axes = plt.subplots(1, 5, figsize=(18, 3.8))
+axes[0].imshow(cv2.cvtColor(img, cv2.COLOR_BGR2RGB)); axes[0].set_title("BGR shown as RGB")
+axes[1].imshow(gray, cmap="gray"); axes[1].set_title("gray")
+axes[2].imshow(h, cmap="hsv", vmin=0, vmax=179); axes[2].set_title("hue (H)")
+axes[3].imshow(red_mask, cmap="gray"); axes[3].set_title("inRange: red hues")
+axes[4].imshow(cv2.cvtColor(only_red, cv2.COLOR_BGR2RGB)); axes[4].set_title("image AND mask")
+for ax in axes:
+    ax.axis("off")
+plt.tight_layout()
+plt.show()
+```
+
+</CodeCell>
+
+The gray values of pure red, green and blue are 76, 150 and 29: the three weights times 255. The red mask catches the orange suit and the red stripes of the flag. The suit is orange, but its hue (about 5 to 10) is inside the "red" range.
+
+<Exercise id="to-gray" title="Gray from BGR by hand">
+
+Write `to_gray(img_bgr)`. The input is a `uint8` array of shape `(height, width, 3)` in **BGR** order. Return a `uint8` array of shape `(height, width)` with $Y = 0.299\,R + 0.587\,G + 0.114\,B$ for every pixel, rounded to the nearest whole number. Remember that channel 0 is blue.
+
+The tests compare your result with `cv2.cvtColor(img, cv2.COLOR_BGR2GRAY)`; a difference of 1 is allowed, because OpenCV rounds in fixed-point arithmetic.
+
+<Starter>
+
+```python
+import numpy as np
+import cv2  # the tests use it to compare with OpenCV
+
+def to_gray(img_bgr):
+    # your code here: take the three channels, weight them, round, convert to uint8
+    return np.zeros(img_bgr.shape[:2], dtype=np.uint8)
+```
+
+</Starter>
+
+<Tests>
+
+```python
+px = np.array([[[0, 0, 255], [0, 255, 0], [255, 0, 0], [255, 255, 255], [0, 0, 0]]], dtype=np.uint8)
+check(lambda: to_gray(px).shape == (1, 5) and to_gray(px).dtype == np.uint8, "the result has one value per pixel and dtype uint8")
+check(lambda: to_gray(px).tolist() == [[76, 150, 29, 255, 0]], "pure red gives 76, green 150, blue 29, white 255, black 0 (channel 0 is blue)")
+check(lambda: int(to_gray(np.array([[[17, 57, 81]]], dtype=np.uint8))[0, 0]) == 60, "B=17, G=57, R=81 gives 0.299*81 + 0.587*57 + 0.114*17 = 59.6, rounded to 60")
+rng = np.random.default_rng(0)
+rand_img = rng.integers(0, 256, size=(20, 30, 3), dtype=np.uint8)
+check(lambda: np.abs(to_gray(rand_img).astype(int) - cv2.cvtColor(rand_img, cv2.COLOR_BGR2GRAY).astype(int)).max() <= 1, "on a random 20 x 30 image, every pixel is within 1 of cv2.cvtColor")
+```
+
+</Tests>
+
+<Hint>`img_bgr[..., 0]` is the blue channel, `img_bgr[..., 1]` green and `img_bgr[..., 2]` red. Convert them to `float` before multiplying, so nothing overflows.</Hint>
+
+<Hint>`y = 0.299 * r + 0.587 * g + 0.114 * b`, then `return np.round(y).astype(np.uint8)`.</Hint>
+
+<Solution>
+
+```python
+import numpy as np
+import cv2
+
+def to_gray(img_bgr):
+    img = img_bgr.astype(float)
+    b, g, r = img[..., 0], img[..., 1], img[..., 2]
+    y = 0.299 * r + 0.587 * g + 0.114 * b
+    return np.round(y).astype(np.uint8)
+```
+
+</Solution>
+
+</Exercise>
+
+## Geometry: resize, rotate, warp
+
+<Columns>
+<Column>
+
+**Resize.** `cv2.resize(img, (width, height))` takes the new size as width first, unlike `img.shape`. New pixels fall between old ones, so OpenCV has to guess their values. That guess is the interpolation:
+
+| Flag | How it fills a new pixel | Use it for |
+|---|---|---|
+| `INTER_NEAREST` | copies the closest old pixel | masks and labels, where you must not invent new values |
+| `INTER_LINEAR` | blends the 4 nearest pixels (the default) | general enlarging |
+| `INTER_AREA` | averages all old pixels the new one covers | shrinking, without jagged artifacts |
+| `INTER_CUBIC` | fits a smooth curve through 16 pixels | enlarging, a little sharper than linear |
+
+**Crop and flip** need no function: a crop is a slice, and `cv2.flip(img, 1)` mirrors left to right (`0` flips upside down).
+
+</Column>
+<Column>
+
+**Rotate.** `cv2.getRotationMatrix2D(center, angle, scale)` builds a 2 × 3 matrix, and `cv2.warpAffine` applies it. A positive angle turns the image counter-clockwise.
+
+An **affine** transform is a rotation, scaling, shear and shift. Straight lines stay straight and parallel lines stay parallel, so a rectangle becomes at worst a parallelogram. Three point pairs define it (`cv2.getAffineTransform`).
+
+A **perspective** transform, or <Term id="homography">homography</Term>, is more general: parallel lines may meet, like the sides of a road going into the distance. It is a 3 × 3 matrix, and four point pairs define it (`cv2.getPerspectiveTransform`). This is how scanner apps straighten a photo of a page: you mark its four corners, and the warp maps them to the corners of an upright rectangle.
+
+</Column>
+</Columns>
+
+<GeometryDemo />
+
+<Columns>
+<Column>
+
+<Callout type="math" title="The homography">
+
+A homography $H$ maps a point $(x, y)$ in the photo to $(x', y')$ on the page:
+
+$$
+\begin{pmatrix} u \\ v \\ w \end{pmatrix} = H \begin{pmatrix} x \\ y \\ 1 \end{pmatrix}, \qquad x' = \frac{u}{w}, \quad y' = \frac{v}{w}
+$$
+
+$H$ has 9 entries, but you can scale it without changing the result, so OpenCV fixes $h_{33} = 1$. That leaves 8 unknowns.
+
+Each corner pair gives two equations, one for $x'$ and one for $y'$, so 4 corners give exactly the 8 equations you need. The demo solves this 8 × 8 linear system.
+
+The division by $w$ is what makes far parts shrink. When the bottom row of $H$ is $(0, 0, 1)$, $w = 1$ and $H$ is an affine transform.
+
+</Callout>
+
+</Column>
+<Column>
+
+<Callout type="exercise" title="Experiments">
+
+1. Press **Snap to the paper**. The page comes out straight, and the text lines are horizontal.
+2. Drag corner 2 (top right) upwards. Which part of the output stretches?
+3. Make the four corners a perfect rectangle. Look at the bottom row of $H$: the first two numbers become 0, because a rectangle-to-rectangle map is just a scale and a shift.
+4. Drag corner 1 past corner 2, so the sides cross. Why can't the demo find a homography any more?
+
+</Callout>
+
+**Why inverse mapping?** `cv2.warpPerspective` does not push each photo pixel to the page, which would leave gaps. It walks over every output pixel, uses the inverse of $H$ to find where it comes from in the photo, and interpolates there. The demo does the same.
+
+</Column>
+</Columns>
+
+<CodeCell title="geometry.py">
+
+```python
+import cv2
+import numpy as np
+import matplotlib.pyplot as plt
+from skimage import data
+
+img = cv2.cvtColor(data.astronaut(), cv2.COLOR_RGB2BGR)
+h, w = img.shape[:2]
+
+# resize: shrink to 64 x 64, then blow back up to 256 x 256 with two interpolations
+small = cv2.resize(img, (64, 64), interpolation=cv2.INTER_AREA)       # note: (width, height)
+nearest = cv2.resize(small, (256, 256), interpolation=cv2.INTER_NEAREST)
+cubic = cv2.resize(small, (256, 256), interpolation=cv2.INTER_CUBIC)
+
+# rotate 30 degrees around the centre and scale by 0.8: a 2 x 3 affine matrix
+M = cv2.getRotationMatrix2D((w / 2, h / 2), 30, 0.8)
+print("rotation matrix:\n", np.round(M, 3))
+rotated = cv2.warpAffine(img, M, (w, h))
+flipped = cv2.flip(img, 1)                    # 1 = left-right, 0 = upside down
+
+# perspective: pretend the photo was taken at an angle, then straighten it again
+src = np.float32([[0, 0], [w, 0], [w, h], [0, h]])
+tilted_corners = np.float32([[90, 60], [470, 20], [500, 480], [40, 420]])
+H_tilt = cv2.getPerspectiveTransform(src, tilted_corners)
+tilted = cv2.warpPerspective(img, H_tilt, (w, h), borderValue=(60, 60, 60))
+
+# straighten: map the 4 corners we "clicked" back to an upright 400 x 400 square
+H = cv2.getPerspectiveTransform(tilted_corners, np.float32([[0, 0], [400, 0], [400, 400], [0, 400]]))
+print("homography (3 x 3):\n", np.round(H, 4))
+straight = cv2.warpPerspective(tilted, H, (400, 400))
+
+panels = [(nearest, "64 px, INTER_NEAREST"), (cubic, "64 px, INTER_CUBIC"), (rotated, "rotate 30, scale 0.8"),
+          (flipped, "flip left-right"), (tilted, "photo at an angle"), (straight, "straightened")]
+fig, axes = plt.subplots(1, 6, figsize=(20, 3.6))
+for ax, (im, title) in zip(axes, panels):
+    ax.imshow(cv2.cvtColor(im, cv2.COLOR_BGR2RGB))
+    ax.set_title(title)
+    ax.axis("off")
+for x, y in tilted_corners:
+    axes[4].plot(x, y, "o", color="yellow")
+plt.tight_layout()
+plt.show()
+```
+
+</CodeCell>
+
+The rotation matrix starts with $0.8 \cos 30° \approx 0.693$ and $0.8 \sin 30° = 0.4$; its last column shifts the image so it turns around the centre. The homography's bottom row has two small non-zero numbers, about 0.0008 and 0.0007. Small as they look, they are multiplied by coordinates in the hundreds: at the corner (500, 480) they make $w \approx 1.73$ instead of 1.
+
+A scanner app chains this warp with the steps of the next sections. The animation shows the whole chain on one page.
+
+<DocScanAnimDiagram />
+
+<InShort>Four corners define the warp, and the warp turns a slanted page into a straight one.</InShort>
+
+## Filtering and contrast
+
+<Columns>
+<Column>
+
+Lesson 13, Filters and features, built blur and sharpen kernels by hand. In OpenCV each one is a single call, and there are two more that are not plain <Term id="convolution">convolutions</Term>:
+
+<Cards cols={2}>
+<Card title="GaussianBlur" icon="🔵">`cv2.GaussianBlur(img, (5, 5), 0)`: the weighted average of lesson 13. Sigma 0 means "compute it from the kernel size".</Card>
+<Card title="medianBlur" icon="🧂">`cv2.medianBlur(img, 5)`: the middle value of each 5 × 5 window. One extreme pixel cannot move the median, so it removes salt-and-pepper noise.</Card>
+<Card title="bilateralFilter" icon="🪞">Averages only neighbours that are near **and** similar in brightness. Flat areas get smooth while edges stay sharp, so it is used for skin smoothing and cartoon effects.</Card>
+<Card title="filter2D" icon="🧮">`cv2.filter2D(img, -1, kernel)` applies any <Term id="kernel">kernel</Term> you write, for example the sharpen kernel of lesson 13.</Card>
+</Cards>
+
+</Column>
+<Column>
+
+**Contrast.** A dull photo uses only part of the range from 0 to 255. Its histogram, the count of pixels at each brightness, is bunched up.
+
+- `cv2.equalizeHist` spreads the histogram over the whole range. It uses one mapping for the whole image, so a bright sky can get too bright.
+- **CLAHE** (contrast-limited adaptive histogram equalization, `cv2.createCLAHE`) equalizes each tile of an 8 × 8 grid separately and blends the tiles. A clip limit stops it from boosting noise in flat areas. It is a common first step for medical images and for photos with dark corners.
+
+`cv2.calcHist` computes the histogram itself, if you want to look at it.
+
+</Column>
+</Columns>
+
+<CodeCell title="filters_and_contrast.py">
+
+```python
+import cv2
+import numpy as np
+import matplotlib.pyplot as plt
+from skimage import data
+
+cam = data.camera()                                  # 512 x 512 gray photo, uint8
+rng = np.random.default_rng(0)
+noisy = cam.copy()
+r = rng.random(cam.shape)
+noisy[r < 0.05] = 0                                  # 5 % black "pepper" pixels
+noisy[r > 0.95] = 255                                # 5 % white "salt" pixels
+
+results = {
+    "noisy": noisy,
+    "GaussianBlur 5x5": cv2.GaussianBlur(noisy, (5, 5), 0),
+    "medianBlur 5": cv2.medianBlur(noisy, 5),
+    "bilateralFilter": cv2.bilateralFilter(noisy, 9, 75, 75),
+}
+for name, im in results.items():
+    err = np.abs(im.astype(float) - cam).mean()
+    print(f"{name:17s} mean error vs. the clean photo: {err:5.1f}")
+
+# contrast: global histogram equalization vs. CLAHE (local, with a clip limit)
+dark = (cam * 0.4).astype(np.uint8)                  # a dull, low-contrast version
+eq = cv2.equalizeHist(dark)
+clahe = cv2.createCLAHE(clipLimit=2.0, tileGridSize=(8, 8)).apply(dark)
+
+# sharpening with your own kernel (lesson 13): the image plus its edges
+sharpen = np.array([[0, -1, 0], [-1, 5, -1], [0, -1, 0]], dtype=np.float32)
+sharp = cv2.filter2D(cam, -1, sharpen)               # -1: same dtype as the input
+
+fig, axes = plt.subplots(2, 4, figsize=(16, 8))
+for ax, (name, im) in zip(axes[0], results.items()):
+    ax.imshow(im[150:350, 150:350], cmap="gray", vmin=0, vmax=255)
+    ax.set_title(name)
+for ax, im, title in zip(axes[1], [dark, eq, clahe, sharp], ["dull (x 0.4)", "equalizeHist", "CLAHE", "filter2D sharpen"]):
+    ax.imshow(im, cmap="gray", vmin=0, vmax=255)
+    ax.set_title(title)
+for ax in axes.flat:
+    ax.axis("off")
+plt.tight_layout()
+plt.show()
+```
+
+</CodeCell>
+
+The numbers tell the story. The noisy photo is off by 12.7 gray levels per pixel on average.
+
+<Compare title="Three blurs on salt-and-pepper noise" options={["GaussianBlur 5 × 5", "medianBlur 5", "bilateralFilter"]}
+  rows={[["Each pixel becomes", "A weighted average of its neighbours", "The middle value of its 5 × 5 window", "An average of neighbours that are near and similar in brightness"], ["Edges", "Blurred", "Mostly kept", "Kept"], ["Mean error after (noisy: 12.7)", "12.0", "4.9", "12.1"], ["Why", "Spreads each speck over its neighbours instead of removing it", "One extreme pixel cannot move the median", "Treats the specks as edges and keeps them"]]}
+  best={[-1, 2, 1, -1]} verdict="For isolated extreme pixels the median filter wins by far; keep the bilateral filter for smoothing while keeping edges." />
+
+## Thresholds and morphology
+
+<Columns>
+<Column>
+
+<Term id="thresholding">Thresholding</Term> turns a gray image into black and white: pixels above a threshold $t$ become 255, the others 0. That one step separates objects from background, and most counting and measuring starts there.
+
+OpenCV has three ways to choose $t$:
+
+- **Fixed**: `cv2.threshold(gray, 127, 255, cv2.THRESH_BINARY)`. You choose $t$.
+- **Otsu**: add `cv2.THRESH_OTSU` and OpenCV picks $t$ from the histogram. It returns the value it chose.
+- **Adaptive**: `cv2.adaptiveThreshold` compares each pixel with the mean of its own neighbourhood.
+
+</Column>
+<Column>
+
+<Callout type="math" title="Otsu and adaptive thresholds">
+
+**Otsu** (Nobuyuki Otsu, 1979) tries every $t$ from 0 to 255. Each $t$ splits the pixels into a dark class with share $q_1$ and mean $\mu_1$ and a bright class with $q_2 = 1 - q_1$ and $\mu_2$. It keeps the $t$ with the largest between-class variance:
+
+$$
+\sigma_B^2(t) = q_1\, q_2\, (\mu_1 - \mu_2)^2
+$$
+
+This is large when both classes are big and their means are far apart.
+
+**Adaptive** (mean method): for each pixel, $T(x, y)$ is the mean of the $b \times b$ block around it minus a constant $C$. The pixel becomes white if it is greater than $T(x, y)$. A negative $C$ asks for pixels clearly brighter than their surroundings.
+
+</Callout>
+
+</Column>
+</Columns>
+
+<CodeCell title="thresholds.py">
+
+```python
+import cv2
+import numpy as np
+import matplotlib.pyplot as plt
+from skimage import data
+
+page = data.page()                     # a scanned page, darker on the left
+print("page:", page.shape, page.dtype)
+
+_, fixed = cv2.threshold(page, 127, 255, cv2.THRESH_BINARY)
+t, otsu = cv2.threshold(page, 0, 255, cv2.THRESH_BINARY + cv2.THRESH_OTSU)
+print("Otsu picked the threshold", t)
+adaptive = cv2.adaptiveThreshold(page, 255, cv2.ADAPTIVE_THRESH_GAUSSIAN_C,
+                                 cv2.THRESH_BINARY, 21, 10)   # 21 x 21 neighbourhood, minus 10
+
+# morphology: clean the adaptive result
+kernel = cv2.getStructuringElement(cv2.MORPH_RECT, (2, 2))
+ink = 255 - adaptive                                         # make the letters white
+opened = cv2.morphologyEx(ink, cv2.MORPH_OPEN, kernel)      # removes single-pixel specks
+print("white pixels before / after opening:", cv2.countNonZero(ink), cv2.countNonZero(opened))
+
+panels = [(page, "input"), (fixed, "fixed threshold 127"), (otsu, f"Otsu ({t:.0f})"),
+          (adaptive, "adaptive (Gaussian, 21, 10)"), (opened, "letters, after opening")]
+fig, axes = plt.subplots(len(panels), 1, figsize=(8, 11))
+for ax, (im, title) in zip(axes, panels):
+    ax.imshow(im, cmap="gray")
+    ax.set_title(title)
+    ax.axis("off")
+plt.tight_layout()
+plt.show()
+```
+
+</CodeCell>
+
+The page is lit unevenly: its left side is much darker. The last row of this comparison says what each method does with it.
+
+<Compare title="Fixed, Otsu or adaptive threshold?" options={["Fixed", "Otsu", "Adaptive"]}
+  rows={[["Who picks t", "You", "OpenCV, from the histogram", "OpenCV, one per neighbourhood"], ["How many thresholds", "One for the image", "One for the image", "One per pixel"], ["Uneven light and shadows", "Fails", "Fails", "Copes"], ["Good for", "Scans with even light", "Even light, unknown brightness", "Shadows, uneven light"], ["On the scanned page", "127 loses the left edge", "Picks 157; the dark left side becomes a black blob", "Reads every line"]]}
+  best={[-1, -1, 2, -1, 2]} verdict="Try Otsu when the light is even; switch to adaptive as soon as part of the image is darker." />
+
+<Columns>
+<Column>
+
+**Morphology.** A thresholded image is rarely clean: specks of noise, small holes in objects, two objects joined by a thin bridge. <Term id="morphology">Morphological operations</Term> fix this. They slide a small shape, the structuring element, over the image, much like a kernel:
+
+- **Erode**: a pixel stays white only if all pixels under the shape are white. White regions shrink and specks vanish.
+- **Dilate**: a pixel becomes white if any pixel under the shape is white. White regions grow and holes fill.
+- **Open** = erode, then dilate. Specks and thin bridges disappear; big shapes get back to about their size.
+- **Close** = dilate, then erode. Small holes and gaps fill; big shapes get back to about their size.
+- **Gradient** = dilate minus erode: the outlines.
+
+</Column>
+<Column>
+
+<Callout type="math" title="Erosion and dilation">
+
+For a binary image $A$ and a structuring element $B$ (a set of offsets around the centre), with $A(x, y) = 1$ for white:
+
+$$
+(A \ominus B)(x, y) = \min_{(i, j) \in B} A(x + i,\, y + j)
+$$
+
+$$
+(A \oplus B)(x, y) = \max_{(i, j) \in B} A(x + i,\, y + j)
+$$
+
+Erosion is a minimum, dilation a maximum. On gray images the same formulas work too: erosion spreads dark areas and dilation spreads bright areas.
+
+`cv2.getStructuringElement` makes the shape: `MORPH_RECT`, `MORPH_ELLIPSE` or `MORPH_CROSS`. Then call `cv2.erode`, `cv2.dilate` or `cv2.morphologyEx` with `MORPH_OPEN`, `MORPH_CLOSE` or `MORPH_GRADIENT`.
+
+</Callout>
+
+</Column>
+</Columns>
+
+<MorphologyDemo />
+
+<Callout type="exercise" title="Experiments">
+
+1. Choose **Open** with a 3 × 3 rectangle. Which parts of the image disappear? Do the two holes in the big rectangle survive?
+2. Choose **Close**. What happens to the holes, and to the specks?
+3. Choose **Erode** and press **Next row** until the kernel reaches the thin diagonal line at the bottom right, then press **Step** along it. Read the explanation under the grids: why does every pixel of the line turn black?
+4. Compare the **cross** and the **rectangle** kernel with **Dilate**. Which one gives rounder corners?
+5. Set the iterations to 2 for **Open**. Which is stronger: 2 iterations with a 3 × 3 kernel, or 1 iteration with 5 × 5?
+
+</Callout>
+
+<Quiz
+  id="open-or-close"
+  question="After thresholding a photo of screws, each screw is a white region, but there are many tiny white specks of noise in the background. Which operation removes the specks and keeps the screws at about their size?"
+  options={["Dilation", "Opening (erode, then dilate)", "Closing (dilate, then erode)", "Inverting the image"]}
+  answer={1}
+  explanation="Erosion deletes every white region smaller than the kernel, including the specks, and shrinks the screws. The dilation that follows grows the screws back to about their size, but the specks are already gone, so there is nothing left to grow. Closing would fill holes instead, and dilation alone would make the specks bigger."
+/>
+
+## Edges, contours and features
+
+### Edges and contours
+
+<Columns>
+<Column>
+
+**Canny edges.** `cv2.Canny(gray, low, high)` runs the four steps from lesson 13: blur, <Term id="sobel">Sobel</Term> gradients, thinning to one pixel and two thresholds. Pixels with a gradient above `high` are edges; pixels between `low` and `high` count only if they connect to a strong edge. A ratio of 2:1 to 3:1 between high and low is a common starting point. Blur first, or noise turns into edges.
+
+</Column>
+<Column>
+
+**Contours.** A <Term id="contour">contour</Term> is the outline of a white region, stored as a list of points. `cv2.findContours(binary, mode, method)` finds them all. `cv2.RETR_EXTERNAL` keeps only the outer outlines, and `cv2.CHAIN_APPROX_SIMPLE` stores a straight side by its two end points.
+
+A contour is just a NumPy array of points, so you can measure almost anything from it with the functions in the table below.
+
+</Column>
+</Columns>
+
+| Function | Returns |
+|---|---|
+| `cv2.contourArea(c)` | the area inside, in pixels |
+| `cv2.arcLength(c, True)` | the perimeter |
+| `cv2.boundingRect(c)` | the upright <Term id="bounding-box">bounding box</Term> `(x, y, w, h)` |
+| `cv2.minAreaRect(c)` | the smallest rotated box: centre, size and angle |
+| `cv2.approxPolyDP(c, eps, True)` | a simpler polygon; count its corners to tell shapes apart |
+| `cv2.moments(c)` | sums over the region; the centroid is `(m["m10"] / m["m00"], m["m01"] / m["m00"])` |
+| `cv2.connectedComponentsWithStats` | a label per region plus its box, area and centroid, without contours |
+
+<CodeCell title="shapes.py">
+
+```python
+import cv2
+import numpy as np
+import matplotlib.pyplot as plt
+
+# draw a test image: four white shapes on black
+img = np.zeros((240, 420), np.uint8)
+cv2.rectangle(img, (20, 30), (120, 110), 255, -1)
+cv2.circle(img, (200, 75), 48, 255, -1)
+cv2.fillPoly(img, [np.array([[300, 120], [350, 25], [400, 120]])], 255)
+cv2.fillPoly(img, [np.array([[70, 140], [150, 170], [130, 225], [40, 220], [25, 170]])], 255)
+
+contours, _ = cv2.findContours(img, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
+out = cv2.cvtColor(img, cv2.COLOR_GRAY2BGR)
+names = {3: "triangle", 4: "rectangle", 5: "pentagon"}
+for c in contours:
+    area = cv2.contourArea(c)
+    perimeter = cv2.arcLength(c, True)
+    corners = cv2.approxPolyDP(c, 0.02 * perimeter, True)    # simplify the outline
+    m = cv2.moments(c)
+    cx, cy = m["m10"] / m["m00"], m["m01"] / m["m00"]        # centroid
+    x, y, w, h = cv2.boundingRect(c)
+    shape = names.get(len(corners), "circle")
+    print(f"{shape:9s} area {area:7.0f}  perimeter {perimeter:6.1f}  corners {len(corners):2d}  centre ({cx:.0f}, {cy:.0f})  box {w} x {h}")
+    cv2.rectangle(out, (x, y), (x + w, y + h), (0, 200, 0), 2)
+    cv2.drawContours(out, [corners], -1, (0, 0, 255), 2)
+    cv2.circle(out, (int(cx), int(cy)), 4, (255, 0, 0), -1)
+    cv2.putText(out, shape, (x, y + h + 14), cv2.FONT_HERSHEY_SIMPLEX, 0.45, (0, 255, 255), 1)
+
+plt.figure(figsize=(7, 4))
+plt.imshow(cv2.cvtColor(out, cv2.COLOR_BGR2RGB))
+plt.axis("off")
+plt.show()
+```
+
+</CodeCell>
+
+`approxPolyDP` replaces the outline with a polygon whose points stay within `eps` pixels of it, here 2 % of the perimeter. The triangle keeps 3 corners, the rectangle 4 and the pentagon 5. The circle has no corners to keep, so it ends up with 8, and anything with more than 5 counts as a circle here.
+
+### From pixels to millimetres
+
+Contours measure in pixels. A factory needs millimetres, so the camera first looks at something of known size. The values below are examples.
+
+<Steps title="Measuring a part with a fixed camera">
+<Step title="Calibrate once">
+
+A 100 mm ruler appears 400 pixels long in the image, so one pixel is $100 / 400 = 0.25$ mm.
+
+</Step>
+<Step title="Measure the contour">
+
+`cv2.boundingRect` gives a part 172 pixels wide, so the part is $172 \cdot 0.25 = 43$ mm wide. An area of 9,000 pixels is $9{,}000 \cdot 0.25^2 = 562.5$ mm², because each pixel covers $0.25 \times 0.25$ mm.
+
+</Step>
+<Step title="Keep up with the belt">
+
+At 30 frames per second, the whole pipeline has $1{,}000 / 30 \approx 33$ ms per frame. Blur, threshold, opening and contours on a small gray image fit easily in that time on a normal CPU.
+
+</Step>
+</Steps>
+
+<InShort>One known length turns pixels into millimetres, and the frame rate sets your time budget.</InShort>
+
+### Counting coins
+
+Now a real photo: scikit-image's `coins`, 24 old coins on a background that is not evenly lit. The recipe is the classic one: blur, threshold, clean with morphology, find contours, keep the ones that are big enough.
+
+<CodeCell title="count_coins.py">
+
+```python
+import cv2
+import numpy as np
+import matplotlib.pyplot as plt
+from skimage import data
+
+coins = data.coins()                                   # 303 x 384 gray photo of old coins
+blur = cv2.GaussianBlur(coins, (5, 5), 0)
+
+# 1. threshold: Otsu (one value for the whole image) vs. adaptive (one per neighbourhood)
+t, otsu = cv2.threshold(blur, 0, 255, cv2.THRESH_BINARY + cv2.THRESH_OTSU)
+binary = cv2.adaptiveThreshold(blur, 255, cv2.ADAPTIVE_THRESH_MEAN_C, cv2.THRESH_BINARY, 71, -5)
+
+# 2. morphology: opening removes specks and thin bridges between coins
+kernel = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (5, 5))
+clean = cv2.morphologyEx(binary, cv2.MORPH_OPEN, kernel, iterations=2)
+
+# 3. contours: keep the outlines that are big enough to be a coin
+contours, _ = cv2.findContours(clean, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
+coin_contours = [c for c in contours if cv2.contourArea(c) >= 300]
+print(f"Otsu threshold: {t:.0f}")
+print(f"{len(contours)} outlines found, {len(coin_contours)} of them with an area of at least 300 pixels")
+
+# 4. draw the result
+out = cv2.cvtColor(coins, cv2.COLOR_GRAY2BGR)
+for i, c in enumerate(coin_contours, 1):
+    x, y, w, h = cv2.boundingRect(c)
+    cv2.rectangle(out, (x, y), (x + w, y + h), (0, 255, 0), 2)
+    cv2.putText(out, str(i), (x + 2, y + 14), cv2.FONT_HERSHEY_SIMPLEX, 0.45, (0, 255, 255), 1)
+
+circles = cv2.HoughCircles(blur, cv2.HOUGH_GRADIENT, dp=1, minDist=20,
+                           param1=150, param2=25, minRadius=10, maxRadius=40)
+print("HoughCircles found", 0 if circles is None else circles.shape[1], "circles")
+
+fig, axes = plt.subplots(1, 4, figsize=(18, 4))
+for ax, im, title in zip(axes, [otsu, binary, clean], [f"Otsu ({t:.0f})", "adaptive threshold", "after opening"]):
+    ax.imshow(im, cmap="gray")
+    ax.set_title(title)
+axes[3].imshow(cv2.cvtColor(out, cv2.COLOR_BGR2RGB))
+axes[3].set_title(f"{len(coin_contours)} coins")
+for ax in axes:
+    ax.axis("off")
+plt.tight_layout()
+plt.show()
+```
+
+</CodeCell>
+
+The background is brighter at the top and on the left. Otsu's single threshold of 104 turns that bright background white, so the top row of coins merges with it into one big region. The adaptive threshold separates them. After the opening, 31 outlines remain; the area rule drops the 7 small ones, and all 24 coins get a box.
+
+**Hough transforms** find shapes from a formula instead of from regions. Each edge pixel votes for every circle (or line) it could belong to, and shapes with many votes win. `cv2.HoughCircles` with `param2=25` finds 24 circles here.
+
+Raise `param2`, the number of votes a circle needs, to 35 and it finds only 14. `cv2.HoughLinesP` does the same for line segments, for example lane markings.
+
+<Exercise id="count-objects" title="Count the objects in a binary image">
+
+Write `count_objects(binary, min_area)`. `binary` is a 2D numpy array where every non-zero pixel is white (it may hold 1 or 255). Return the number of connected white regions with **at least** `min_area` pixels. Use **8-connectivity**: two white pixels belong to the same region if they touch, including diagonally.
+
+You may use `cv2.connectedComponentsWithStats` (it needs a `uint8` image, and label 0 is the background) or write a flood fill yourself.
+
+<Starter>
+
+```python
+import numpy as np
+import cv2
+
+def count_objects(binary, min_area):
+    # your code here
+    return 0
+```
+
+</Starter>
+
+<Tests>
+
+```python
+two = np.zeros((6, 8), dtype=np.uint8)
+two[1:3, 1:3] = 255
+two[3:5, 5:8] = 255
+check(lambda: count_objects(two, 1) == 2, "two separate blocks (4 and 6 pixels) are 2 objects")
+check(lambda: count_objects(np.zeros((5, 5), dtype=np.uint8), 1) == 0, "an all-black image has 0 objects")
+diag = np.eye(4, dtype=np.uint8)
+check(lambda: count_objects(diag, 1) == 1, "pixels touching only at their corners belong together (8-connectivity): a diagonal line is 1 object")
+check(lambda: count_objects(two, 5) == 1 and count_objects(two, 4) == 2 and count_objects(two, 7) == 0, "min_area is inclusive: with min_area 4 both blocks count, with 5 only the 6-pixel block, with 7 none")
+check(lambda: count_objects(np.array([[1, 0, 1, 0, 1], [0, 0, 0, 0, 0], [1, 1, 0, 1, 1]]), 1) == 5, "values of 1 count as white too: 3 single pixels and 2 pairs are 5 objects")
+```
+
+</Tests>
+
+<Hint>`n, labels, stats, centroids = cv2.connectedComponentsWithStats((binary > 0).astype(np.uint8), connectivity=8)`. Row `i` of `stats` describes region `i`; row 0 is the background.</Hint>
+
+<Hint>The areas of the real regions are `stats[1:, cv2.CC_STAT_AREA]`. Count how many of them are `>= min_area` and return that as an `int`.</Hint>
+
+<Solution>
+
+```python
+import numpy as np
+import cv2
+
+def count_objects(binary, min_area):
+    mask = (np.asarray(binary) > 0).astype(np.uint8)
+    n, labels, stats, centroids = cv2.connectedComponentsWithStats(mask, connectivity=8)
+    areas = stats[1:, cv2.CC_STAT_AREA]
+    return int((areas >= min_area).sum())
+```
+
+</Solution>
+
+</Exercise>
+
+### Keypoints, templates and faces
+
+<Columns>
+<Column>
+
+**Keypoints and matching.** Contours describe whole regions. To find the **same spot** in two photos, for example to stitch a panorama or to track an object, you need keypoints with descriptors, like <Term id="sift">SIFT</Term> from lesson 13. OpenCV has SIFT (`cv2.SIFT_create`, in the main package since its patent expired in 2020) and a faster, free alternative, **ORB** (2011):
+
+- ORB finds corner-like points with the FAST detector and gives each one an orientation.
+- Its descriptor is 256 bits (32 bytes): each bit says whether one pixel of a fixed pattern around the point is brighter than another.
+- Two descriptors are compared by their **Hamming distance**, the number of bits that differ. This is much faster than comparing 128 floating-point numbers.
+
+</Column>
+<Column>
+
+<Steps title="Find an object in a second photo">
+<Step title="Detect and describe">
+
+`kp, des = orb.detectAndCompute(gray, None)` in both images.
+
+</Step>
+<Step title="Match">
+
+`cv2.BFMatcher(cv2.NORM_HAMMING, crossCheck=True)` compares every descriptor with every other one. Cross-check keeps a pair only if each is the other's best match.
+
+</Step>
+<Step title="Fit a homography">
+
+`cv2.findHomography(src, dst, cv2.RANSAC, 5.0)`. Some matches are wrong. RANSAC repeatedly fits $H$ to 4 random matches and keeps the $H$ that most matches agree with, within 5 pixels. Those are the inliers.
+
+</Step>
+</Steps>
+
+</Column>
+</Columns>
+
+<CodeCell title="orb_matching.py">
+
+```python
+import cv2
+import numpy as np
+import matplotlib.pyplot as plt
+from skimage import data
+
+img = cv2.cvtColor(data.astronaut(), cv2.COLOR_RGB2BGR)
+gray1 = cv2.cvtColor(img, cv2.COLOR_BGR2GRAY)
+
+# a second "view": rotate by 30 degrees and shrink to 80 %
+M = cv2.getRotationMatrix2D((256, 256), 30, 0.8)
+gray2 = cv2.warpAffine(gray1, M, (512, 512))
+
+orb = cv2.ORB_create(nfeatures=500)
+kp1, des1 = orb.detectAndCompute(gray1, None)
+kp2, des2 = orb.detectAndCompute(gray2, None)
+print(len(kp1), "and", len(kp2), "keypoints; each descriptor:", des1.shape[1], "bytes =", des1.shape[1] * 8, "bits")
+
+# brute force: compare every descriptor with every other, distance = number of different bits
+matcher = cv2.BFMatcher(cv2.NORM_HAMMING, crossCheck=True)
+matches = sorted(matcher.match(des1, des2), key=lambda m: m.distance)
+print(len(matches), "matches; best distances:", [int(m.distance) for m in matches[:5]])
+
+# fit a homography to the matched points; RANSAC ignores the wrong matches
+src = np.float32([kp1[m.queryIdx].pt for m in matches]).reshape(-1, 1, 2)
+dst = np.float32([kp2[m.trainIdx].pt for m in matches]).reshape(-1, 1, 2)
+H, inliers = cv2.findHomography(src, dst, cv2.RANSAC, 5.0)
+print(int(inliers.sum()), "of", len(matches), "matches agree with the homography (inliers)")
+print("estimated H:\n", np.round(H, 3))
+print("true rotation + scale:\n", np.round(M, 3))
+
+vis = cv2.drawMatches(gray1, kp1, gray2, kp2, matches[:40], None,
+                      flags=cv2.DrawMatchesFlags_NOT_DRAW_SINGLE_POINTS)
+plt.figure(figsize=(12, 6))
+plt.imshow(cv2.cvtColor(vis, cv2.COLOR_BGR2RGB))
+plt.title("the 40 best ORB matches")
+plt.axis("off")
+plt.show()
+```
+
+</CodeCell>
+
+ORB finds 500 keypoints in each view, and 272 pairs survive the cross-check. RANSAC accepts 243 of them as inliers. The homography it estimates is within about 1 pixel of the true rotation matrix in its shift column, and within 0.005 in the other entries, although nobody told it the angle or the scale.
+
+<Columns>
+<Column>
+
+**Template matching** is the simple case: you have an exact crop of what you are looking for. `cv2.matchTemplate` slides it over the image and scores every position; `cv2.minMaxLoc` finds the best one. It fails when the object is rotated, scaled or lit differently, which is where keypoints help.
+
+**Faces.** OpenCV ships the trained Haar cascades of the Viola-Jones detector from lesson 13, for example `haarcascade_frontalface_default.xml`. They are fast and need no GPU, but they miss faces that are turned, tilted or partly covered. Modern projects use a small neural network for faces instead.
+
+</Column>
+<Column>
+
+<CodeCell title="template_and_faces.py">
+
+```python
+import cv2
+import numpy as np
+import matplotlib.pyplot as plt
+from skimage import data
+
+img = cv2.cvtColor(data.astronaut(), cv2.COLOR_RGB2BGR)
+gray = cv2.cvtColor(img, cv2.COLOR_BGR2GRAY)
+
+# template matching: find a crop of the image inside the image
+template = gray[80:180, 160:260]
+scores = cv2.matchTemplate(gray, template, cv2.TM_CCOEFF_NORMED)
+_, best, _, (x, y) = cv2.minMaxLoc(scores)
+print(f"template found at x={x}, y={y} with score {best:.3f}")
+
+# Viola-Jones face detector (lesson 13), shipped with OpenCV
+cascade = cv2.CascadeClassifier(cv2.data.haarcascades + "haarcascade_frontalface_default.xml")
+faces = cascade.detectMultiScale(gray, scaleFactor=1.1, minNeighbors=5)
+print("faces (x, y, w, h):", faces.tolist())
+
+out = img.copy()
+for fx, fy, fw, fh in faces:
+    cv2.rectangle(out, (fx, fy), (fx + fw, fy + fh), (0, 255, 0), 3)
+cv2.rectangle(out, (x, y), (x + 100, y + 100), (255, 0, 255), 2)
+fig, axes = plt.subplots(1, 2, figsize=(10, 5))
+axes[0].imshow(cv2.cvtColor(out, cv2.COLOR_BGR2RGB))
+axes[0].set_title("Haar face (green), template (magenta)")
+axes[1].imshow(scores, cmap="magma")
+axes[1].set_title("matchTemplate scores")
+for ax in axes:
+    ax.axis("off")
+plt.tight_layout()
+plt.show()
+```
+
+</CodeCell>
+
+</Column>
+</Columns>
+
+## Build a pipeline
+
+Every step so far was one function. Real programs chain them, and the hard part is choosing the order and the settings. The lab below has the same steps as OpenCV, written in plain TypeScript so they run instantly as you move a slider.
+
+With the ready-made settings on the coins photo, they give exactly the same pixels as the OpenCV functions they are named after, except Canny, which differs in a handful of pixels. Other settings may differ by a gray level here and there.
+
+The code box shows the Python for your current pipeline. Download the test photo with the button, and the code runs on your own computer, or in Colab after you upload the photo.
+
+<OpenCvLab />
+
+<Callout type="exercise" title="Experiments" wide>
+
+1. **Count the objects** finds all 12 objects (9 coins and 3 shapes). Now press **Otsu only**: it finds 10. Click the threshold step. Which two objects are lost, where in the photo are they, and how bright are they?
+2. In **Count the objects**, remove the **Open** step. The count stays at 12, but 45 smaller regions are now ignored. Set **Minimum area** to 0. What does the opening protect you from?
+3. In **Count the objects**, move the **Gaussian blur** step one place down, below the adaptive threshold. The count jumps to 16. Then delete the blur step. Why does a blur help before a threshold but hurt after it?
+4. Load **Canny edges** and add **Find objects**. Only 7 objects are found. Each outline is a thin ring of 96 to 201 pixels: set **Minimum area** to 0 and count again.
+5. Switch the photo to **Document** and press **Scan the text**. Replace the adaptive step with **Threshold** (Otsu), and look at the shadow on the right.
+
+</Callout>
+
+<Quiz
+  id="bgr-order"
+  question="You load a photo with cv2.imread and show it with plt.imshow(img). The sky is orange and the faces look blue. What went wrong?"
+  options={["The JPEG file is damaged", "OpenCV stores pixels as BGR and Matplotlib expects RGB, so red and blue swapped", "The image needs to be converted to HSV first", "plt.imshow cannot show uint8 images"]}
+  answer={1}
+  explanation="cv2.imread returns the channels in the order blue, green, red. Matplotlib reads the first channel as red. Show it with plt.imshow(cv2.cvtColor(img, cv2.COLOR_BGR2RGB)) and the colors are right."
+/>
+
+### OpenCV and deep learning
+
+OpenCV's `dnn` module runs trained networks: `cv2.dnn.readNetFromONNX("model.onnx")` loads a model exported from PyTorch or TensorFlow (lesson 31, Deep learning frameworks). It can only run a model, not train one. Before the network, `cv2.dnn.blobFromImage` does the usual preparation in one call: resize, scale to 0..1, swap BGR to RGB, and reorder the array to $N \times C \times H \times W$, the <Term id="tensor">tensor</Term> layout PyTorch uses.
+
+```python
+import cv2
+
+net = cv2.dnn.readNetFromONNX("classifier.onnx")         # any model exported to ONNX
+img = cv2.imread("photo.jpg")
+blob = cv2.dnn.blobFromImage(img, scalefactor=1 / 255, size=(224, 224), swapRB=True)
+print(blob.shape)                                        # (1, 3, 224, 224): N, C, H, W
+net.setInput(blob)
+scores = net.forward()                                   # one row of class scores
+print(scores.argmax())
+```
+
+| Library | Best at | Images are |
+|---|---|---|
+| OpenCV (`cv2`) | fast processing, video and cameras, geometry, classic vision | NumPy `uint8` arrays, BGR |
+| Pillow (`PIL`) | opening, converting, resizing and saving image files | `Image` objects, RGB |
+| scikit-image (`skimage`) | readable algorithms for science and teaching, written for NumPy | NumPy arrays, RGB, often floats from 0 to 1 |
+
+<Compare title="OpenCV steps or a neural network?" options={["Classic OpenCV pipeline", "Neural network"]}
+  rows={[["Scene", "Controlled: fixed camera, even light, objects that differ clearly in color or brightness", "Objects that vary a lot: people, animals, cars from any angle, in any light"], ["Examples", "Parts on a conveyor belt, a scanned form, a laser line", "Pedestrians in traffic, animals in camera traps"], ["Training data", "None", "Labelled images"], ["Hardware", "A small CPU", "Often a GPU or an accelerator"], ["Explaining a result", "Every step can be checked", "Harder"]]}
+  best={[-1, -1, 0, 0, 0]} verdict="Use OpenCV when you control the scene and a network when you don't; most real systems use both." />
+
+In those combined systems, OpenCV reads the frames, resizes them and draws the results, and the network in between finds the objects (lesson 33, The computer vision toolkit).
+
+<KeyIdeas>
+
+- OpenCV is a fast C++ library with Python bindings. An image is a NumPy array of shape `(height, width, 3)`, type `uint8`, in **BGR** order: convert to RGB before showing it with Matplotlib.
+- Gray is $0.299\,R + 0.587\,G + 0.114\,B$. HSV separates the color (H, 0 to 179 in OpenCV) from the brightness (V), so `cv2.inRange` on hue picks objects by color even in shadow.
+- `resize` takes `(width, height)`; an affine warp (2 × 3, 3 points) keeps parallel lines parallel, a homography (3 × 3, 4 points) straightens a photo of a page.
+- The classic recipe is blur, threshold (Otsu, or adaptive for uneven light), morphology (open removes specks, close fills holes), then contours to count, measure and box each region.
+- Keypoints such as ORB with Hamming-distance matching and a RANSAC homography find the same object in two views. For objects that vary a lot, use a neural network, and keep OpenCV for the steps before and after it.
+
+</KeyIdeas>

@@ -1,0 +1,881 @@
+In lesson 18, One-stage detectors, you met YOLOv1: a grid over the image and one forward pass that predicts every box. Ten years later, "YOLO" is a family of more than fifteen versions from at least six groups, and it is the detector you are most likely to run in a real product. This lesson follows the family from YOLOv1 to YOLO26, explains the ideas each era added, and shows how to adapt a recent model to small objects.
+
+## YOLO in action
+
+A <Term id="yolo">YOLO</Term> model is a <Term id="one-stage-detector">one-stage detector</Term>: one pass through one network gives all boxes and classes. The cost per image is fixed and small, so it keeps up with live video. YOLOv1 already ran at 45 frames per second in 2016, and YOLOv12-N, from 2025, needs 1.64 ms per image on an NVIDIA T4 GPU.
+
+"Real time" means that every frame is processed before the next one arrives: 33.3 ms at 30 frames per second. In practice a detector rarely works alone. A tracker links the boxes of one frame to those of the next, so each car or person keeps an id, can be counted once, and survives a frame where it is hidden.
+
+<YoloVideoAnimDiagram />
+
+That speed is why YOLO models run wherever a camera must react while things happen, often on small embedded boards next to the camera instead of a server.
+
+<UseCases title="Where YOLO models run" intro="Real-time detection where a decision follows the camera, and fast batch processing where there is a lot of footage.">
+<UseCase sector="Transport" icon="🚦" title="Traffic and smart cities" realtime impact="Counts by vehicle type at every intersection, without people counting by hand.">Cameras at intersections detect and track cars, buses, cyclists and pedestrians. The counts feed signal timing and traffic planning.</UseCase>
+<UseCase sector="Automotive" icon="🚗" title="Driver assistance" realtime impact="At 50 km/h a car moves 1.4 m in 100 ms.">Pedestrians, cyclists, vehicles and signs are found in every camera frame on the car's own computer, where a short, steady latency matters most.</UseCase>
+<UseCase sector="Robotics" icon="🚁" title="Drones" realtime impact="Objects seen from above are tiny and the computer on board is small.">Drones find people, vehicles or damaged parts during search and rescue or inspection flights, with nano and small models running on the drone.</UseCase>
+<UseCase sector="Sports" icon="⚽" title="Sports analytics" realtime impact="Statistics and camera control during the match, not after it.">Players and the ball are detected and tracked in broadcast video, for statistics, tactics and automatic camera work.</UseCase>
+<UseCase sector="Retail" icon="🛒" title="Shops" impact="Finds empty shelves and long queues.">Cameras check shelves for empty spots and misplaced products, recognize items at self-checkouts and measure queues.</UseCase>
+<UseCase sector="Agriculture" icon="🌱" title="Crops and weeds" realtime impact="Spray only where a weed is, while the machine drives.">Cameras on field machines tell weeds from crops for targeted spraying, and count fruit on trees to estimate the harvest.</UseCase>
+<UseCase sector="Manufacturing" icon="🏭" title="Factory inspection" realtime impact="The faulty part is removed before it leaves the line.">Scratches, missing parts and wrong labels are detected on a moving line, at the line's speed.</UseCase>
+<UseCase sector="Environment" icon="🦌" title="Wildlife monitoring" impact="Sorts thousands of camera-trap photos without a person looking at each one.">Camera traps and drone images are scanned for animals, to count species and to discard the many empty frames.</UseCase>
+<UseCase sector="Security" icon="📹" title="Surveillance" realtime impact="An alarm while the person is still in view.">People, weapons and abandoned bags in security footage. The case studies at the end of this lesson adapt YOLO to exactly these small objects.</UseCase>
+</UseCases>
+
+The name is not a trademark of one team. Joseph Redmon wrote the first three versions. Since 2020, other researchers and companies have published their own "YOLOv-something", some with a peer-reviewed paper and some only as code.
+
+So a higher version number does not always mean a better or even a related model. You will see how the versions connect in section 21.6.
+
+## Backbone, neck and head
+
+<Columns>
+<Column>
+
+YOLOv1 outputs one tensor of size $S \times S \times (5B + C)$: for each of the $S \times S$ grid cells, $B$ boxes with 4 coordinates and a confidence each, plus $C$ class probabilities. With $S = 7$, $B = 2$ and the 20 classes of PASCAL VOC, that is $7 \times 7 \times 30$. Lesson 18 works through it cell by cell.
+
+Every modern YOLO keeps the single pass but splits the network into three parts:
+
+- The **backbone** turns the image into feature maps. Each stage halves the resolution, so the stride, the number of image pixels per feature-map cell, grows from 4 to 32.
+- The **neck** mixes the maps. A top-down path, as in a <Term id="fpn">feature pyramid network</Term>, sends the meaning found in deep, coarse maps to the fine ones. A bottom-up path, from PANet, sends precise positions back to the coarse ones.
+- The **head** predicts classes and boxes on three levels: P3 with stride 8, P4 with stride 16 and P5 with stride 32.
+
+</Column>
+<Column>
+
+<Callout type="math" title="How many predictions for a 640 × 640 image?">
+
+Each level has one prediction point per feature-map cell:
+
+$$
+\frac{640}{8} = 80, \quad \frac{640}{16} = 40, \quad \frac{640}{32} = 20.
+$$
+
+So P3 has $80 \times 80 = 6400$ points, P4 has $40 \times 40 = 1600$ and P5 has $20 \times 20 = 400$. In total:
+
+$$
+6400 + 1600 + 400 = 8400 \text{ prediction points.}
+$$
+
+A 16 × 16 pixel object covers $2 \times 2 = 4$ points on P3, 1 point on P4 and only half a cell on P5. That is why P3 is the level for small objects.
+
+</Callout>
+
+</Column>
+</Columns>
+
+<YoloArchitectureAnimDiagram />
+
+<Quiz id="yolo-p3-small" question="A modern YOLO runs on a 640 × 640 image. Which head level has the most prediction points and is the one for small objects?" options={["P5: stride 32, a 20 × 20 map", "P4: stride 16, a 40 × 40 map", "P3: stride 8, an 80 × 80 map", "All three levels have the same number of points"]} answer={2} explanation="640 / 8 = 80, so P3 has 80 × 80 = 6,400 points, each covering 8 × 8 pixels. A 16 × 16 object still covers 4 of them, while on P5 it covers half a cell." />
+
+Each part changed many times over the years. The comparison of the four eras in section 21.6 shows which backbone, neck and head each era used. The biggest changes were in the head: it went from anchors to a <Term id="decoupled-head">decoupled head</Term> without anchors, and finally lost NMS.
+
+The next three sections explain these changes in turn: how the head describes a box, how training decides which prediction learns which object, and how the duplicates are removed.
+
+## Three ways to describe a box
+
+The head must turn a few numbers into a box. YOLO versions have done this in three ways, and the choice matters later, when you try to change a model.
+
+<Columns>
+<Column>
+
+**Anchors (YOLOv2 to YOLOv7).** Each cell starts from a few <Term id="anchor-box">anchor boxes</Term>, typical box shapes. YOLOv2 found its anchor shapes by k-means clustering of the box sizes in the training set, so the anchors fit the dataset. YOLOv3 used three anchors on each of its three scales. The network predicts four offsets $t_x, t_y, t_w, t_h$ per anchor.
+
+The decoding differs from the RPN of lesson 17, Two-stage detectors, in one place: the center offset goes through the sigmoid $\sigma$, which squeezes any number into 0 to 1. So the predicted center can never leave its cell, and early training is more stable.
+
+</Column>
+<Column>
+
+<Callout type="math" title="Decoding an anchor box (YOLOv2 to YOLOv7)">
+
+$$
+\begin{aligned}
+b_x &= \sigma(t_x) + c_x, & b_y &= \sigma(t_y) + c_y, \\
+b_w &= p_w e^{t_w}, & b_h &= p_h e^{t_h}
+\end{aligned}
+$$
+
+- $(c_x, c_y)$: the column and row of the cell, counted from the top-left corner.
+- $b_x, b_y$: the box center, in grid cells. Multiply by the stride to get pixels.
+- $p_w, p_h$: the anchor's width and height, here in pixels, so $b_w, b_h$ are in pixels too.
+
+</Callout>
+
+</Column>
+</Columns>
+
+<Steps title="Decoding one prediction on P5 (stride 32)">
+<Step title="The inputs">
+
+The cell is $(c_x, c_y) = (6, 4)$ and the anchor is $(p_w, p_h) = (116, 90)$ pixels, one of YOLOv3's stride-32 anchors. The network outputs $(t_x, t_y, t_w, t_h) = (0.2, -0.4, 0.3, -0.1)$.
+
+</Step>
+<Step title="The center">
+
+$\sigma(0.2) = 1 / (1 + e^{-0.2}) = 0.550$ and $\sigma(-0.4) = 0.401$. So $b_x = 6 + 0.550 = 6.550$ and $b_y = 4 + 0.401 = 4.401$ grid cells. In pixels: $6.550 \times 32 = 209.6$ and $4.401 \times 32 = 140.8$.
+
+</Step>
+<Step title="The size">
+
+$b_w = 116 \cdot e^{0.3} = 116 \times 1.350 = 156.6$ pixels and $b_h = 90 \cdot e^{-0.1} = 90 \times 0.905 = 81.4$ pixels. In grid cells that is $156.6 / 32 = 4.89$ by $81.4 / 32 = 2.54$.
+
+</Step>
+<Step title="The corners">
+
+$x_1 = 209.6 - 156.6 / 2 = 131.3$, $y_1 = 140.8 - 81.4 / 2 = 100.1$, $x_2 = 287.9$, $y_2 = 181.6$. The box is wider than the anchor and a little flatter, because $t_w \gt 0$ and $t_h \lt 0$.
+
+</Step>
+</Steps>
+
+<Columns>
+<Column>
+
+**Anchor-free (YOLOX, YOLOv8 and later).** The head drops the anchors and predicts from **anchor points**, the centers of the feature-map cells. As in FCOS from lesson 18, each point predicts the distances $l, t, r, b$ from itself to the four sides of the box. There are no anchor shapes to tune for a new dataset. YOLOX and YOLOv8 also use a <Term id="decoupled-head">decoupled head</Term>: one branch for the class scores and another for the box.
+
+**Distributions (YOLOv8 to YOLOv12).** Instead of one number per side, the head outputs 16 probabilities, one for each distance of 0, 1, ..., 15 feature-map cells. The distance is their expected value. The loss that trains this, the <Term id="dfl">distribution focal loss</Term> (DFL), pushes the probability onto the two whole numbers next to the true distance. A blurry edge can then show up as a wider distribution.
+
+</Column>
+<Column>
+
+<Callout type="math" title="A side as a distribution">
+
+The point at the center of cell $(6, 4)$ on P5 sits at $(6.5 \times 32, 4.5 \times 32) = (208, 144)$ pixels. The left side of the box above is at $x_1 = 131.3$, so $l = 76.7$ pixels, or $76.7 / 32 = 2.40$ cells.
+
+Say the head outputs the probabilities $0.1, 0.5, 0.3, 0.1$ for 1, 2, 3 and 4 cells, and 0 elsewhere. Then
+
+$$
+l = 1 \cdot 0.1 + 2 \cdot 0.5 + 3 \cdot 0.3 + 4 \cdot 0.1 = 2.4 \text{ cells} = 76.8 \text{ pixels}.
+$$
+
+With 16 bins, a side can be at most about 16 cells long: $16 \times 16 = 256$ pixels on P4. Larger objects need P5.
+
+</Callout>
+
+</Column>
+</Columns>
+
+**Back to one number (YOLO26).** YOLO26 removes DFL. Each side is again one number, trained with an L1 loss on the distance, normalized by the image size. The box head becomes simpler to export to other runtimes and to quantize, which means running it with 8-bit integers on small chips.
+
+<BoxEncodingAnimDiagram />
+
+<Compare title="How the head describes one box" options={["Anchors", "Anchor-free distances", "Distributions (DFL)", "One number per side"]}
+  rows={[["Versions", "YOLOv2 to YOLOv7", "YOLOX, YOLOv8 and later", "YOLOv8 to YOLOv12", "YOLO26"], ["Starts from", "A few anchor shapes per cell", "The center of the cell", "The center of the cell", "The center of the cell"], ["Numbers per box", "4 offsets", "4 distances", "4 × 16 probabilities", "4 distances"], ["Box shapes to tune for a new dataset", "Anchor shapes, for example by k-means", "None", "None", "None"], ["A blurry edge", "One value", "One value", "Can show as a wider distribution", "One value"]]}
+  verdict="Each step removed something to tune or to export: first the anchors, then the 16 bins." />
+<Exercise id="decode-anchor" title="Decode a YOLOv3 anchor box">
+
+Write `decode_anchor_box(tx, ty, tw, th, cx, cy, pw, ph, stride)` that returns the tuple `(x, y, w, h)` in pixels: the box center and size. Use the conventions above:
+
+- `cx, cy` are the column and row of the cell, in grid cells. The center in grid cells is $b_x = \sigma(t_x) + c_x$ and $b_y = \sigma(t_y) + c_y$, and in pixels $x = b_x \cdot \text{stride}$, $y = b_y \cdot \text{stride}$.
+- `pw, ph` are the anchor's width and height in pixels, so $w = p_w e^{t_w}$ and $h = p_h e^{t_h}$ are already in pixels.
+
+<Starter>
+
+```python
+import numpy as np
+
+def decode_anchor_box(tx, ty, tw, th, cx, cy, pw, ph, stride):
+    # your code here
+    return (0.0, 0.0, 0.0, 0.0)
+```
+
+</Starter>
+
+<Tests>
+
+```python
+check(lambda: close(decode_anchor_box(0, 0, 0, 0, 0, 0, 10, 20, 8), (4, 4, 10, 20)), "zero offsets give the anchor at the cell center: (4, 4, 10, 20)")
+check(lambda: close(decode_anchor_box(0.2, -0.4, 0.3, -0.1, 6, 4, 116, 90, 32), (209.595, 140.842, 156.584, 81.435), tol=1e-3), "the worked example gives (209.6, 140.8, 156.6, 81.4)")
+check(lambda: close(decode_anchor_box(0, 0, np.log(2), np.log(0.5), 2, 1, 30, 60, 8), (20, 12, 60, 30)), "t_w = ln 2 doubles the width and t_h = ln 0.5 halves the height")
+check(lambda: 48 <= decode_anchor_box(-20, -20, 0, 0, 3, 3, 10, 10, 16)[0] <= 64 and 48 <= decode_anchor_box(20, 20, 0, 0, 3, 3, 10, 10, 16)[1] <= 64, "even extreme offsets keep the center inside its cell (48 to 64 pixels here)")
+```
+
+</Tests>
+
+<Hint>The sigmoid is `1 / (1 + np.exp(-t))`. Add the cell index before you multiply by the stride.</Hint>
+
+<Hint>`x = (1 / (1 + np.exp(-tx)) + cx) * stride` and `w = pw * np.exp(tw)`. Do the same for `y` and `h`, and return the four values as a tuple.</Hint>
+
+<Solution>
+
+```python
+import numpy as np
+
+def decode_anchor_box(tx, ty, tw, th, cx, cy, pw, ph, stride):
+    sigmoid = lambda t: 1 / (1 + np.exp(-t))
+    x = (sigmoid(tx) + cx) * stride
+    y = (sigmoid(ty) + cy) * stride
+    w = pw * np.exp(tw)
+    h = ph * np.exp(th)
+    return (float(x), float(y), float(w), float(h))
+```
+
+</Solution>
+
+</Exercise>
+
+## Who learns which object
+
+A 640 × 640 image gives 8,400 prediction points, and an image may hold three objects. During training, the loss needs to know which points should predict each object and which should predict "background". That rule is called <Term id="label-assignment">label assignment</Term>. It decides what the network learns, so it changed as much as the architecture did.
+
+<Cards cols={4}>
+<Card title="Fixed rules" icon="📏">Early anchor-based versions: an anchor learns an object if its shape matches the object well enough, by a fixed IoU or size-ratio threshold. Simple, but the thresholds are hand-made settings.</Card>
+<Card title="SimOTA" icon="⚖️">YOLOX: a cost that adds the class error and the box error decides which points learn an object, and how many: a large, easy object gets more points than a small one.</Card>
+<Card title="Task-aligned (TAL)" icon="🎯">YOLOv8 to YOLOv12, from the TOOD detector: rank the points by how good both their class score and their box already are, and keep the top k.</Card>
+<Card title="STAL" icon="🔬">YOLO26: a task-aligned assigner adapted to small targets, so that even very small objects get positive points.</Card>
+</Cards>
+
+<Columns>
+<Column>
+
+The <Term id="task-aligned-assigner">task-aligned assigner</Term> looks at every point inside an object's box. For each point it takes two numbers from the current network: $s$, the predicted score for the object's class, and $u$, the IoU of the predicted box with the true box. It combines them into one alignment score and keeps the $k$ best points as positives. A point that is good at both tasks is trained further on both, so the boxes with high scores are also the precise ones.
+
+The exponents decide which task counts more. With YOLOv12's defaults, $\alpha = 0.5$, $\beta = 6.0$ and $k = 10$, the IoU dominates: a small gain in $u$ raised to the sixth power beats a large gain in $s$.
+
+</Column>
+<Column>
+
+<Callout type="math" title="The alignment metric">
+
+$$
+t = s^{\alpha} \cdot u^{\beta}
+$$
+
+Point A has $s = 0.6$ and $u = 0.5$. Point B has $s = 0.3$ and $u = 0.7$. With $\alpha = 0.5$ and $\beta = 6$:
+
+$t_A = 0.6^{0.5} \cdot 0.5^{6} = 0.775 \times 0.0156 = 0.0121$
+
+$t_B = 0.3^{0.5} \cdot 0.7^{6} = 0.548 \times 0.118 = 0.0644$
+
+B ranks 5.3 times higher, although its class score is half as large. With $\beta = 1$ instead, $t_A = 0.387$ and $t_B = 0.383$: nearly a tie.
+
+</Callout>
+
+</Column>
+</Columns>
+
+Small objects suffer under these defaults. They cover few points, and their predicted boxes have a lower IoU, because an error of a few pixels is a large part of a small box. Raised to the sixth power, those IoUs become tiny, so the few positives a small object gets carry little training signal. In the luggage case study of section 21.8, a small object got on average 7.7 positives in YOLOv12.
+
+<TaskAlignedDemo />
+
+Try the presets. "Effective positives" adds up the training weight of the chosen points, so 10 positives that each count little may be worth only 2. The two case studies of section 21.8 changed the settings in different ways:
+
+<Compare title="Three settings of the task-aligned assigner, on the small object of the demo" options={["YOLOv12 defaults", "Weapons study", "Luggage study (YOLO26s)"]}
+  rows={[["k", "10", "13", "10"], ["α and β", "0.5 and 6.0", "0.7 and 4.0", "0.5 and 1"], ["Positives of the small object", "10", "13", "10"], ["Worth, in effective positives", "2.11 (the large object: 7.45)", "2.95", "6.44"], ["The idea", "The IoU dominates", "More points, and the IoU counts less", "Small IoU differences, mostly noise, are no longer blown up"]]}
+  best={[-1, -1, 1, 2, -1]} verdict="A smaller β gives small objects much more training signal, because their low IoUs are no longer raised to the sixth power." />
+
+<Exercise id="tal-topk" title="Choose the positives of the task-aligned assigner">
+
+Write `task_aligned_topk(scores, ious, alpha, beta, k)`. `scores` and `ious` are NumPy arrays with one entry per anchor point of one object: the class score $s$ and the IoU $u$. Compute $t = s^\alpha \cdot u^\beta$ for every point and return a list with the indices of the `k` points with the largest $t$, largest first.
+
+- If two points have the same $t$, the one with the lower index comes first.
+- If `k` is larger than the number of points, return all of them.
+
+<Starter>
+
+```python
+import numpy as np
+
+def task_aligned_topk(scores, ious, alpha, beta, k):
+    t = scores ** alpha * ious ** beta
+    # your code here: the indices of the k largest t, largest first
+    return []
+```
+
+</Starter>
+
+<Tests>
+
+```python
+check(lambda: list(task_aligned_topk(np.array([0.6, 0.3]), np.array([0.5, 0.7]), 0.5, 6.0, 1)) == [1], "with beta = 6 the point with the higher IoU wins: [1]")
+check(lambda: list(task_aligned_topk(np.array([0.6, 0.3]), np.array([0.5, 0.7]), 0.5, 1.0, 1)) == [0], "with beta = 1 the point with the higher score wins: [0]")
+check(lambda: list(task_aligned_topk(np.array([0.5, 0.5, 0.5]), np.array([0.4, 0.8, 0.8]), 1.0, 1.0, 2)) == [1, 2], "ties are broken by the lower index: [1, 2]")
+check(lambda: list(task_aligned_topk(np.array([0.2, 0.9, 0.5]), np.array([0.5, 0.5, 0.5]), 1.0, 1.0, 10)) == [1, 2, 0], "k larger than the number of points returns all of them, best first: [1, 2, 0]")
+check(lambda: len(task_aligned_topk(np.linspace(0.1, 0.9, 20), np.linspace(0.9, 0.1, 20), 0.5, 6.0, 13)) == 13, "20 points and k = 13 give 13 indices")
+```
+
+</Tests>
+
+<Hint>`np.argsort(-t)` sorts the indices from the largest $t$ to the smallest. Then take the first `k`; slicing past the end of an array is allowed.</Hint>
+
+<Hint>For ties, ask for a stable sort, which keeps equal values in their original order: `np.argsort(-t, kind="stable")[:k]`. Convert the result with `.tolist()`.</Hint>
+
+<Solution>
+
+```python
+import numpy as np
+
+def task_aligned_topk(scores, ious, alpha, beta, k):
+    t = scores ** alpha * ious ** beta
+    return np.argsort(-t, kind="stable")[:k].tolist()
+```
+
+</Solution>
+
+</Exercise>
+
+## From NMS to end-to-end
+
+Because the assigner gives each object several positives, a trained head also predicts each object several times: neighbouring points all output a good box. Until 2024, every YOLO cleaned this up with <Term id="nms">non-maximum suppression</Term>, the greedy procedure from lesson 16, Object detection: keep the highest-scoring box, remove the boxes that overlap it too much, repeat. A head trained like this is called **one-to-many**: one object, many positives.
+
+NMS works, but it is a separate step after the network. Its time depends on how many boxes pass the score threshold, so it varies with the number of objects in the scene. And every deployment target needs its own implementation.
+
+A **one-to-one** head avoids it. It is trained with exactly one positive per object, like DETR in lesson 18, so it learns to give a high score to one point per object and low scores to the rest. A detector built this way is <Term id="nms-free">NMS-free</Term>, or end-to-end.
+
+<Columns>
+<Column>
+
+<Callout type="math" title="How much work is NMS?">
+
+In the worst case, greedy NMS on $n$ boxes compares every pair:
+
+$$
+\frac{n(n-1)}{2}
+$$
+
+For 9 boxes that is $9 \cdot 8 / 2 = 36$ IoUs. For 300 boxes, in a crowded street, it is $300 \cdot 299 / 2 = 44{,}850$. The network's own cost does not change with the scene; this part does.
+
+</Callout>
+
+</Column>
+<Column>
+
+A one-to-one head alone learns slowly, because each object gives it only one positive. **YOLOv10** solved this with **consistent dual assignments**. During training, it has two heads: a one-to-many head with the usual top-k positives, and a one-to-one head with a single positive per object.
+
+Both heads use the same alignment metric, so the one-to-one head's positive is the point the other head ranks first. At inference, only the one-to-one head runs, and YOLOv10 became the first NMS-free YOLO.
+
+**YOLO26** keeps such a dual head and lets you choose: one-to-one without NMS, or one-to-many with ordinary NMS. Its NMS-free mode loses less than 0.8 AP on COCO.
+
+</Column>
+</Columns>
+
+<NmsVsOneToOneAnimDiagram />
+
+<Quiz id="yolo-nms-free" question="What lets YOLOv10 run without non-maximum suppression?" options={["It uses a smaller input image, so it predicts fewer boxes", "A one-to-one head, trained together with a one-to-many head using the same alignment metric, outputs one box per object", "Its anchors come from k-means, so its boxes never overlap", "It runs NMS inside the network as an extra layer"]} answer={1} explanation="Consistent dual assignments train a one-to-many head with top-k positives and a one-to-one head with a single positive per object. At inference only the one-to-one head runs, so a score threshold is enough." />
+
+## Four eras of YOLO
+
+The versions fall into four eras, each with its own main ideas. After 2020 the family no longer has one author: the versions come from at least six groups, which is also why two versions with similar names can work quite differently inside.
+
+<Cards cols={4}>
+<Card title="Darknet, 2016 to 2018" icon="🌑">Joseph Redmon's three versions in his Darknet framework: the grid, then anchors and batch normalization, then three scales.</Card>
+<Card title="Bag of freebies, 2020 to 2022" icon="🎁">Other groups take over. Progress comes from combining training tricks and architecture blocks: <Term id="mosaic">Mosaic</Term>, CIoU, CSP backbones, PANet, reparameterization.</Card>
+<Card title="Unified anchor-free, 2023 to 2024" icon="🧩">YOLOv8 sets the template: anchor-free decoupled head, TAL, DFL, one package for detection, segmentation and pose. YOLOv10 removes NMS.</Card>
+<Card title="Attention and end-to-end, 2025 to 2026" icon="🔭">Attention becomes fast enough (YOLOv12, YOLOv13), and YOLO26 removes DFL and NMS for simpler deployment.</Card>
+</Cards>
+
+<Compare title="What each era changed in the backbone, neck and head" options={["Darknet, 2016 to 2018", "Bag of freebies, 2020 to 2022", "Unified anchor-free, 2023 to 2024", "Attention and end-to-end, 2025 to 2026"]}
+  rows={[["Versions", "YOLOv1, v2, v3", "YOLOv4, v5, YOLOX, v6, v7", "YOLOv8, v9, v10, YOLO11", "YOLOv12, v13, YOLO26"], ["Backbone", "Darknet-19, Darknet-53", "CSPDarknet, E-ELAN", "C2f, GELAN, C3k2", "R-ELAN with area attention (v12), hypergraph correlations (v13)"], ["Neck", "None in v1, FPN with three scales in v3", "PAN, from YOLOv4 on; RepBi-PAN (YOLOv6-3.0)", "PAN", "PAN; FullPAD (YOLOv13)"], ["Box", "Direct from the grid cell (v1), then anchors (v2, v3)", "Anchors (v4, v5, v7); anchor-free (YOLOX, YOLOv6)", "Anchor-free, 16-bin distributions (DFL)", "DFL (v12), one number per side (YOLO26)"], ["Who learns which object", "Fixed rules", "Fixed rules (v4, v5); dynamic from YOLOX on, such as SimOTA", "Task-aligned (TAL)", "TAL; STAL for small targets (YOLO26)"], ["Duplicates removed by", "NMS", "NMS", "NMS; YOLOv10 is NMS-free", "NMS (v12); NMS-free dual head (YOLO26)"]]}
+  verdict="The backbone and neck changed in every era, but the head changed most: from anchors to anchor-free, and from NMS to one box per object." />
+
+YOLOv4 named its two sets of tricks. The **bag of freebies** improves accuracy without slowing inference down, because it only changes training: Mosaic augmentation, DropBlock and the CIoU box loss. The **bag of specials** adds a small cost at inference for a clear gain: the Mish activation, spatial pyramid pooling and the PANet neck.
+
+<Columns>
+<Column>
+
+**Mosaic** stitches four training images into one, around a random centre point. Each image is scaled, placed in one corner of the canvas and cut where it meets the others, and its boxes are moved and cut the same way.
+
+It helps in three ways. Scaled-down images give the network many more small objects to learn from. Objects appear near the edges and next to objects from other scenes, so the network learns to find a person without the usual street around them. And each training sample holds four images, so batch normalization computes its statistics over more varied content.
+
+</Column>
+<Column>
+
+<Callout type="math" title="Moving a box into the Mosaic">
+
+An image scaled by $k$ and placed with its top-left corner at $(o_x, o_y)$ moves a box corner $(x, y)$ to
+
+$$
+(x', y') = (k x + o_x,\; k y + o_y).
+$$
+
+Then the box is cut to the image's quadrant. With $k = 0.5$ and the corner at $(0, 0)$, the box $(24, 196, 176, 262)$ becomes $(12, 98, 88, 131)$: a 152-pixel car becomes 76 pixels wide.
+
+</Callout>
+
+</Column>
+</Columns>
+
+<MosaicDemo />
+
+Move the centre to a corner: one image gets most of the canvas and the others are cut hard, so some boxes keep only a sliver and are dropped. Shuffle a few times and watch the smallest side: the scaled scenes produce objects of 10 pixels and less, exactly the kind that P3 must learn to find.
+
+Self-attention, from lesson 27, Attention and transformers, was avoided in YOLO for a long time, because its cost grows with the square of the number of positions and it reads memory slowly. YOLOv12's **area attention** splits the feature map into four regions and computes <Term id="attention">attention</Term> inside each one. The heavier attention blocks can make training less stable and slow inference down on CPUs.
+
+<YoloTimelineExplorer />
+
+Open the charts. In about six years, the AP of the small models rose from 37.4% (YOLOv5s) to 48.6% (YOLO26s), and that of the nano models from 28.0% to over 40%. The largest gains came early, with the anchor-free decoupled head and dynamic label assignment of YOLOX, YOLOv6 and YOLOv8.
+
+After 2024 the curves flatten, at about one AP point per version. The models also got more efficient: YOLOv6-3.0s needs 18.5 million parameters for 45.0% AP, while YOLOv9s and YOLOv10s pass 46% with 7.2 million.
+
+<Callout type="tip" title="Small differences, real decisions">
+
+The small models released since 2024 lie within $48.6 - 46.3 = 2.3$ AP points of each other. A change of training recipe can move a model that much. So the choice between them often depends more on your hardware and on which runtimes support the model than on COCO AP.
+
+</Callout>
+
+<div data-wide className="overflow-x-auto">
+
+| Version | Year | Developers | Main contributions |
+|---|---|---|---|
+| YOLOv1 | 2016 | Redmon et al. | One regression on an S × S grid |
+| YOLOv2 | 2017 | Redmon, Farhadi | k-means anchors, batch norm, multi-scale training |
+| YOLOv3 | 2018 | Redmon, Farhadi | Darknet-53, three scales, logistic classifiers |
+| YOLOv4 | 2020 | Bochkovskiy et al. | CSPDarknet53, PANet, bag of freebies |
+| YOLOv5 | 2020 | Ultralytics | PyTorch codebase, scales n to x, export |
+| YOLOX | 2021 | Megvii | Anchor-free, decoupled head, SimOTA |
+| YOLOv6 | 2022 | Meituan | Reparameterizable blocks, anchor-aided training |
+| YOLOv7 | 2022 | Wang et al. | E-ELAN, planned reparameterization |
+| YOLOv8 | 2023 | Ultralytics | C2f, anchor-free decoupled head, TAL, DFL |
+| YOLOv9 | 2024 | Wang et al. | PGI auxiliary branch, GELAN |
+| YOLOv10 | 2024 | Tsinghua University | Consistent dual assignments, NMS-free |
+| YOLO11 | 2024 | Ultralytics | C3k2 and C2PSA blocks, fewer parameters |
+| YOLOv12 | 2025 | Tian et al. | Area attention, R-ELAN, FlashAttention |
+| YOLOv13 | 2025 | Lei et al. | Hypergraph correlations (HyperACE), FullPAD |
+| YOLO26 | 2026 | Ultralytics | No DFL, NMS-free dual head, MuSGD, STAL |
+
+</div>
+
+YOLO27 has been announced with transformer decoders for its larger models, but only preliminary results are available. In parallel, real-time detectors derived from DETR, such as RT-DETR, have become direct competitors of the YOLO family. Across all these versions, six design trends stand out:
+
+<Cards cols={3}>
+<Card title="Anchors to anchor-free" icon="⚓">Hand-designed anchors (YOLOv2 to v7) gave way to direct prediction from anchor points, which removes dataset-specific settings.</Card>
+<Card title="Static to dynamic assignment" icon="🔄">Fixed IoU thresholds gave way to SimOTA and TAL, then to STAL, which also gives very small objects positives.</Card>
+<Card title="NMS to end-to-end" icon="✂️">One-to-one heads (YOLOv10, YOLO26) remove a post-processing step whose time varies with the number of objects.</Card>
+<Card title="Pure CNN to attention" icon="👁️">Partial self-attention (YOLOv10, YOLO11), area attention (YOLOv12) and hypergraph correlations (YOLOv13) add global context at a controlled cost.</Card>
+<Card title="Training-only parts" icon="🏋️">Auxiliary branches, dual heads and distillation help learning and are removed at inference, so they cost nothing at run time.</Card>
+<Card title="Simpler deployment" icon="📦">YOLO26 removes DFL and NMS: easy export and quantization now matter as much as accuracy.</Card>
+</Cards>
+
+## Using YOLO in practice
+
+Since YOLOv8, the same package does more than draw boxes. YOLOv8 brought detection, segmentation, pose estimation and classification together in one software package, with the same commands for training, validation and export. You pick the task by picking the weights file.
+
+<Cards cols={3}>
+<Card title="Detection" icon="📦">A box, a class and a score for each object. The default task, and the one this lesson is about. Weights such as `yolo11n.pt`.</Card>
+<Card title="Segmentation" icon="✂️">A pixel mask for each detected object, for example to measure the area of a defect. Weights ending in `-seg`.</Card>
+<Card title="Pose" icon="🕺">Keypoints such as shoulders, elbows and knees for each person, for sports and ergonomics. Weights ending in `-pose`.</Card>
+<Card title="Classification" icon="🏷️">One label for the whole image, with the same backbone. Weights ending in `-cls`.</Card>
+<Card title="Oriented boxes" icon="🛰️">Rotated boxes for objects seen from above, such as ships or cars in aerial images. Weights ending in `-obb`. Lesson 23, Oriented boxes and aerial detection, covers them.</Card>
+<Card title="Open vocabulary" icon="💬">YOLO-World (2024) takes the class names as text: their text embeddings are fused into the neck (RepVL-PAN), so it can look for classes it was not trained on.</Card>
+</Cards>
+
+The Ultralytics package runs YOLOv8, YOLO11, YOLO26 and several other versions with the same few lines. It needs PyTorch, which does not run in this browser page, so the blocks below are for Google Colab: open the lesson's notebook with the Colab button, or paste them into a new notebook. Each block runs on its own.
+
+<Columns>
+<Column>
+
+First install the package. Then load a pretrained model and detect objects in a photo. `yolo11n.pt` is the nano model of YOLO11, trained on the 80 classes of COCO; the file downloads on first use. Each result holds the boxes as corner coordinates in pixels, the class ids and the confidences.
+
+</Column>
+<Column>
+
+```python
+!pip install -q ultralytics
+```
+
+</Column>
+</Columns>
+
+```python
+from ultralytics import YOLO
+import matplotlib.pyplot as plt
+
+model = YOLO("yolo11n.pt")                      # pretrained nano model, 80 COCO classes
+results = model("https://ultralytics.com/images/bus.jpg")
+r = results[0]                                  # one result per image
+
+for box, cls, conf in zip(r.boxes.xyxy.tolist(), r.boxes.cls.tolist(), r.boxes.conf.tolist()):
+    print(f"{r.names[int(cls)]:>10}  {conf:.2f}", [round(v) for v in box])
+
+plt.imshow(r.plot()[:, :, ::-1])                # plot() draws the boxes; it returns BGR, so flip to RGB
+plt.axis("off")
+plt.show()
+```
+
+The same three lines run the other tasks. This block runs detection, segmentation and pose on one photo and shows the three results side by side.
+
+```python
+from ultralytics import YOLO
+import matplotlib.pyplot as plt
+
+url = "https://ultralytics.com/images/bus.jpg"
+fig, axes = plt.subplots(1, 3, figsize=(15, 6))
+for ax, weights in zip(axes, ["yolo11n.pt", "yolo11n-seg.pt", "yolo11n-pose.pt"]):
+    r = YOLO(weights)(url)[0]                   # same photo, three tasks
+    ax.imshow(r.plot()[:, :, ::-1])             # plot() returns BGR, so flip to RGB
+    ax.set_title(weights)
+    ax.axis("off")
+plt.show()
+```
+
+<Columns>
+<Column>
+
+To train on your own data, you describe the dataset in a small YAML file: the folders of the images and labels, and the class names. `coco8.yaml` is a built-in example with 8 images, which the package downloads by itself. Three epochs on it take a minute and show the whole loop. Validation then computes the COCO metrics of lesson 20, Evaluating detectors: `map` is AP averaged over IoU thresholds 0.50 to 0.95, and `map50` is AP at IoU 0.5.
+
+</Column>
+<Column>
+
+```python
+from ultralytics import YOLO
+
+model = YOLO("yolo11n.pt")                      # start from pretrained weights
+model.train(data="coco8.yaml", epochs=3, imgsz=640)
+
+metrics = model.val(data="coco8.yaml")
+print("mAP50-95:", round(metrics.box.map, 3))
+print("mAP50:   ", round(metrics.box.map50, 3))
+```
+
+</Column>
+</Columns>
+
+<Columns>
+<Column>
+
+To run a model outside Python, export it. ONNX is a common file format that many runtimes read, on servers, phones and embedded boards. For an NVIDIA GPU or a phone you would pick other formats, such as `"engine"` for TensorRT or `"tflite"`.
+
+</Column>
+<Column>
+
+```python
+from ultralytics import YOLO
+
+model = YOLO("yolo11n.pt")
+path = model.export(format="onnx")              # writes yolo11n.onnx next to the weights
+print(path)
+```
+
+</Column>
+</Columns>
+
+### Choosing a size
+
+Most versions come in five sizes, n (nano), s, m, l and x, with the same design and more channels and layers. Larger is more accurate and slower. The chart compares the two smallest sizes of each version.
+
+<YoloSizesDiagram />
+
+Going from n to s gains 6.4 to 9.4 AP points and costs 3.1 to 4.0 times the parameters. YOLO11n, for example, has 2.6 million parameters and 39.5% COCO AP; YOLO11s has 9.4 million and 47.0%. A simple way to pick:
+
+<Cards cols={3}>
+<Card title="Start with n" icon="📱">Phones, embedded boards, CPUs, or high frame rates such as 60 FPS. Recent nano models have 2.0 to 2.6 million parameters.</Card>
+<Card title="Move to s" icon="⚖️">When n misses too much and the time budget has room. The usual choice for real-time video on a desktop GPU.</Card>
+<Card title="m, l or x" icon="🖥️">A server GPU, offline processing, or many small objects where every AP point counts.</Card>
+</Cards>
+
+Then time the chosen size inside your whole pipeline, as in lesson 19, Choosing a detector: the model is only one of the stages that must fit between two frames.
+
+**Choosing a version.** As the charts showed, the small models since 2024 are within 2.3 AP points of each other. Check first that your target hardware and runtime support the model well: a model that needs NMS, attention or DFL may run slower or need extra work on some chips. Newer weights, such as the YOLO26 models, load the same way once your installed package supports them.
+
+The cells below run here in the browser with NumPy. They repeat the three mechanisms of this lesson on small arrays.
+
+<CodeCell title="decode_yolov3.py">
+
+```python
+import numpy as np
+
+stride = 32
+# One row per prediction: cell column, cell row, anchor w, anchor h (pixels), tx, ty, tw, th
+preds = np.array([
+    [6, 4, 116,  90,  0.2, -0.4,  0.3, -0.1],
+    [2, 9, 156, 198, -1.0,  0.5, -0.2,  0.1],
+    [15, 1, 373, 326,  0.0,  0.0,  0.0,  0.0],
+])
+cx, cy, pw, ph, tx, ty, tw, th = preds.T
+
+sigmoid = lambda z: 1 / (1 + np.exp(-z))
+x = (sigmoid(tx) + cx) * stride        # center in pixels
+y = (sigmoid(ty) + cy) * stride
+w = pw * np.exp(tw)                    # size in pixels
+h = ph * np.exp(th)
+
+boxes = np.stack([x - w / 2, y - h / 2, x + w / 2, y + h / 2], axis=1)
+print(np.round(boxes, 1))              # x1, y1, x2, y2 for each prediction
+```
+
+</CodeCell>
+
+<CodeCell title="task_aligned.py">
+
+```python
+import numpy as np
+
+# Six anchor points inside one object: class score s and IoU u of each point's predicted box
+s = np.array([0.60, 0.30, 0.45, 0.20, 0.55, 0.35])
+u = np.array([0.50, 0.70, 0.60, 0.80, 0.40, 0.65])
+
+def positives(alpha, beta, k):
+    t = s ** alpha * u ** beta
+    top = np.argsort(-t, kind="stable")[:k]       # the k best points
+    effective = (t[top] / t.max()).sum()          # their training weight relative to the best
+    return top, np.round(t, 4), round(effective, 2)
+
+for alpha, beta in [(0.5, 6.0), (0.7, 4.0), (0.5, 1.0)]:
+    top, t, eff = positives(alpha, beta, k=3)
+    print(f"alpha={alpha}, beta={beta}: top-3 = {top.tolist()}, effective = {eff}")
+```
+
+</CodeCell>
+
+<CodeCell title="nms_vs_one_to_one.py">
+
+```python
+import numpy as np
+
+def iou(a, b):
+    w = max(0, min(a[2], b[2]) - max(a[0], b[0]))
+    h = max(0, min(a[3], b[3]) - max(a[1], b[1]))
+    inter = w * h
+    area = lambda r: (r[2] - r[0]) * (r[3] - r[1])
+    return inter / (area(a) + area(b) - inter)
+
+def nms(boxes, scores, thr=0.5):
+    order = list(np.argsort(-scores))
+    keep, comparisons = [], 0
+    while order:
+        best = order.pop(0)
+        keep.append(int(best))
+        rest = []
+        for j in order:
+            comparisons += 1
+            if iou(boxes[best], boxes[j]) <= thr:
+                rest.append(j)
+        order = rest
+    return keep, comparisons
+
+# Nine boxes on three objects from a one-to-many head (the animation above)
+boxes = np.array([[40, 40, 90, 170], [34, 48, 86, 176], [46, 34, 98, 160],
+                  [120, 100, 230, 165], [128, 95, 236, 160], [112, 106, 222, 170],
+                  [240, 50, 285, 95], [236, 56, 280, 100], [246, 46, 292, 90]])
+scores = np.array([0.91, 0.74, 0.62, 0.88, 0.79, 0.55, 0.84, 0.66, 0.58])
+keep, comps = nms(boxes, scores)
+print("one-to-many + NMS keeps", keep, "after", comps, "IoU computations")
+
+# A one-to-one head gives low scores to the duplicates: a threshold is enough
+scores_o2o = np.array([0.91, 0.04, 0.02, 0.88, 0.05, 0.01, 0.84, 0.03, 0.02])
+print("one-to-one keeps", np.flatnonzero(scores_o2o > 0.25).tolist(), "with no IoU computations")
+```
+
+</CodeCell>
+
+## Case studies on small objects
+
+COCO numbers do not tell you how well a detector works in your application. Two studies on surveillance video show what it takes to adapt a recent YOLO to small objects, and what can go wrong.
+
+Both come from the author of the source chapter of this lesson: C. Catargiu and I. B. Ciocoiu, "Real-time weapon detection using enhanced YOLO12 models and a custom dataset", IEEE Access, 2026, and the LuggageDataset v6i on Roboflow Universe.
+
+### Weapons in surveillance video
+
+Pistols and knives in security footage are often small, partly hidden, blurred or badly lit, and many harmless objects look like them. Both a missed weapon and a false alarm are costly. The study adapted YOLOv12s, one of the attention-based models.
+
+<Columns>
+<Column>
+
+**The dataset.** 26,528 images with 38,067 labelled objects, from about 1,200 videos (surveillance footage, films, training and shooting-range recordings) and selected web images. There are three weapon classes, knife, pistol and long-gun, plus a class no_weapon for look-alike objects, added to reduce false alarms. Only 8.3% of the boxes are small, under 32 × 32 pixels, and about two thirds of those are pistols.
+
+</Column>
+<Column>
+
+<Callout type="warning" title="Video frames leak">
+
+Consecutive video frames are almost identical. A random split puts near-copies of the same frame in the training and the test set, and the test score is too high. The study grouped similar images with perceptual hashing and put each group as a whole into training, validation or test, 70/15/15%.
+
+</Callout>
+
+</Column>
+</Columns>
+
+<Columns>
+<Column>
+
+**The loss.** In YOLOv12's standard loss every positive has about the same weight, so large objects, which produce stronger IoU gradients, dominate training. The study weights positive $j$ at epoch $t$ with a **curriculum**: small objects count most at the start, and the weights even out towards the end. The weights multiply the IoU and DFL terms, which are also capped, with caps that depend on the epoch, so that wrong labels cannot cause loss spikes.
+
+The assigner changed too: $k$ from 10 to 13 and $\alpha, \beta$ from 0.5, 6.0 to 0.7, 4.0, so small objects get more positive points, as in the demo of section 21.4. An extra L1 loss on the centers of small objects brought no gain and was dropped.
+
+</Column>
+<Column>
+
+<Callout type="math" title="Area-weighted curriculum">
+
+$$
+w_j^{(t)} = \alpha^{(t)} \tilde{a}_j + \left(1 - \alpha^{(t)}\right) s_j, \qquad \alpha^{(t)} = \alpha_1 - \alpha_2 \frac{t}{T}
+$$
+
+- $\tilde{a}_j$: the inverse of the box area, normalized over the batch, so it is large for small boxes.
+- $s_j$: the target score of the positive.
+- $T$: the number of epochs. $\alpha_1 = 0.7$ and $\alpha_2 = 0.4$, found by grid search.
+
+At the start, $\alpha^{(0)} = 0.7$: the area term dominates. At the end, $\alpha^{(T)} = 0.7 - 0.4 = 0.3$.
+
+</Callout>
+
+</Column>
+</Columns>
+
+<Columns>
+<Column>
+
+**The head.** A fourth, high-resolution level P2 is the usual fix for small objects, but here it raised memory and compute without a consistent gain. Of 40 architecture variants, the best one keeps YOLOv12s's backbone and neck unchanged and adds light modules to the head only:
+
+- on P3, small depthwise 3 × 3 and 5 × 5 kernels that keep fine detail;
+- on P4 and P5, large square kernels with strip kernels, which suit long objects such as rifles and knives;
+- on every level, a global-context block that looks at the whole image, needed to tell no_weapon objects from real weapons;
+- an auxiliary head, used only in training, that keeps the fine detail in the backbone.
+
+</Column>
+<Column>
+
+<Callout type="math" title="Zero-gated modules">
+
+Each new module $F$ is added as a residual branch with a learnable gate $\gamma$, one number per channel:
+
+$$
+\mathbf{y} = \mathbf{x} + \boldsymbol{\gamma} \odot F(\mathbf{x})
+$$
+
+$\odot$ multiplies element by element. $\gamma$ starts at 0, so at the start of fine-tuning the network computes exactly what the pretrained model did. Each branch then contributes only as far as it lowers the loss.
+
+</Callout>
+
+</Column>
+</Columns>
+
+**The results.** All four models were trained under the same conditions on the same data; the values are means of five runs, with standard deviations below 0.3%.
+
+<div data-wide className="overflow-x-auto">
+
+| Metric | YOLOv12s | + modified loss | + loss + head | YOLO26 |
+|---|---|---|---|---|
+| mAP@50, small objects | 0.640 | 0.681 | **0.708** | 0.615 |
+| mAP@50, all | 0.812 | 0.839 | **0.852** | 0.807 |
+| mAP@50-95, small objects | 0.324 | 0.348 | **0.354** | 0.317 |
+| mAP@50-95, all | 0.516 | 0.539 | **0.553** | 0.521 |
+| Precision | 0.833 | 0.852 | **0.865** | 0.845 |
+| Recall | 0.747 | 0.782 | **0.800** | 0.753 |
+| F1 score | 0.788 | 0.816 | **0.831** | 0.796 |
+
+</div>
+
+The modified loss alone gives about two thirds of the mAP@50 gain: $(0.839 - 0.812) / (0.852 - 0.812) = 0.675$. The head modules add 1.3 to 1.8 points to the overall metrics. The largest relative gains are on small objects: mAP@50 rises by $(0.708 - 0.640) / 0.640 = 10.6\%$, and their recall by 12.8%. On an RTX 4090 GPU the adapted model runs at 205 to 210 FPS against about 220 FPS for the baseline, because the new modules use only depthwise and 1 × 1 convolutions.
+
+<div data-wide className="overflow-x-auto">
+
+| Class | mAP@50 | mAP@50-95 | Recall |
+|---|---|---|---|
+| knife | 0.867 / 0.900 | 0.609 / 0.646 | 0.807 / 0.841 |
+| pistol | 0.882 / 0.916 | 0.569 / 0.609 | 0.840 / 0.879 |
+| long-gun | 0.881 / 0.903 | 0.554 / 0.575 | 0.848 / 0.883 |
+| no_weapon | 0.617 / 0.689 | 0.332 / 0.385 | 0.500 / 0.582 |
+| all | 0.812 / 0.852 | 0.516 / 0.553 | 0.747 / 0.800 |
+
+</div>
+
+Each cell shows the baseline YOLOv12s, then the adapted model. Every class improves, by different amounts. no_weapon, the most varied class, gains the most: mAP@50 rises by 11.6% and recall by 16.4%, which suggests the global context helps to separate weapons from harmless look-alikes. Pistols, which include most of the small objects, gain 3.9% in mAP@50 and 7.0% in mAP@50-95.
+
+<Callout type="info" title="Newest is not always best">
+
+On this dataset the newer general-purpose YOLO26 does not beat the baseline YOLOv12s at mAP@50 (0.807 against 0.812). On small objects it is $0.708 - 0.615 = 0.093$, or 9.3 points, behind the adapted model, although YOLO26 has an assigner made for small targets.
+
+</Callout>
+
+One or two COCO AP points between successive versions do not necessarily carry over to a specialised domain. Targeted changes aimed at an application's main sources of error gave far more.
+
+### Abandoned luggage
+
+The same ideas were applied to a second surveillance task: finding bags left unattended. Seen from cameras mounted high up, a bag fills a tiny part of the frame.
+
+The author's LuggageDataset v6i has 12,184 images and 57,814 objects in three classes: backpack, bag and trolley. The mean box measures 39 × 55 pixels in a 640-pixel frame, on average 0.53% of the image area. 75% of the objects are small or medium, so here small objects are the rule, while only 8.3% of the weapons were small.
+
+This study adapted two successive generations, YOLOv12s and YOLO26s, with the same rule as before: at the start, the modified model computes exactly what the pretrained one did.
+
+<Columns>
+<Column>
+
+Both models got an extra P2 level, with stride 4 and a 160 × 160 map, fed by a content-aware upsampler (DySample). It raises the number of anchor points that cover a small bag from about 13 to about 52, so the top-$k$ choice of TAL has room to work again. The other changes differ:
+
+- **YOLOv12s**: P2 is added without changing the rest. Each level gets a zero-gated block: global context at P2, and a snake-shaped dynamic convolution at strides 8 to 32, which follows long shapes (70.6% of the boxes are taller than wide). The curriculum loss uses the inverse side length, $A^{-1/2}$, instead of the inverse area $A^{-1}$, which is more stable when areas span three orders of magnitude.
+- **YOLO26s**: the stride-32 detection branch is removed, but the stride-32 backbone stage stays for context. The freed capacity, 27.7% of the parameters, moves to P2 and P3, where 75% of the objects are. In TAL, $\beta$ drops from 6 to 1.
+
+</Column>
+<Column>
+
+<div className="overflow-x-auto">
+
+| Model | mAP@50, small | mAP@50 | mAP@50-95 | F1 | FPS |
+|---|---|---|---|---|---|
+| YOLO26s baseline | 77.26 | 80.25 | 54.90 | 76.80 | 341 |
+| YOLO26s adapted | **79.91** | **83.01** | **56.43** | **79.74** | 295 |
+| YOLOv12s baseline | 77.65 | 80.72 | 54.75 | 76.18 | 247 |
+| YOLOv12s adapted | **79.87** | **82.60** | **56.09** | **78.76** | 120 |
+
+</div>
+
+Values in %, means of three runs with different random starts; speed on an RTX 4090 GPU in 16-bit floating point.
+
+</Column>
+</Columns>
+
+Both adapted models improve every metric. On small objects, mAP@50 rises by 3.44% relative for YOLO26s and 2.85% for YOLOv12s, about ten times the standard error of the repeated runs.
+
+The cost differs a lot. YOLO26s stays nearly as fast, 295 FPS, going from 20.5 to 23.5 GFLOPs. The blocks added to YOLOv12s raise its cost from 19.3 to 32.1 GFLOPs and halve its speed. So the adapted YOLO26s reaches the same small-object accuracy as the adapted YOLOv12s at $295 / 120 \approx 2.5$ times the speed.
+
+<SmallObjectResultsDiagram />
+
+**The changes do not transfer.** Each change was then applied to the other generation as well. There, every change has an effect at the noise level, which is about 0.7%:
+
+<div data-wide className="overflow-x-auto">
+
+| Type | Change | Own model | Other model |
+|---|---|---|---|
+| Loss | Area-weighted curriculum (YOLOv12s) | +0.36 | none |
+| Loss | $\beta = 1$ in TAL (YOLO26s) | +1.75 | +0.32 |
+| Architecture | Level-specific blocks (YOLOv12s) | +1.47 | +0.66 |
+| Architecture | No stride 32, depth 4 (YOLO26s) | +3.33 | +0.56 |
+
+</div>
+
+Relative change of mAP@50 on small objects, in %. Removing the stride-32 branch even costs YOLOv12s 6.1% of its mAP@50 on large objects.
+
+Both models accept the same configuration options, so the reason is invisible in the configuration files. It lies in the two design changes of sections 21.3 and 21.5:
+
+<Cards cols={2}>
+<Card title="DFL is gone in YOLO26" icon="📉">YOLOv12 predicts each side as a distribution over 16 bins, measured in feature-map cells, so the same for every scale, and the curriculum weighting moves gradient between small and large objects. YOLO26 replaces DFL with an L1 loss on distances normalized by the image size, and the same weighting has nothing left to move. DFL is also why a stride-16 point in YOLOv12 reaches at most about 256 pixels, and large objects need stride 32.</Card>
+<Card title="NMS is gone in YOLO26" icon="🎯">In YOLOv12 a small object gets on average 7.7 positives, and NMS keeps the most confident one at inference, so a block that improves confidence, such as global context, helps directly. In YOLO26 the one-to-one branch picks a single point by the highest alignment metric, with no later choice. So $\beta$ matters much more in YOLO26 (+1.75%) than in YOLOv12, and the global-context block has nowhere to show its effect.</Card>
+</Cards>
+
+The weapons study found no gain from P2; the luggage study needed it. The right architecture depends on the distribution of object sizes in your data. And an improvement shown on one YOLO generation must be checked again on the next before you call it a general result.
+
+### What we learn
+
+Put side by side, the two studies show why the same recipe cannot be copied from one dataset to another.
+
+<Compare title="The two case studies" options={["Weapons", "Abandoned luggage"]}
+  rows={[["Data", "26,528 images, 38,067 objects, 4 classes", "12,184 images, 57,814 objects, 3 classes"], ["Small objects", "8.3% of the boxes", "75% small or medium"], ["Models adapted", "YOLOv12s", "YOLOv12s and YOLO26s"], ["Extra P2 level", "No consistent gain, dropped", "Needed, in both models"], ["Main changes", "Curriculum loss, TAL with k = 13, light head modules", "P2; level-specific blocks (YOLOv12s); no stride-32 branch and β = 1 (YOLO26s)"], ["Best result", "mAP@50 from 0.812 to 0.852", "Small-object mAP@50 about 80% in both, at 295 FPS (YOLO26s) and 120 FPS (YOLOv12s)"]]}
+  verdict="The share of small objects decided the architecture, and the YOLO generation decided which changes worked." />
+
+The two studies give six lessons that apply to any detection project, not only to weapons and luggage.
+
+<Cards cols={3}>
+<Card title="Fix the main source of error" icon="🎯">Weighting small objects in the loss and adding light head modules raised mAP@50 from 0.812 to 0.852, and small-object recall by 12.8%.</Card>
+<Card title="Newest is not automatically best" icon="🆕">YOLO26 scored 0.807 mAP@50 on the weapons data, below the older YOLOv12s at 0.812.</Card>
+<Card title="Match the design to the object sizes" icon="📏">A P2 level did nothing when 8.3% of the objects were small, and was needed when 75% were small or medium.</Card>
+<Card title="Count the cost in FPS" icon="⏱️">Both adapted luggage models reach about 80% small-object mAP@50, but YOLO26s runs at 295 FPS and YOLOv12s at 120.</Card>
+<Card title="Check again on each generation" icon="🔁">The same changes moved the other generation by less than the 0.7% noise level, because removing DFL and NMS changes what works.</Card>
+<Card title="Split video by scene" icon="🎞️">Near-identical frames in training and test inflate the score. Group them, for example with perceptual hashing, before splitting.</Card>
+</Cards>
+
+### Open problems
+
+- **Small objects** are still the main weakness. On COCO their AP is usually less than half that of large objects, and the gap is larger in surveillance footage. Lesson 22, Small object detection, covers the remedies and their costs.
+- **Time.** Most YOLO models process video one frame at a time and ignore that neighbouring frames agree.
+- **Domain shift.** Differences between the training data and the data seen in use remain a major source of errors.
+- **Fair comparisons.** Improvements do not transfer automatically between generations, so a fair comparison needs several detectors.
+- **YOLO and DETR are merging.** Open-vocabulary models such as YOLO-World and the transformer-based YOLO27 suggest that the line between YOLO and DETR-style detectors will keep blurring.
+
+<KeyIdeas>
+
+- A modern YOLO is a backbone (strides 4 to 32), a neck that mixes features top-down and bottom-up, and heads on P3, P4 and P5. A 640 × 640 image gives 6,400 + 1,600 + 400 = 8,400 prediction points, and P3 handles the small objects.
+- Boxes went from anchor offsets with a sigmoid-bounded center (YOLOv2 to v7) to anchor-free distances to the four sides (YOLOX, v8+), to distributions over 16 bins (DFL), and back to one number per side in YOLO26.
+- Label assignment went from fixed thresholds to SimOTA and the task-aligned assigner, $t = s^\alpha u^\beta$ with the top $k$ as positives. Its settings decide how much small objects are trained.
+- YOLOv10 and YOLO26 are NMS-free: a one-to-one head, trained together with a one-to-many head, outputs one box per object.
+- Since 2024 the small models are within 2.3 COCO AP points of each other. Targeted changes for your data matter more than the newest version, and they must be checked again on each generation, because changes such as removing DFL and NMS alter what works.
+
+</KeyIdeas>

@@ -1,0 +1,576 @@
+A warehouse wants its cameras to find forklifts and fallen pallets, starting tomorrow. No labelled images exist, and a detector trained on COCO knows only COCO's 80 classes, none of them a forklift or a pallet. This lesson shows detectors that read the class names as text, so you can name new classes when you run the model, and helps you decide when they are the right tool.
+
+## Closed set or open vocabulary
+
+Every detector in lessons 16 to 21 has a **closed set** of classes. The list is fixed when the model is trained: a COCO model ends in a layer with one output per class, 80 in total, from "person" to "toothbrush". To add "forklift" you collect and label images, add an output, and train again.
+
+An <Term id="open-vocabulary-detection">open-vocabulary detector</Term> takes the class names as text at run time. You type "forklift, fallen pallet, person" and it looks for those. This is called <Term id="zero-shot">zero-shot</Term> detection: the model finds a class from its name alone, with zero labelled examples of it.
+
+The trick is to change what the last layer compares. Both kinds of detector first turn each candidate region into a feature vector. A closed-set detector scores it against 80 learned weight vectors, one per class. An open-vocabulary detector scores it against **text embeddings**: vectors that a text encoder computes from the words you typed.
+
+<LastLayerTextDiagram />
+
+<Columns>
+<Column>
+
+An <Term id="embedding">embedding</Term> is a list of numbers, a vector, that describes something: a word, a sentence or a patch of an image. A model learns to place similar things at vectors that point in similar directions. Lesson 26, [Words as vectors: embeddings](/lessons/embeddings), builds them for words step by step.
+
+The usual way to compare two embeddings is the <Term id="cosine-similarity">cosine similarity</Term>: the cosine of the angle between the two vectors. It is 1 when they point the same way, 0 when they are at a right angle (unrelated) and -1 when they point in opposite directions. Their lengths do not matter.
+
+</Column>
+<Column>
+
+<Callout type="math" title="Cosine similarity and the two heads">
+
+For two vectors $\mathbf{a}$ and $\mathbf{b}$,
+
+$$
+\cos(\mathbf{a}, \mathbf{b}) = \frac{\mathbf{a} \cdot \mathbf{b}}{\lVert \mathbf{a} \rVert \, \lVert \mathbf{b} \rVert},
+$$
+
+where $\mathbf{a} \cdot \mathbf{b} = \sum_i a_i b_i$ is the dot product and $\lVert \mathbf{a} \rVert$ the length. Example: $(1, 2)$ and $(2, 1)$ give $4 / (\sqrt{5}\sqrt{5}) = 0.8$.
+
+A closed-set head scores a region feature $\mathbf{f}$ for class $c$ with learned weights: $s_c = \mathbf{w}_c \cdot \mathbf{f} + b_c$. An open-vocabulary head uses $s_c = \cos(\mathbf{f}, \mathbf{t}_c)$, where $\mathbf{t}_c$ is the text embedding of the name of class $c$.
+
+</Callout>
+
+</Column>
+</Columns>
+
+For this to work, the image side and the text side must put matching things at matching vectors: a region showing a forklift must land near the text embedding of "forklift". Teaching two encoders to agree like that is what CLIP did, and it is the next section.
+
+<Quiz id="ovd-why-zero-shot" question="A detector trained on COCO's 80 classes must now also find forklifts. Why can an open-vocabulary detector do this without new training, when the COCO detector cannot?" options={["It has more than 80 outputs, kept free for new classes", "It compares each region with text embeddings of the names you give it, so a new name just adds a new text embedding", "It was trained on every object that exists", "It copies the closest COCO class, such as truck"]} answer={1} explanation="The closed-set detector's last layer has exactly one learned weight vector per COCO class. The open-vocabulary detector computes the class vectors from text at run time, so 'forklift' becomes a new text embedding to compare with. How well it works still depends on what the model saw during pretraining." />
+
+<UseCases title="Where you meet this" intro="Jobs where the list of classes changes, or where nobody has labelled the data yet.">
+<UseCase sector="Software" icon="🏷️" title="Auto-labelling datasets" impact="Turns hours of box drawing into minutes of checking.">A zero-shot detector draws first boxes for the class names of a new project. A person corrects them, and the result trains a fast closed-set model.</UseCase>
+<UseCase sector="Media" icon="🎞️" title="Searching video archives" impact="Find a red truck in hours of footage without a model trained on red trucks.">Frames are sampled from recorded video and scored against a text query. The matching moments are listed for a person to review.</UseCase>
+<UseCase sector="Retail" icon="🛒" title="A changing product catalogue" impact="New products can be searched for on the day they arrive.">Shelves hold products that change every season. Text prompts, or an example photo of the new product, find it without retraining.</UseCase>
+<UseCase sector="Environment" icon="🦉" title="Wildlife and rare species" impact="Rare animals have the fewest labelled photos.">Camera traps produce many images and few examples of rare species. A zero-shot detector filters empty frames and proposes candidates for experts to check.</UseCase>
+</UseCases>
+
+## CLIP: images and words in one space
+
+<Term id="clip">CLIP</Term> (OpenAI, 2021) has two encoders. The image encoder, a ResNet or a Vision Transformer, turns an image into a vector. The text encoder, a <Term id="transformer">transformer</Term>, turns a sentence into a vector of the same length. CLIP was trained on about 400 million image and caption pairs from the web, so that each image lands near its own caption.
+
+The training uses a **contrastive loss**. Take a batch of $N$ pairs, encode all images and all captions, and compute the $N \times N$ matrix of cosine similarities. The diagonal holds the correct pairs; every other cell pairs an image with a caption of another image. Training pulls the diagonal up and pushes the rest down.
+
+<ClipContrastAnimDiagram />
+
+Nobody labelled classes for this. The captions were written for the web, so the model learns thousands of concepts, from "golden retriever" to "a blurry photo taken at night", because they appear in some caption.
+
+<InShort>CLIP puts an image and its caption at nearby vectors, so any class name, encoded as text, becomes something you can compare a picture with.</InShort>
+
+<Columns>
+<Column>
+
+**Zero-shot classification** follows directly. Write each class as a short sentence, a <Term id="prompt">prompt</Term> such as `a photo of a {class}`. Encode the prompts once with the text encoder. For a new image, compute its cosine similarity with each prompt, divide by a <Term id="temperature">temperature</Term> $\tau$ and apply a <Term id="softmax">softmax</Term>.
+
+The highest probability is the answer. Adding a class means adding a prompt. Nothing is retrained.
+
+</Column>
+<Column>
+
+<Callout type="math" title="Zero-shot probabilities">
+
+With the image embedding $\mathbf{x}$ and the text embeddings $\mathbf{t}_1, \dots, \mathbf{t}_K$ of $K$ prompts:
+
+$$
+p_k = \frac{\exp\big(\cos(\mathbf{x}, \mathbf{t}_k) / \tau\big)}{\sum_{j=1}^{K} \exp\big(\cos(\mathbf{x}, \mathbf{t}_j) / \tau\big)}.
+$$
+
+Cosine similarities lie between -1 and 1, so without $\tau$ the probabilities stay close to each other. A small $\tau$, such as 0.1, stretches the differences. CLIP learns $\tau$ during training.
+
+</Callout>
+
+</Column>
+</Columns>
+
+Try it below. The "images" are drawings with hand-made example embeddings, and the text encoder is a toy that looks words up in a small table. Real CLIP vectors have hundreds of numbers that no person chose, but the matching works the same way.
+
+<ClipMatchDemo />
+
+The truck image starts out matched to "car", because "car" is the closest name in the list. Add "truck" and it moves to the new class: a new text embedding, no new training. Lower the temperature and the winner takes almost all the probability; raise it and the probabilities flatten.
+
+### A worked example
+
+Three example images, a cat, a dog and a car, and three prompts, "a photo of a cat", "a photo of a dog" and "a photo of a car". The embeddings have three features, which you can read as "animal", "cat-like" and "vehicle". These are example values; real ones are learned and much longer.
+
+<div data-wide className="overflow-x-auto">
+
+| Example vector | animal | cat-like | vehicle | length |
+|---|---|---|---|---|
+| image of a cat $\mathbf{x}_1$ | 0.9 | 0.8 | 0.1 | 1.2083 |
+| image of a dog $\mathbf{x}_2$ | 0.9 | 0.3 | 0.1 | 0.9539 |
+| image of a car $\mathbf{x}_3$ | 0.1 | 0.0 | 0.9 | 0.9055 |
+| "a photo of a cat" $\mathbf{t}_1$ | 0.7 | 0.7 | 0.0 | 0.9899 |
+| "a photo of a dog" $\mathbf{t}_2$ | 0.9 | 0.1 | 0.0 | 0.9055 |
+| "a photo of a car" $\mathbf{t}_3$ | 0.0 | 0.0 | 1.0 | 1.0000 |
+
+</div>
+
+<Steps title="Classify the cat image with temperature 0.1">
+<Step title="Dot products">
+
+$\mathbf{x}_1 \cdot \mathbf{t}_1 = 0.9 \cdot 0.7 + 0.8 \cdot 0.7 + 0.1 \cdot 0 = 1.19$. In the same way $\mathbf{x}_1 \cdot \mathbf{t}_2 = 0.89$ and $\mathbf{x}_1 \cdot \mathbf{t}_3 = 0.10$.
+
+</Step>
+<Step title="Cosine similarities">
+
+Divide by both lengths: $1.19 / (1.2083 \cdot 0.9899) = 0.9948$. For the dog prompt $0.89 / (1.2083 \cdot 0.9055) = 0.8134$, for the car prompt $0.10 / (1.2083 \cdot 1) = 0.0828$.
+
+</Step>
+<Step title="Divide by the temperature">
+
+With $\tau = 0.1$ the logits are $9.948$, $8.134$ and $0.828$.
+
+</Step>
+<Step title="Softmax">
+
+$e^{9.948}$, $e^{8.134}$ and $e^{0.828}$ are in the ratio $1 : 0.163 : 0.0001$, so the probabilities are **0.860** for cat, **0.140** for dog and **0.0001** for car.
+
+</Step>
+</Steps>
+
+The full similarity matrix, rows for images and columns for prompts, is below. The dog image is the hard one: its similarity is 0.9724 with "dog" and 0.8895 with "cat", so at $\tau = 0.1$ it gets 0.696 dog and 0.304 cat. At $\tau = 1$ all three images get between 0.43 and 0.55 for their best class, which is why a small temperature is needed.
+
+$$
+S = \begin{pmatrix} 0.9948 & 0.8134 & 0.0828 \\ 0.8895 & 0.9724 & 0.1048 \\ 0.0781 & 0.1098 & 0.9939 \end{pmatrix}
+$$
+
+<Callout type="tip" title="Prompt wording matters">
+
+The same class can score differently as "dog", "a photo of a dog" or "a photo of a dog, a type of pet". **Prompt ensembling** encodes several templates per class, such as "a photo of a dog" and "a drawing of a dog", and averages their text embeddings into one class vector.
+
+</Callout>
+
+The cell below repeats the worked example with NumPy. Change the temperature, or add a fourth prompt as a new row of `T`.
+
+<CodeCell title="clip_zero_shot.py">
+
+```python
+import numpy as np
+
+# Example embeddings (features: animal, cat-like, vehicle), not real CLIP values
+X = np.array([[0.9, 0.8, 0.1],    # image of a cat
+              [0.9, 0.3, 0.1],    # image of a dog
+              [0.1, 0.0, 0.9]])   # image of a car
+T = np.array([[0.7, 0.7, 0.0],    # "a photo of a cat"
+              [0.9, 0.1, 0.0],    # "a photo of a dog"
+              [0.0, 0.0, 1.0]])   # "a photo of a car"
+names = ["cat", "dog", "car"]
+
+def normalize(v):
+    return v / np.linalg.norm(v, axis=-1, keepdims=True)
+
+S = normalize(X) @ normalize(T).T          # 3 x 3 cosine similarities
+print("cosine similarities:\n", S.round(4))
+
+def softmax(z):
+    e = np.exp(z - z.max(axis=-1, keepdims=True))   # subtract the max for stability
+    return e / e.sum(axis=-1, keepdims=True)
+
+for tau in [1.0, 0.1, 0.01]:
+    P = softmax(S / tau)
+    print(f"\ntau = {tau}")
+    for i, row in enumerate(P):
+        print(f"  image {i + 1}: " + "  ".join(f"{n} {p:.3f}" for n, p in zip(names, row)), "->", names[row.argmax()])
+```
+
+</CodeCell>
+
+During training, the same matrix gives the loss. Each row is a classification of one image among the $N$ captions, and each column a classification of one caption among the $N$ images. The correct answer is always on the diagonal, so the loss is the <Term id="cross-entropy">cross-entropy</Term> of the rows and of the columns, averaged.
+
+<Columns>
+<Column>
+
+<Callout type="math" title="The contrastive loss of CLIP">
+
+With logits $z_{ij} = S_{ij} / \tau$:
+
+$$
+L = \frac{1}{2}\left( \frac{1}{N}\sum_{i} -\log \frac{e^{z_{ii}}}{\sum_j e^{z_{ij}}} + \frac{1}{N}\sum_{j} -\log \frac{e^{z_{jj}}}{\sum_i e^{z_{ij}}} \right)
+$$
+
+For the matrix $S$ above and $\tau = 0.1$, the row losses average 0.1712 and the column losses 0.1618, so $L = 0.1665$. The dog row contributes most: $-\log 0.696 = 0.3623$.
+
+</Callout>
+
+</Column>
+<Column>
+
+<CodeCell title="contrastive_loss.py">
+
+```python
+import numpy as np
+
+S = np.array([[0.9948, 0.8134, 0.0828],
+              [0.8895, 0.9724, 0.1048],
+              [0.0781, 0.1098, 0.9939]])   # rounded example matrix
+tau = 0.1
+Z = S / tau
+
+def log_softmax(z, axis):
+    z = z - z.max(axis=axis, keepdims=True)
+    return z - np.log(np.exp(z).sum(axis=axis, keepdims=True))
+
+rows = -np.diag(log_softmax(Z, axis=1))   # image -> which caption?
+cols = -np.diag(log_softmax(Z, axis=0))   # caption -> which image?
+print("row losses:", rows.round(4))
+print("column losses:", cols.round(4))
+print("loss:", round((rows.mean() + cols.mean()) / 2, 4))
+```
+
+</CodeCell>
+
+</Column>
+</Columns>
+
+<Exercise id="zero-shot-classify" title="Zero-shot classification">
+
+Write `zero_shot_classify(image_emb, text_embs, temperature)`. `image_emb` is a vector of length $d$, and `text_embs` is a $K \times d$ array with one text embedding per row. Return a NumPy array of $K$ probabilities:
+
+1. normalize the image vector and every text vector to length 1 **inside the function** (the inputs are not normalized),
+2. compute the cosine similarities as dot products of the normalized vectors,
+3. divide them by `temperature`,
+4. apply a softmax.
+
+<Starter>
+
+```python
+import numpy as np
+
+def zero_shot_classify(image_emb, text_embs, temperature):
+    # your code here
+    k = len(text_embs)
+    return np.ones(k) / k
+```
+
+</Starter>
+
+<Tests>
+
+```python
+T3 = np.array([[0.7, 0.7, 0.0], [0.9, 0.1, 0.0], [0.0, 0.0, 1.0]])
+check(lambda: close(zero_shot_classify(np.array([0.9, 0.8, 0.1]), T3, 0.1), [0.8598, 0.1401, 0.0001], tol=1e-3), "the cat image of the worked example gives about 0.860, 0.140, 0.0001")
+check(lambda: close(zero_shot_classify(np.array([0.9, 0.3, 0.1]), T3, 1.0), [0.3933, 0.4273, 0.1794], tol=1e-3), "the dog image with temperature 1 gives about 0.393, 0.427, 0.179")
+check(lambda: close(zero_shot_classify(np.array([4.5, 4.0, 0.5]), T3, 0.1), zero_shot_classify(np.array([0.9, 0.8, 0.1]), T3, 0.1)), "scaling the image vector by 5 changes nothing (the function normalizes)")
+check(lambda: close(zero_shot_classify(np.array([1.0, 0.0]), np.array([[2.0, 0.0], [0.0, 3.0]]), 0.001), [1.0, 0.0]), "a tiny temperature gives 1 and 0 without overflow (subtract the maximum)")
+check(lambda: zero_shot_classify(np.array([0.2, 0.5, 0.1]), T3, 0.5).shape == (3,) and close(np.sum(zero_shot_classify(np.array([0.2, 0.5, 0.1]), T3, 0.5)), 1.0), "the result has one probability per prompt and sums to 1")
+```
+
+</Tests>
+
+<Hint>Divide a vector by `np.linalg.norm(v)`. For the rows of a matrix use `np.linalg.norm(T, axis=1, keepdims=True)`. Then `sims = Tn @ xn`.</Hint>
+
+<Hint>For the softmax, `z = sims / temperature`, `e = np.exp(z - z.max())`, return `e / e.sum()`. Subtracting the maximum keeps `np.exp` from overflowing when the temperature is small.</Hint>
+
+<Solution>
+
+```python
+import numpy as np
+
+def zero_shot_classify(image_emb, text_embs, temperature):
+    x = np.asarray(image_emb, dtype=float)
+    T = np.asarray(text_embs, dtype=float)
+    x = x / np.linalg.norm(x)
+    T = T / np.linalg.norm(T, axis=1, keepdims=True)
+    z = (T @ x) / temperature
+    e = np.exp(z - z.max())
+    return e / e.sum()
+```
+
+</Solution>
+
+</Exercise>
+
+## From whole images to boxes
+
+CLIP gives one embedding for a whole image. A detector needs one per object. The three models below all give each candidate box its own embedding and compare it with the text embeddings. They differ in where the text meets the image, and so in speed.
+
+<Compare title="Three open-vocabulary detectors" options={["OWL-ViT / OWLv2", "Grounding DINO", "YOLO-World"]}
+  rows={[["From", "Google, 2022", "IDEA Research, 2023", "Tencent AI Lab, 2024"], ["Architecture", "Vision Transformer; every output token predicts a box and an embedding", "DETR-style detector (DINO) with a text encoder and cross-attention between text and image", "YOLOv8 with the CLIP text encoder; text fused into the neck"], ["Where the text meets the image", "Only at the end: compared with the box embeddings", "In many layers; the prompt is one string of phrases", "Encoded once; guides the neck and scores the boxes"], ["Speed class", "Not built for real time; usually offline or on a server GPU", "Not real time on edge devices; offline or on a server GPU", "Real time on a GPU: 52 FPS on a V100 in its paper"], ["Strengths", "Simple design; search with an example image instead of text", "Strong zero-shot accuracy (52.5 COCO AP); understands phrases", "Speed; deploys and fine-tunes like any YOLO"], ["Typical use", "Prototypes, search by example", "Auto-labelling, Grounded SAM, offline analysis", "Live video, robots, a custom vocabulary on a GPU"], ["Available in", "Hugging Face transformers", "Hugging Face transformers", "Ultralytics"]]}
+  best={[-1, -1, -1, 2, -1, -1, -1]} verdict="The earlier the text mixes with the image, the better the model reads phrases, and the slower it runs." />
+
+<TextMeetsImageDiagram />
+
+**OWL-ViT** starts from an image and text encoder pair trained like CLIP. Its image side is a Vision Transformer, which cuts the image into patches and outputs one token per patch. CLIP pools those tokens into one vector. OWL-ViT keeps them all, and each token gets a small head that predicts a box and another that predicts an embedding for that box.
+
+These box embeddings meet the text embeddings only at the end, so the text never changes how the image is processed. After pretraining on image and caption pairs, the model is trained on detection datasets so the boxes and scores come out right.
+
+Because a class is just an embedding, it does not have to come from text. **Image-conditioned** detection embeds an example crop, such as one photo of a spare part, and finds more objects like it. OWLv2, its successor, trains on far more data by self-training: an existing OWL-ViT model labels boxes on web images with captions, and the new model learns from those machine-made labels.
+
+**Grounding DINO** is built on DINO, a DETR-style detector like the one at the end of lesson 18: a set of queries, each becoming one box. Here the text shapes the detection from the start. Image features attend to the words and words attend to the image, in the sense of lesson 27, [Attention and transformers](/lessons/attention). The image positions that best match the words become the starting queries of the decoder, and each final box gets a score for every token of the prompt.
+
+This deep mixing is what <Term id="grounding">grounding</Term> means: linking phrases to the regions they describe. The classes go in one string, separated by dots, such as `person . backpack . forklift .`, and phrases can be longer, such as "a person holding a red umbrella". It reaches 52.5 AP on COCO without training on any COCO images.
+
+**YOLO-World** is built for speed. It is a YOLOv8 detector with the text encoder of CLIP; as in the card of lesson 21, the text embeddings are fused into the neck (RepVL-PAN). Its authors call the idea **prompt-then-detect**: you give the vocabulary once, the text encoder turns it into embeddings, and those embeddings can be folded into the model's weights.
+
+From then on each frame runs only the YOLO network, without the text encoder. It reaches 35.4 AP on LVIS, a benchmark with 1,203 classes, at 52 FPS on a V100 GPU.
+
+<PromptThenDetectAnimDiagram />
+
+<Quiz id="ovd-prompt-then-detect" question="Why can YOLO-World run at YOLO speed on a video and still take its classes as text?" options={["It ignores the text and detects the 80 COCO classes", "It encodes the vocabulary once before the video starts; each frame then runs only the YOLO network", "It runs the text encoder on a second GPU for every frame", "It looks for one class per frame and cycles through them"]} answer={1} explanation="The text embeddings depend only on the words, not on the frame, so YOLO-World computes them once and can fold them into its weights. Grounding DINO mixes text and image in many layers, so its text side runs again with every image." />
+
+## Running them in Colab
+
+All three models need PyTorch, which does not run in this page. The blocks below are for Google Colab: open the lesson's notebook with the Colab button, or paste a block into a new notebook. Each block downloads the model and a photo, two cats on a couch from the COCO validation set, and runs on its own. A GPU runtime makes them faster but is not required.
+
+Lesson 33, [The computer vision toolkit](/lessons/computer-vision-libraries), shows where Hugging Face and Ultralytics fit among the other libraries.
+
+### OWLv2 with a Hugging Face pipeline
+
+The `pipeline` function of Hugging Face transformers wraps the processor, the model and the post-processing. The task name `"zero-shot-object-detection"` and a list of `candidate_labels` are all you give it. Each result is a dictionary with a score, a label and a box in pixels.
+
+```python
+# Runs in Google Colab: zero-shot detection with OWLv2 through a Hugging Face pipeline
+import torch, requests
+import matplotlib.pyplot as plt
+import matplotlib.patches as patches
+from PIL import Image
+from transformers import pipeline
+
+url = "http://images.cocodataset.org/val2017/000000039769.jpg"     # two cats on a couch
+image = Image.open(requests.get(url, stream=True).raw).convert("RGB")
+
+detector = pipeline(
+    "zero-shot-object-detection",
+    model="google/owlv2-base-patch16-ensemble",
+    device=0 if torch.cuda.is_available() else -1,
+)
+labels = ["cat", "remote control", "couch", "dog"]     # any names you like; "dog" is not in the photo
+results = detector(image, candidate_labels=labels, threshold=0.2)   # keep scores of at least 0.2
+
+for r in results:
+    b = r["box"]
+    print(f'{r["label"]:15s} {r["score"]:.2f}  ({b["xmin"]}, {b["ymin"]}, {b["xmax"]}, {b["ymax"]})')
+
+fig, ax = plt.subplots(figsize=(8, 6))
+ax.imshow(image)
+for r in results:
+    b = r["box"]
+    ax.add_patch(patches.Rectangle((b["xmin"], b["ymin"]), b["xmax"] - b["xmin"], b["ymax"] - b["ymin"],
+                                   fill=False, edgecolor="lime", linewidth=2))
+    ax.text(b["xmin"], b["ymin"] - 4, f'{r["label"]} {r["score"]:.2f}', color="lime", fontsize=10)
+ax.axis("off")
+plt.show()
+```
+
+### Grounding DINO with the processor
+
+For Grounding DINO you call the processor and the model yourself. The prompt is one lower-case string in which each phrase ends with a dot. The processor's `post_process_grounded_object_detection` turns the raw outputs into boxes with two thresholds: `threshold` keeps a box when its best token score is above it, and `text_threshold` decides which words of the prompt become its label. Older versions of transformers called the first one `box_threshold`, so the block upgrades the package first.
+
+```python
+# Runs in Google Colab: Grounding DINO with Hugging Face transformers
+!pip install -q -U transformers
+import torch, requests
+from PIL import Image
+from transformers import AutoProcessor, AutoModelForZeroShotObjectDetection
+
+model_id = "IDEA-Research/grounding-dino-tiny"
+device = "cuda" if torch.cuda.is_available() else "cpu"
+processor = AutoProcessor.from_pretrained(model_id)
+model = AutoModelForZeroShotObjectDetection.from_pretrained(model_id).to(device)
+
+url = "http://images.cocodataset.org/val2017/000000039769.jpg"     # two cats on a couch
+image = Image.open(requests.get(url, stream=True).raw).convert("RGB")
+text = "a cat. a remote control."         # lower case, each phrase ends with a dot
+
+inputs = processor(images=image, text=text, return_tensors="pt").to(device)
+with torch.no_grad():
+    outputs = model(**inputs)
+
+result = processor.post_process_grounded_object_detection(
+    outputs,
+    inputs.input_ids,
+    threshold=0.4,                        # box threshold
+    text_threshold=0.3,                   # which prompt words label the box
+    target_sizes=[image.size[::-1]],      # (height, width), to get pixel coordinates
+)[0]
+
+for score, label, box in zip(result["scores"], result["text_labels"], result["boxes"]):
+    print(f"{label:15s} {score.item():.2f}  {[round(v, 1) for v in box.tolist()]}")
+```
+
+### YOLO-World with Ultralytics
+
+Ultralytics runs YOLO-World with the same calls as any YOLO from lesson 21, [The YOLO family](/lessons/yolo-family). `set_classes` is the prompt-then-detect step: it encodes the names once. Saving the model keeps that vocabulary, so the saved file loads like a normal YOLO model that detects only your classes.
+
+```python
+# Runs in Google Colab: YOLO-World with Ultralytics
+!pip install -q ultralytics
+from ultralytics import YOLO, YOLOWorld
+import matplotlib.pyplot as plt
+
+model = YOLOWorld("yolov8s-world.pt")                      # downloads on first use
+model.set_classes(["cat", "remote control", "forklift"])   # encoded once by the text encoder
+
+url = "http://images.cocodataset.org/val2017/000000039769.jpg"     # two cats on a couch
+r = model.predict(url, conf=0.25)[0]                       # keep scores of at least 0.25
+for box in r.boxes:
+    print(f"{r.names[int(box.cls)]:15s} {float(box.conf):.2f}")
+
+plt.imshow(r.plot()[:, :, ::-1])                           # r.plot() returns BGR
+plt.axis("off")
+plt.show()
+
+model.save("cats_world.pt")                                # the vocabulary is saved with the model
+custom = YOLO("cats_world.pt")
+print(custom.names)
+```
+
+The photo contains no forklift, so a good result lists cats and remote controls only. Run the blocks with your own photos and names: that is the fastest way to learn what each model can and cannot find.
+
+## Thresholds, prompts and pitfalls
+
+A zero-shot detector gives every candidate box a score for every name you typed. What you finally see depends on three choices: the threshold, the wording, and which names you give together.
+
+The **score threshold** decides which boxes survive. Set it too high and real objects disappear; too low and look-alikes appear. Grounding DINO has two: the box threshold keeps a box when its best word scores above it, and the text threshold decides which words of the prompt name the box. The scores of OWLv2, Grounding DINO and YOLO-World are on different scales, so there is no universal value: tune it on a few of your own images.
+
+After the threshold, <Term id="nms">non-maximum suppression</Term> removes duplicates as in lesson 16: when two boxes of the same class overlap with an <Term id="iou">IoU</Term> above a limit, only the higher score stays. Try it on the drawn scene below.
+
+<OpenVocabDetectDemo />
+
+With the default prompts, 3 boxes stay. NMS removes the shifted copy of the person (IoU 0.77 with the better box) and the smaller copy of the car (IoU 0.72). Then try the presets:
+
+- **"bag"** finds the backpack (0.776) and the suitcase (0.704) and calls both "bag". "backpack, suitcase" separates them, with 0.960 and 0.985.
+- **"cat"** is not in the scene, but alone it grabs the closest thing: the dog, with 0.643, a false positive at the threshold 0.6. Raise the threshold to 0.65 and it goes. Or type "dog, cat": the dog region now scores 0.998 for "dog", and its best prompt wins.
+- **"traffic light"** finds the light with 0.984, and the lit window scores 0.596, just under 0.6. Lower the threshold to 0.55 and the window becomes a traffic light.
+
+<Cards cols={3}>
+<Card title="Wording and synonyms" icon="🔤">"bag", "backpack", "suitcase" and "luggage" pick different objects. Try several wordings on your images, give synonyms as separate prompts, and merge their boxes afterwards.</Card>
+<Card title="Rare classes" icon="🦄">Names that rarely appear in web captions, such as a part number or a rare species, get weaker text embeddings and lower scores than common words like "car".</Card>
+<Card title="Look-alikes" icon="👯">Similar-looking things score high: a lit window for a traffic light, a dark phone in a hand for a pistol. Add the look-alike as its own prompt so it competes.</Card>
+<Card title="A name alone" icon="🎯">With one prompt, every box can only match that name. Include the other classes you expect in the scene, so the right one wins the region.</Card>
+<Card title="Speed" icon="⏱️">Grounding DINO is not real time on edge devices; YOLO-World runs at video rate on a GPU. Check the frame budget of lesson 19, Choosing a detector.</Card>
+<Card title="Domain shift" icon="🛰️">Medical scans, aerial views and thermal images look little like captioned web photos, so zero-shot accuracy drops there. Expect to fine-tune.</Card>
+</Cards>
+
+<Exercise id="match-regions" title="Match regions to prompts">
+
+Write `match_regions(region_embs, text_embs, threshold)`. `region_embs` is an $R \times d$ array, one region embedding per row, and `text_embs` a $K \times d$ array, one text embedding per row. Neither is normalized.
+
+For each region, return the index of the text with the highest cosine similarity, or -1 if that best similarity is below `threshold`. A similarity exactly equal to the threshold is kept.
+
+Return a list of $R$ integers. Tie rule: if two texts have the same best similarity, return the lower index.
+
+<Starter>
+
+```python
+import numpy as np
+
+def match_regions(region_embs, text_embs, threshold):
+    # your code here
+    return [-1] * len(region_embs)
+```
+
+</Starter>
+
+<Tests>
+
+```python
+R = np.array([[1.0, 0.0, 0.0], [0.0, 2.0, 0.0], [0.6, 0.8, 0.0], [0.0, 0.0, 1.0]])
+T = np.array([[1.0, 0.0, 0.0], [0.0, 1.0, 0.0]])
+check(lambda: [int(i) for i in match_regions(R, T, 0.5)] == [0, 1, 1, -1], "threshold 0.5 gives [0, 1, 1, -1]")
+check(lambda: [int(i) for i in match_regions(R, T, 0.9)] == [0, 1, -1, -1], "threshold 0.9 drops the region whose best similarity is 0.8")
+check(lambda: [int(i) for i in match_regions(np.array([[1.0, 1.0, 0.0]]), T, 0.5)] == [0], "a tie (0.707 and 0.707) goes to the lower index")
+check(lambda: [int(i) for i in match_regions(np.array([[0.0, 3.0, 4.0]]), np.array([[0.0, 0.0, 1.0]]), 0.8)] == [0], "a similarity equal to the threshold (4/5 = 0.8) is kept")
+check(lambda: len(match_regions(np.ones((5, 3)), T, 0.0)) == 5, "one answer per region")
+```
+
+</Tests>
+
+<Hint>Normalize the rows of both arrays, then `S = Rn @ Tn.T` is the $R \times K$ matrix of cosine similarities.</Hint>
+
+<Hint>`best = S.argmax(axis=1)` returns the first index of the maximum, which is the tie rule. Then use -1 where `S.max(axis=1) < threshold`.</Hint>
+
+<Solution>
+
+```python
+import numpy as np
+
+def match_regions(region_embs, text_embs, threshold):
+    Rn = region_embs / np.linalg.norm(region_embs, axis=1, keepdims=True)
+    Tn = text_embs / np.linalg.norm(text_embs, axis=1, keepdims=True)
+    S = Rn @ Tn.T
+    best = S.argmax(axis=1)
+    return [int(b) if s >= threshold else -1 for b, s in zip(best, S.max(axis=1))]
+```
+
+</Solution>
+
+</Exercise>
+
+## Zero-shot or fine-tuned?
+
+A zero-shot detector and a closed-set detector trained on your own labelled data answer different needs.
+
+<Compare title="Zero-shot or a fine-tuned closed-set detector?" options={["Zero-shot (open vocabulary)", "Fine-tuned closed set"]}
+  rows={[["Labelled images needed", "None", "Labelled images of every class"], ["Ready to use", "Today", "After labelling and training"], ["Classes", "Any name you type", "The fixed list it was trained on"], ["Adding a class", "Type a new name", "Label images and train again"], ["Accuracy on your classes", "Lower, and drops for rare classes and unusual images", "Usually higher"], ["Speed", "Grounding DINO and OWL-ViT are slow; YOLO-World runs at video rate on a GPU", "A small YOLO runs fast, even on small hardware"]]}
+  best={[0, 0, 0, 0, 1, 1]} verdict="Start with zero-shot to prototype and to label data; switch to a fine-tuned model when accuracy and speed on a fixed list matter." />
+
+<Cards cols={2}>
+<Card title="Use a zero-shot detector" icon="🔎">
+
+- To prototype: check in an afternoon whether a camera view can show the objects at all.
+- To auto-label a new dataset.
+- When classes are rare or change often, such as a new product range.
+- To search recorded video or photo archives by text.
+
+</Card>
+<Card title="Fine-tune a closed-set detector" icon="🎯">
+
+- When you have, or can make, labelled images of your classes.
+- When you need the best accuracy on a fixed list of classes.
+- When the model must run fast on small hardware.
+- When objects are small, unusual or look like harmless things.
+
+</Card>
+</Cards>
+
+The weapons and abandoned-luggage studies in section 21.8 of lesson 21, [The YOLO family](/lessons/yolo-family), are the second case. Pistols in surveillance video are small, often hidden, and many harmless objects look like them. The weapons study trained YOLOv12s on 26,528 labelled images, added a no_weapon class for look-alikes, and adapted the network to small objects. A zero-shot prompt such as "pistol" cannot learn those look-alikes or the camera angles of one site; labelled data can.
+
+The two approaches work best together. A slow, accurate zero-shot model labels the data, and a fast closed-set model learns from it. This is a form of **distillation**: the small model learns to copy the large one on the classes you need, and then runs at its own speed.
+
+<Steps title="The auto-labelling loop">
+<Step title="Propose">
+
+Run Grounding DINO or YOLO-World over your unlabelled images with your class names. Keep a low threshold, so few objects are missed.
+
+</Step>
+<Step title="Check">
+
+A person accepts, corrects or deletes each box and adds the missed ones. Correcting a box is much faster than drawing it.
+
+</Step>
+<Step title="Train">
+
+<Term id="fine-tuning">Fine-tune</Term> a small closed-set YOLO on the checked labels, starting from COCO weights. This is the <Term id="transfer-learning">transfer learning</Term> of lesson 14, CNN architectures.
+
+</Step>
+<Step title="Repeat">
+
+Let the new model label the next batch of images, and check again. Each round needs fewer corrections.
+
+</Step>
+</Steps>
+
+If you need outlines instead of boxes, **Grounded SAM** passes the boxes of Grounding DINO to <Term id="sam">SAM</Term>, which returns a mask for each. Lesson 24, [Image segmentation](/lessons/image-segmentation), explains SAM and its box prompts.
+
+Whatever you choose, measure it on a test set from your own cameras, with the precision, recall and <Term id="map">mAP</Term> of lesson 20, [Evaluating detectors](/lessons/detection-metrics). A zero-shot model's COCO or LVIS score says little about forklifts in your warehouse at night.
+
+<UseCases title="More places it is used" intro="Where a person names the object, and how fast the answer must come.">
+<UseCase sector="Robotics" icon="🤖" title="Pick up what I name" realtime impact="The robot must see the object while its arm moves.">A person says "the blue mug" and the robot finds it among other objects. A real-time model such as YOLO-World suits the robot's computer; a heavy model such as Grounding DINO is usually too slow there.</UseCase>
+<UseCase sector="Healthcare" icon="🦯" title="Describing surroundings" realtime impact="Useful only if the answer comes while the person is still there.">Accessibility apps let a blind or low-vision person ask a phone camera "where is the door?" or "is there a chair?" and hear where it is.</UseCase>
+<UseCase sector="Security" icon="🧳" title="Search by description" impact="Hours of footage reduced to a short list of moments to review.">After an incident, operators search recorded video for "a person with a red backpack". The results are leads for a person to check, not evidence on their own.</UseCase>
+<UseCase sector="Media" icon="🛡️" title="Content moderation" impact="Flags images for review when the list of banned items changes.">Platforms look for objects described in their rules. New items can be added as text the same day; people review the flagged images.</UseCase>
+</UseCases>
+
+<KeyIdeas>
+
+- A closed-set detector has one learned weight vector per class, fixed at training (80 for COCO). An open-vocabulary detector compares each region embedding with text embeddings of names you type, so new classes need no new training.
+- CLIP (OpenAI, 2021) trained an image encoder and a text encoder on about 400 million image and caption pairs with a contrastive loss: in the $N \times N$ similarity matrix of a batch, the diagonal goes up and the rest goes down. Zero-shot classification is a softmax over cosine similarities divided by a temperature.
+- OWL-ViT gives every Vision Transformer token a box and an embedding; Grounding DINO mixes text and image with cross-attention (52.5 AP zero-shot on COCO); YOLO-World encodes the vocabulary once and runs at YOLO speed (35.4 AP on LVIS at 52 FPS on a V100).
+- Results depend on thresholds and wording: "bag" and "backpack" find different things, rare classes and unusual images (medical, aerial, thermal) are weaker, and look-alikes cause false positives.
+- Use zero-shot models to prototype, search and auto-label; fine-tune a closed-set YOLO when you have labelled data and need the best accuracy and speed. Always measure on your own data.
+
+</KeyIdeas>

@@ -1,0 +1,696 @@
+A model can look excellent in the lab and fail in use. Image models trained on scans from one hospital have done worse on scans from another, partly because they had learned details of the first hospital's images instead of the disease.
+
+A model is only useful if it works on data it has never seen. A model can score almost perfectly on its training data and still predict badly on new examples, because it has memorized the training points, noise included.
+
+## The real goal: new data
+
+<Analogy title="Memorizing old exam answers" icon="📝" limits="A student can also learn the reasons behind the answers. A model has only the examples, so whether it 'understands' shows only in its error on new data.">When you prepare for an exam, you practise on old exam questions. If you memorize the answers to those exact questions, you score 100% on the practice set and still fail the real exam, because the real questions are new.</Analogy>
+
+A model has the same risk. What we care about is <Term id="generalization">generalization</Term>: how well the model does on new data from the same source.
+
+Here is the difference with the 5 houses from lesson 2. A "memorizer" stores every training price and, for a new house, returns the price of the house with the closest area. The line from lesson 3 is $\hat{y} \approx 2.515 x + 31.74$.
+
+Two new houses come in, with made-up true prices. The middle columns show each model's prediction.
+
+| Model | Training MSE | 70 m² (true 215) | 110 m² (true 305) | New MSE |
+|---|---|---|---|---|
+| Memorizer | 0 | 200 | 330 | 425 |
+| Line | 28.4 | 207.8 | 308.4 | 31.7 |
+
+The memorizer is perfect on the houses it has seen and more than 13 times worse on new ones. The line made small errors everywhere, and that is why it works on new houses.
+
+<InShort>A low error on the training data proves little. Only data the model never saw tells you how good it is.</InShort>
+
+To measure generalization, we split the data we have into three parts before training:
+
+<Cards cols={3}>
+<Card title="Training set, 60 to 80%" icon="🏋️">The <Term id="training-set">training set</Term> is what the model learns its weights from.</Card>
+<Card title="Validation set, 10 to 20%" icon="🎛️">You compare models and choose <Term id="hyperparameter">hyperparameters</Term> with the <Term id="validation-set">validation set</Term>, such as the polynomial degree, the learning rate or when to stop training.</Card>
+<Card title="Test set, 10 to 20%" icon="🔒">You use the <Term id="test-set">test set</Term> once, at the very end, to report how well the final model works.</Card>
+</Cards>
+
+<Callout type="warning" title="Never tune on the test set">
+
+If you look at the test error, change something, and look again, the test set has become a second validation set. Its error is no longer an honest estimate.
+
+</Callout>
+
+Why two held-out sets? Every time you use the validation set to make a choice, you tune the model a little towards those particular examples. After 50 choices the validation error is a slightly optimistic estimate. The test set has never influenced any choice, so its error is an honest estimate of the error on new data.
+
+## Underfitting and overfitting
+
+Take some noisy points from a smooth curve and fit a polynomial to them. The degree of the polynomial controls how flexible the model is. The figure fits 10 points with degrees 1, 3 and 9; the demo and the code below use 15 points.
+
+<FitSpectrumDiagram />
+
+<Cards cols={3}>
+<Card title="Degree 1: underfitting" icon="📏">A straight line cannot follow the curve. Both errors are high. This is <Term id="underfitting">underfitting</Term>: the model is too simple for the pattern.</Card>
+<Card title="Degree 3: a good fit" icon="✅">The curve follows the shape of the data and ignores most of the noise. Both errors are low.</Card>
+<Card title="Degree 12: overfitting" icon="〰️">With 13 weights for 15 points, the curve bends to pass near every training point, noise included, and swings between them. The training error is tiny and the validation error is large: this is <Term id="overfitting">overfitting</Term>.</Card>
+</Cards>
+
+<Columns>
+<Column>
+
+<Callout type="math" title="A polynomial model">
+
+A polynomial of degree $d$ predicts
+
+$$
+\hat{y} = w_0 + w_1 x + w_2 x^2 + \dots + w_d x^d
+$$
+
+- $x$ is the input and $\hat{y}$ (y-hat) is the prediction;
+- $w_0, \dots, w_d$ are the $d + 1$ weights that training chooses;
+- we measure the error with the mean squared error, $\text{MSE} = \frac{1}{N} \sum_{i=1}^{N} (\hat{y}_i - y_i)^2$, over the $N$ points of a set.
+
+We compute the MSE twice: on the training set (the points used to fit) and on the validation set (points the fit never saw).
+
+</Callout>
+
+</Column>
+<Column>
+
+The number of weights, here $d + 1$, is one measure of **model complexity**. As complexity grows, the training error keeps going down. The validation error first goes down, then goes up again once the model starts fitting noise.
+
+The best model sits at the bottom of the validation curve, not the training curve. The demo below draws both curves while you change the degree.
+
+</Column>
+</Columns>
+
+### Error against complexity, in numbers
+
+The figure fits every degree from 0 to 12 to one draw of 15 training points and checks it on 30 validation points from the same noisy curve. Each dot is one fitted model.
+
+<ComplexityCurvesDiagram />
+
+Three zones show up:
+
+- **Degrees 0 to 2: underfitting.** Both errors are high, about 0.25 or more, and close together. A line cannot bend like a sine curve.
+- **Degrees 3 to 10: the good range.** The validation error stays between 0.083 and 0.093. The training error keeps creeping down, from 0.078 to 0.050, but that gain is mostly noise, so the validation error does not follow it.
+- **Degrees 11 and 12: overfitting.** The training error drops to 0.032, the best of all, while the validation error jumps to 0.16 and then 1.01, about 12 times its value at degree 5.
+
+Why does the validation error rise? The noise in 15 points is random. A flexible model fits it, and new noise is different, so every bend the model learned from the old noise is a mistake on new points. A second training draw would give a very different degree-12 curve: the "New data" button in the demo shows this.
+
+<Callout type="tip" title="Reading the two errors">
+
+Training error high: the model is too simple, so give it more capacity. Training error low but validation error much higher: it overfits, so regularize or add data. Both low and close: keep it. Always compare with a baseline, such as predicting the mean, which here gives 0.55.
+
+</Callout>
+
+<OverfittingDemo />
+
+<Columns>
+<Column>
+
+<Callout type="exercise" title="Experiments">
+
+1. Set the degree to 1. Are the training and validation errors both high?
+2. Raise the degree one step at a time and watch the error plot. At which degree is the validation error lowest?
+3. Set the highest degree. Compare the training error with the validation error. Which one would fool you?
+4. At the highest degree, press **New data** a few times. How much does the curve change? Do the same at degree 3.
+5. Keep the highest degree and slowly raise the L2 strength. What happens to the curve and to the validation error?
+
+</Callout>
+
+</Column>
+<Column>
+
+<Quiz
+  id="diagnose"
+  question="A model has a training MSE of 0.02 and a validation MSE of 1.40. What is the most likely diagnosis?"
+  options={["Underfitting: the model is too simple", "Overfitting: the model has memorized the training data", "A good fit: the training error is low", "The learning rate is too small"]}
+  answer={1}
+  explanation="A large gap between a low training error and a high validation error is the sign of overfitting. An underfitting model has a high error on both sets."
+/>
+
+</Column>
+</Columns>
+
+<UseCases title="Where overfitting would hurt" intro="In each of these, the data in use differs from the training data, so a model that memorized would fail.">
+<UseCase sector="Healthcare" icon="🏥" title="Models used in many hospitals" impact="A model must be tested on hospitals it never trained on.">Scanners, patients and image settings differ between hospitals. Developers hold back data from whole hospitals as a validation set to see whether the model generalizes.</UseCase>
+<UseCase sector="Finance" icon="📈" title="Trading strategies" impact="A strategy fitted to past prices can lose money from the first day.">With enough rules, a strategy can fit any past price chart, noise included. Testing it on a later period it never saw is the honest check.</UseCase>
+<UseCase sector="Software" icon="📧" title="Spam filters" realtime impact="Must catch tricks that were not in the training data.">Spammers keep changing their wording. A filter that memorized last year's spam misses this year's, so filters are validated on the newest emails and retrained often.</UseCase>
+<UseCase sector="Automotive" icon="🌧️" title="Cameras in all weather" realtime impact="The car meets roads and light it never saw in training.">Perception networks are trained with flipped, cropped, darkened and blurred copies of images, and checked on data from new cities, at night and in rain.</UseCase>
+<UseCase sector="Phones" icon="🎙️" title="Speech recognition" realtime impact="Works for a voice the model has never heard.">Speech models train on many speakers, accents and background noises, so they learn words, not the voices of the people in the training set.</UseCase>
+</UseCases>
+
+The same experiment in Python. It fits degrees 1, 3 and 12 with least squares and prints both errors.
+
+<CodeCell title="polynomial_fit.py">
+
+```python
+import numpy as np
+import matplotlib.pyplot as plt
+
+rng = np.random.default_rng(0)
+
+def true_curve(x):
+    return np.sin(np.pi * x)
+
+# 15 training points and 30 validation points from the same noisy curve
+x_train = np.sort(rng.uniform(-1, 1, 15))
+y_train = true_curve(x_train) + rng.normal(0, 0.25, 15)
+x_val = np.sort(rng.uniform(-1, 1, 30))
+y_val = true_curve(x_val) + rng.normal(0, 0.25, 30)
+
+def features(x, degree):
+    # one column per power: 1, x, x^2, ..., x^degree
+    return np.vander(x, degree + 1, increasing=True)
+
+def fit(x, y, degree):
+    # least squares: the weights with the smallest training MSE
+    w, *_ = np.linalg.lstsq(features(x, degree), y, rcond=None)
+    return w
+
+def mse(x, y, w):
+    return np.mean((features(x, len(w) - 1) @ w - y) ** 2)
+
+x_plot = np.linspace(-1, 1, 300)
+fig, axes = plt.subplots(1, 3, figsize=(12, 3.5), sharey=True)
+for ax, degree in zip(axes, [1, 3, 12]):
+    w = fit(x_train, y_train, degree)
+    print(f"degree {degree:2d}: training MSE = {mse(x_train, y_train, w):.3f}, "
+          f"validation MSE = {mse(x_val, y_val, w):.3f}")
+    ax.scatter(x_train, y_train, label="training")
+    ax.scatter(x_val, y_val, marker="x", alpha=0.6, label="validation")
+    ax.plot(x_plot, features(x_plot, degree) @ w, color="C3", linewidth=2)
+    ax.set_ylim(-2, 2)
+    ax.set_title(f"degree {degree}")
+axes[0].legend()
+plt.tight_layout()
+plt.show()
+```
+
+</CodeCell>
+
+The training errors go down as the degree goes up: degree 12 has the lowest training error of the three. Its validation error is far higher than that of the other two, mostly because of the wild swings near the edges, where the training points are sparse. Change the seed in `default_rng(0)` and run the cell again to see how much of this depends on the particular noise.
+
+## L2 regularization (weight decay)
+
+<Columns>
+<Column>
+
+The wild degree-12 curve needs very large weights: big positive and negative terms that almost cancel at the training points. <Term id="regularization">Regularization</Term> means any change to training that reduces overfitting. L2 regularization does it by making large weights expensive.
+
+</Column>
+<Column>
+
+<Callout type="math" title="Loss with an L2 penalty">
+
+$$
+L_{\text{total}} = L_{\text{data}} + \lambda \sum_{j} w_j^2
+$$
+
+- $L_{\text{data}}$ is the usual loss, for example the MSE on the training set;
+- $\sum_j w_j^2$ is the sum of the squares of all weights;
+- $\lambda$ (lambda) is a hyperparameter that sets how much large weights cost. With $\lambda = 0$ there is no penalty. Usually the bias is left out of the sum.
+
+</Callout>
+
+</Column>
+</Columns>
+
+The effect: the model only keeps a large weight if it lowers the data loss by more than the penalty costs. Small weights give smoother curves, which usually generalize better.
+
+Too much $\lambda$ pushes all weights to 0 and the model underfits. You choose $\lambda$ with the validation set.
+
+<Steps title="Worked example: two models with the same training error">
+<Step title="The data">
+
+Two inputs always have the same value in the training data, $x_1 = x_2 = 1$, and the target is $y = 2$. That happens with two sensors that measure almost the same thing.
+
+</Step>
+<Step title="Two perfect fits">
+
+Model A has the weights $(1, 1)$ and predicts $1 + 1 = 2$. Model B has $(10, -8)$ and predicts $10 - 8 = 2$. Both have training error 0, so the data loss cannot choose between them.
+
+</Step>
+<Step title="The penalty decides">
+
+With $\lambda = 0.1$, A pays $0.1 \cdot (1^2 + 1^2) = 0.2$ and B pays $0.1 \cdot (10^2 + 8^2) = 16.4$. Training with L2 picks A.
+
+</Step>
+<Step title="A new example">
+
+The sensors now disagree a little: $x_1 = 1$, $x_2 = 0.9$. A predicts $1 + 0.9 = 1.9$. B predicts $10 - 7.2 = 2.8$. A small change in the input moves B's answer 9 times as far, because its large weights magnify every difference. That sensitivity is overfitting.
+
+</Step>
+</Steps>
+
+<Callout type="math" title="Why it is called weight decay" wide>
+
+The derivative of $\lambda w_j^2$ is $2 \lambda w_j$, so one gradient descent step with learning rate $\eta$ becomes
+
+$$
+w_j \leftarrow w_j - \eta \left( \frac{\partial L_{\text{data}}}{\partial w_j} + 2 \lambda w_j \right) = (1 - 2 \eta \lambda)\, w_j - \eta \frac{\partial L_{\text{data}}}{\partial w_j}
+$$
+
+Before the usual step, every weight is multiplied by $(1 - 2\eta\lambda)$, a number a little below 1. The weights shrink towards 0 at every step unless the data pushes back. That is why L2 regularization is also called **weight decay**. Some books and libraries write the penalty as $\frac{\lambda}{2} \sum_j w_j^2$, which makes the factor $(1 - \eta\lambda)$; the idea is the same.
+
+For example, with $\eta = 0.1$ and $\lambda = 0.5$ the factor is $1 - 2 \cdot 0.1 \cdot 0.5 = 0.9$. A weight of 3 that the data does not need becomes $2.7$ after one step, and $3 \cdot 0.9^{10} \approx 1.05$ after ten. A weight the data needs gets pushed back up by the data gradient, so it settles where the two forces balance.
+
+</Callout>
+
+<Callout type="warning" title="Standardize the inputs first">
+
+L2 charges every weight the same price. If one input is in metres and another in millimetres, the millimetre input needs a weight 1,000 times smaller for the same effect, so it is barely penalized. Standardize the inputs, as in lesson 2, Data, features and labels, before using L2.
+
+</Callout>
+
+The cell below uses the data and functions from the first cell, so run that one first. It fits the degree-12 polynomial again, now with the L2 penalty, for four values of $\lambda$. For a linear model like this, the best weights have a formula, so no gradient descent is needed.
+
+<CodeCell title="l2_fit.py">
+
+```python
+import numpy as np
+import matplotlib.pyplot as plt
+
+degree = 12
+X = features(x_train, degree)
+N = len(x_train)
+
+fig, axes = plt.subplots(1, 4, figsize=(14, 3.2), sharey=True)
+for ax, lam in zip(axes, [0, 1e-4, 1e-2, 1]):
+    # minimize MSE + lam * (w_1^2 + ... + w_12^2); w_0 (the bias) is not penalized
+    P = lam * np.eye(degree + 1)
+    P[0, 0] = 0
+    w = np.linalg.solve(X.T @ X / N + P, X.T @ y_train / N)
+    print(f"lambda = {lam:<6}: sum of squared weights = {np.sum(w[1:] ** 2):12.1f}, "
+          f"training MSE = {mse(x_train, y_train, w):.3f}, validation MSE = {mse(x_val, y_val, w):.3f}")
+    ax.scatter(x_train, y_train)
+    ax.plot(x_plot, features(x_plot, degree) @ w, color="C3", linewidth=2)
+    ax.set_ylim(-2, 2)
+    ax.set_title(f"degree 12, lambda = {lam}")
+plt.tight_layout()
+plt.show()
+```
+
+</CodeCell>
+
+<Columns>
+<Column>
+
+Even a small penalty such as $\lambda = 0.0001$ shrinks the sum of squared weights from hundreds of millions to a few dozen, and the curve becomes smooth. The training error goes up a little and the validation error drops a lot.
+
+With $\lambda = 1$ the penalty wins: the weights are close to 0, the curve is almost flat, and the model underfits.
+
+</Column>
+<Column>
+
+<Quiz
+  id="choose-lambda"
+  question="You train the same model with 20 different values of the L2 strength λ. Which data should you use to choose the best λ?"
+  options={["The training set", "The validation set", "The test set", "The training and test sets together"]}
+  answer={1}
+  explanation="The training error always prefers λ = 0, because the penalty only makes the training fit worse. The test set must stay unused until the final measurement. Choosing hyperparameters is exactly what the validation set is for."
+/>
+
+</Column>
+</Columns>
+
+<Exercise id="l2-penalty" title="Compute the L2 penalty">
+
+A network stores its weights as a list of numpy arrays, one per layer. Complete `l2_penalty(weights, lam)` so that it returns
+
+$$
+\lambda \sum_j w_j^2
+$$
+
+where the sum runs over every number in every array of the list. It must return a single number. For example, `l2_penalty([np.array([1.0, 2.0])], 0.1)` is $0.1 \cdot (1 + 4) = 0.5$.
+
+<Starter>
+
+```python
+import numpy as np
+
+def l2_penalty(weights, lam):
+    # weights is a list of numpy arrays
+    # your code here
+    return 0
+```
+
+</Starter>
+
+<Tests>
+
+```python
+check(lambda: close(l2_penalty([np.array([1.0, 2.0])], 0.1), 0.5), "l2_penalty([[1, 2]], 0.1) is 0.1 * (1 + 4) = 0.5")
+check(lambda: close(l2_penalty([np.array([-3.0, 4.0])], 1.0), 25.0), "negative weights count too: (-3)^2 + 4^2 = 25")
+check(lambda: close(l2_penalty([np.array([5.0, -7.0])], 0.0), 0.0), "lam = 0 gives 0")
+check(lambda: close(l2_penalty([np.array([[1.0, -1.0], [2.0, 0.0]]), np.array([3.0])], 0.01), 0.15), "a 2x2 array and a 1-element array: 0.01 * (1 + 1 + 4 + 0 + 9) = 0.15")
+```
+
+</Tests>
+
+<Hint>Loop over the arrays in the list and add up `np.sum(w ** 2)` for each one.</Hint>
+
+<Hint>`return lam * sum(np.sum(w ** 2) for w in weights)`</Hint>
+
+<Solution>
+
+```python
+import numpy as np
+
+def l2_penalty(weights, lam):
+    total = 0.0
+    for w in weights:
+        total += np.sum(w ** 2)
+    return lam * total
+```
+
+</Solution>
+
+</Exercise>
+
+## Learning curves and early stopping
+
+<Columns>
+<Column>
+
+A neural network trains in <Term id="epoch">epochs</Term>: one epoch is one pass over the whole training set. After each epoch we can compute the loss on the training set and on the validation set. Plotting both against the epoch number gives the **learning curves**.
+
+A typical picture for a network that is large compared with its data:
+
+- the training loss goes down almost every epoch;
+- the validation loss goes down at first, then flattens, then starts to rise.
+
+The epoch where the validation loss is lowest is the best model. After that point the network is learning noise in the training set. The training curve alone cannot show this: it keeps improving.
+
+**Early stopping** uses the validation curve to stop training. Validation losses are noisy, so we don't stop at the first epoch that is worse. We wait a fixed number of epochs, called the **patience**, for a new best value.
+
+</Column>
+<Column>
+
+<Steps title="Early stopping with patience 3">
+
+<Step title="Start">The validation losses after epochs 0 to 7 are 0.90, 0.70, 0.62, 0.64, 0.61, 0.66, 0.69, 0.72. Remember the best loss so far (0.90 at epoch 0) and a counter of epochs without improvement (0).</Step>
+
+<Step title="Improvements">Epochs 1 and 2 give 0.70 and 0.62. Each is lower than the best so far, so the best becomes epoch 2 and the counter stays at 0. Save a copy of the weights each time the best changes.</Step>
+
+<Step title="A short plateau">Epoch 3 gives 0.64, not lower than 0.62. The counter becomes 1. Epoch 4 gives 0.61, a new best. The best becomes epoch 4 and the counter goes back to 0.</Step>
+
+<Step title="Patience runs out">Epochs 5, 6 and 7 give 0.66, 0.69 and 0.72. None beats 0.61, so the counter becomes 1, 2, then 3. It has reached the patience of 3, so training stops after epoch 7.</Step>
+
+<Step title="Result">The best epoch is 4. Load the weights saved at epoch 4. Training may stop before a later, even lower value, but that is the price of not training forever.</Step>
+
+</Steps>
+
+</Column>
+</Columns>
+
+The animation runs the same example epoch by epoch, next to a training loss that keeps falling.
+
+<EarlyStoppingAnimDiagram />
+
+<Exercise id="best-epoch" title="Early stopping">
+
+Complete `best_epoch(val_losses, patience)`. `val_losses` is a list of validation losses, one per epoch, starting at epoch 0. `patience` is a whole number of at least 1. The list has at least one value.
+
+Walk through the list in order, as in the steps above.
+
+**Start.** Epoch 0 is the best epoch so far, and the counter is 0.
+
+**Each following epoch.** If its loss is **strictly lower** than the best loss so far, it becomes the best epoch and the counter goes back to 0. Otherwise, add 1 to the counter.
+
+**Stop.** As soon as the counter equals `patience`, stop. Don't look at the remaining epochs.
+
+Return the index of the best epoch seen before stopping. If the list ends before the patience runs out, return the best epoch of the whole list.
+
+<Starter>
+
+```python
+def best_epoch(val_losses, patience):
+    # your code here
+    return 0
+```
+
+</Starter>
+
+<Tests>
+
+```python
+check(lambda: best_epoch([1.0, 0.8, 0.6, 0.5], 2) == 3, "a loss that improves every epoch: the best is the last epoch, 3")
+check(lambda: best_epoch([1.0, 0.6, 0.65, 0.62, 0.5, 0.7], 3) == 4, "a plateau of 2 epochs is shorter than patience 3, so the new best at epoch 4 is found")
+check(lambda: best_epoch([1.0, 0.7, 0.8, 0.9, 0.95, 0.6], 3) == 1, "training stops after epoch 4, so the lower value at epoch 5 is never seen: the answer is 1")
+check(lambda: best_epoch([0.5, 0.5, 0.5], 2) == 0, "an equal loss is not an improvement: the answer is 0")
+check(lambda: best_epoch([1.0, 0.9, 0.95, 0.8], 1) == 1, "with patience 1, training stops at the first epoch without improvement")
+```
+
+</Tests>
+
+<Hint>Keep three variables: the best loss so far, the index of the best epoch, and the counter. Loop with `for i in range(1, len(val_losses)):`.</Hint>
+
+<Hint>Inside the loop: if `val_losses[i] < best_loss`, update the best loss and index and set the counter to 0. Otherwise add 1 to the counter and `break` when it equals `patience`.</Hint>
+
+<Solution>
+
+```python
+def best_epoch(val_losses, patience):
+    best_loss = val_losses[0]
+    best_i = 0
+    waited = 0
+    for i in range(1, len(val_losses)):
+        if val_losses[i] < best_loss:
+            best_loss = val_losses[i]
+            best_i = i
+            waited = 0
+        else:
+            waited += 1
+            if waited == patience:
+                break
+    return best_i
+```
+
+</Solution>
+
+</Exercise>
+
+## Dropout
+
+<Columns>
+<Column>
+
+<Term id="dropout">Dropout</Term> is a regularization method for neural networks. During training, each time an example passes through the network, every neuron in a dropout layer is switched off with probability $p$, for example $p = 0.5$. A different random set is switched off for every example and every step.
+
+Why does this help? A neuron can no longer rely on one particular other neuron being there, because that neuron is missing half of the time. The network has to spread what it learns over many neurons, and it cannot build a fragile chain of weights that only fits the training points.
+
+You can also think of it as training many smaller networks that share weights, and averaging them.
+
+</Column>
+<Column>
+
+<Callout type="math" title="Dropout during training">
+
+For each output $h_i$ of a layer, draw a random mask value $m_i$ that is 0 with probability $p$ and 1 with probability $1 - p$. The layer passes on
+
+$$
+\tilde{h}_i = \frac{m_i \, h_i}{1 - p}
+$$
+
+Dividing by $1 - p$ keeps the average output the same: the expected value of $\tilde{h}_i$ is $(1 - p) \cdot \frac{h_i}{1 - p} = h_i$. When the network makes predictions after training, dropout is switched off and $\tilde{h}_i = h_i$.
+
+</Callout>
+
+</Column>
+</Columns>
+
+Here is the formula on 4 numbers. A layer outputs $h = (2, 0.5, 1, 3)$ and $p = 0.5$. In one training step the mask is $m = (1, 0, 1, 0)$: neurons 2 and 4 are off. The layer passes on $(2 \cdot 2, 0, 1 \cdot 2, 0) = (4, 0, 2, 0)$, because the kept values are divided by $1 - p = 0.5$. The next step draws a new mask, and the animation shows three of them.
+
+<DropoutMasksAnimDiagram />
+
+The sums in the three steps are 6, 9 and 11, not 6.5. Each step is noisy on purpose. Over all 16 masks, which are equally likely, the average is exactly 6.5, the sum without dropout. So at test time the layer can pass $h$ unchanged and the next layer sees the same scale it was trained on.
+
+<Callout type="warning" title="Switch dropout off for evaluation">
+
+Forgetting `model.eval()` before measuring the validation or test error is a common bug: the predictions are then random and worse than they should be.
+
+</Callout>
+
+In PyTorch, dropout is one layer. This code needs PyTorch, so it does not run on this page; run it in Colab. `model.train()` and `model.eval()` switch dropout on and off.
+
+```python
+# Runs in Colab (PyTorch is not available in the browser)
+import torch.nn as nn
+
+model = nn.Sequential(
+    nn.Linear(784, 256), nn.ReLU(),
+    nn.Dropout(p=0.5),    # in training, zero about half of the 256 outputs at random
+    nn.Linear(256, 10),
+)
+
+model.train()   # training mode: dropout is active
+model.eval()    # evaluation mode: dropout does nothing
+```
+
+## Batch normalization
+
+Deep networks train faster when the values that flow into each layer keep a stable scale. During training every weight changes at every step, so the outputs of each layer drift, and the next layer keeps chasing a moving target. <Term id="batch-normalization">Batch normalization</Term> (Sergey Ioffe and Christian Szegedy, 2015) puts every channel back on a standard scale, using the numbers of the current mini-batch.
+
+<Columns>
+<Column>
+
+<Callout type="math" title="Batch normalization">
+
+For one channel, take its values $z$ for all examples of the mini-batch. Compute their mean $\mu_B$ and variance $\sigma_B^2$. Then
+
+$$
+\hat{z} = \frac{z - \mu_B}{\sqrt{\sigma_B^2 + \varepsilon}}, \qquad z' = \gamma\, \hat{z} + \beta
+$$
+
+$\hat{z}$ has mean 0 and variance 1 over the batch. $\varepsilon$ is a tiny constant, such as $10^{-5}$, that avoids dividing by zero. $\gamma$ (scale) and $\beta$ (shift) are learned like weights, one pair per channel, so the network can choose the scale that suits the next layer.
+
+</Callout>
+
+</Column>
+<Column>
+
+<Steps title="A mini-batch of 4 values">
+<Step title="Mean and variance">
+
+The values are 2, 4, 6 and 8. Their mean is $\mu_B = 20 / 4 = 5$. Their variance is $\sigma_B^2 = \frac{9 + 1 + 1 + 9}{4} = 5$.
+
+</Step>
+<Step title="Normalize">
+
+$\sqrt{5 + 10^{-5}} \approx 2.236$. So $\hat{z} = \frac{2 - 5}{2.236} \approx -1.342$, and the four values become −1.342, −0.447, 0.447 and 1.342.
+
+</Step>
+<Step title="Scale and shift">
+
+With $\gamma = 2$ and $\beta = 1$: $z' = 2 \cdot (-1.342) + 1 = -1.683$, and the four values become −1.683, 0.106, 1.894 and 3.683.
+
+</Step>
+</Steps>
+
+</Column>
+</Columns>
+
+<BatchNormAnimDiagram />
+
+### Training and testing behave differently
+
+In training, $\mu_B$ and $\sigma_B^2$ come from the current mini-batch. When you use the trained network, you may have a single image, and its prediction must not depend on which other images happen to be in the batch.
+
+So during training the layer also keeps running averages of the means and variances, and at test time it uses those instead. If the running averages ended at mean 5 and variance 5, a single test value of 7 becomes $2 \cdot \frac{7 - 5}{2.236} + 1 \approx 2.789$, whatever else is in the batch.
+
+### Why it helps
+
+Batch normalization keeps the inputs of each layer on a stable scale. That allows higher learning rates, and makes training much faster and less sensitive to the starting weights.
+
+It also regularizes a little, because each example's output depends a little on the random other examples in its batch. It is used in most modern CNNs, usually right after a convolution and before the ReLU. The HOG features of lesson 13, Filters and features, used a similar idea by hand: block normalization.
+
+<CodeCell title="batch_norm.py">
+
+```python
+import numpy as np
+
+def batch_norm(z, gamma, beta, eps=1e-5):
+    mu = z.mean(axis=0)                 # one mean per feature, over the batch
+    var = z.var(axis=0)                 # one variance per feature
+    z_hat = (z - mu) / np.sqrt(var + eps)
+    return gamma * z_hat + beta, mu, var
+
+z = np.array([[2.0], [4.0], [6.0], [8.0]])   # a batch of 4 examples, 1 feature
+out, mu, var = batch_norm(z, gamma=2.0, beta=1.0)
+print("mean", mu, "variance", var)
+print("output", out.ravel().round(3))
+
+# a batch of 64 examples with 3 features on very different scales
+rng = np.random.default_rng(0)
+big = rng.normal(loc=[0, 50, -3], scale=[1, 20, 0.1], size=(64, 3))
+normed, _, _ = batch_norm(big, gamma=1.0, beta=0.0)
+print("means before:", big.mean(axis=0).round(2), " after:", normed.mean(axis=0).round(2))
+print("stds before: ", big.std(axis=0).round(2), " after:", normed.std(axis=0).round(2))
+```
+
+</CodeCell>
+
+In PyTorch, `nn.BatchNorm2d(64)` normalizes the 64 channels of a convolution layer. The same `model.train()` and `model.eval()` from the dropout section switch it between batch statistics and running averages.
+
+<Quiz
+  id="batchnorm-test-time"
+  question="A network with batch normalization is trained. You now classify one single image. Which mean and variance does a batch normalization layer use?"
+  options={["The mean and variance of that one image's values", "The running averages of the mean and variance collected during training", "Mean 0 and variance 1, always", "The mean and variance of the last training mini-batch only"]}
+  answer={1}
+  explanation="At test time the layer uses the running averages it kept during training. Then the prediction for an image does not depend on which other images are in the batch, and it works for a batch of one."
+/>
+
+## More data and data augmentation
+
+<Callout type="tip" title="The most effective cure">
+
+When you can get more real data, it is usually the most effective cure for overfitting.
+
+</Callout>
+
+Overfitting happens when the model has more freedom than the data can pin down. Regularization reduces the freedom; the other way is more data. With 15 points, a degree-12 polynomial can pass near every one of them. With 1,000 points from the same curve, it cannot follow the noise of every point, and its fit gets much closer to the true curve.
+
+When you can't, you can often make more examples from the ones you have. **Data augmentation** applies changes that keep the label the same. Every epoch, the network sees a slightly different version of each image, so it cannot memorize exact pixel values.
+
+<Cards cols={3}>
+<Card title="Photos" icon="🖼️">Flip left to right, crop a slightly different region, rotate by a few degrees, change brightness.</Card>
+<Card title="Audio" icon="🔊">Add a little background noise, shift the start time.</Card>
+<Card title="Keep the label" icon="⚠️">A flipped photo of a cat is still a cat. But a flipped handwritten "2" no longer looks like a 2, and a 6 rotated by 180 degrees becomes a 9.</Card>
+</Cards>
+
+### Which method when
+
+The four methods below all fight overfitting, and you can combine them. Batch normalization is mainly there to make training faster and more stable; its regularizing effect is a small bonus, so it is not a substitute for the others.
+
+<Compare title="Four ways to fight overfitting" options={["L2 (weight decay)", "Dropout", "Early stopping", "Data augmentation"]}
+  rows={[
+    ["What it does", "Adds λ times the sum of squared weights to the loss, so weights shrink", "Switches off random neurons in training", "Keeps the weights from the epoch with the lowest validation loss", "Trains on changed copies of the examples that keep their label"],
+    ["Works for", "Any model with weights", "Neural networks", "Any model trained in steps", "Data with safe changes: images, audio"],
+    ["Extra cost", "Almost none", "Almost none; often more epochs to converge", "None; it can even save time", "More work per epoch to make the copies"],
+    ["What to tune", "λ", "The rate p, often 0.1 to 0.5", "The patience", "Which changes are safe, and how strong"],
+    ["Risk if overdone", "Underfits: weights near 0, a flat curve", "Underfits: too little signal gets through", "Stops too early, before the best epoch", "Changes that break the label, such as a 6 turned into a 9"]
+  ]}
+  best={[-1, 0, 2, -1, -1]}
+  verdict="Early stopping costs nothing, so use it always; add weight decay, dropout in larger networks, and augmentation for images." />
+
+### Recap in numbers
+
+Here is the whole workflow once, on the data of the error-against-complexity figure in section 2: 15 training points and 30 validation points, plus 30 new test points kept aside.
+
+<Steps title="From a first fit to an honest error">
+<Step title="Fit and look at both errors">
+
+Degree 12 without a penalty: training MSE 0.032, validation MSE 1.01. Low training error, much higher validation error: overfitting.
+
+</Step>
+<Step title="Try fixes, judged on the validation set">
+
+A lower degree helps: degree 5 gives a validation MSE of 0.083. Keeping degree 12 with an L2 penalty of $\lambda = 0.001$ gives 0.080, and the sum of the squared weights falls from about 22 million to 14. Larger $\lambda$ goes too far: 0.105 with $\lambda = 0.01$ and 0.414 with $\lambda = 1$.
+
+</Step>
+<Step title="Choose once">
+
+The lowest validation error wins: degree 12 with $\lambda = 0.001$. Every comparison so far used only the training and validation sets.
+
+</Step>
+<Step title="Measure once on the test set">
+
+The chosen model has a test MSE of 0.088. It is a little worse than its validation error of 0.080, as expected: the validation set helped pick it, so its error was slightly optimistic. The unregularized degree-12 fit would have scored 0.202 on the same test points.
+
+</Step>
+</Steps>
+
+<Quiz
+  id="dropout-scale"
+  question="A dropout layer with p = 0.2 keeps a neuron whose output is 4. What value does it pass on during training, and what at test time?"
+  options={["4 in training, 4 at test time", "5 in training, 4 at test time", "3.2 in training, 4 at test time", "5 in training, 5 at test time"]}
+  answer={1}
+  explanation="In training the kept value is divided by 1 − p = 0.8: 4 / 0.8 = 5. That makes up for the 20% of neurons that are off. At test time dropout is off and the value 4 passes unchanged."
+/>
+
+<KeyIdeas>
+
+- The goal is low error on new data. Fit on the training set, make choices with the validation set, and measure once at the end on the test set.
+- Underfitting: both errors are high. Overfitting: the training error is low and the validation error is much higher.
+- Early stopping keeps the weights from the epoch with the lowest validation loss, waiting `patience` epochs for an improvement.
+- L2 regularization adds $\lambda \sum_j w_j^2$ to the loss, which shrinks every weight a little at each step. Dropout randomly switches off neurons during training.
+- Batch normalization rescales each channel to mean 0 and variance 1 over the mini-batch, then applies a learned $\gamma$ and $\beta$. At test time it uses running averages instead of batch statistics. It speeds up training and regularizes a little.
+- More data, real or made by augmentation, is usually the best cure for overfitting.
+
+</KeyIdeas>

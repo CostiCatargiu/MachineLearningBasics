@@ -1,0 +1,431 @@
+When your phone sharpens a photo, cleans the grain out of a night shot or finds the four edges of a receipt you want to scan, it slides a small grid of numbers over millions of pixels. That sliding grid is a convolution, and it is the operation this lesson is about.
+
+A photo has hundreds of thousands of numbers, and a fully connected layer from lesson 8, Multi-layer networks, would need millions of weights to read it. A convolution reads the image through a small window of weights that slides across it. It is the building block of the networks that recognize digits, faces and road signs.
+
+## Why images need a different layer
+
+A small colour photo of 224 × 224 pixels has $224 \cdot 224 \cdot 3 = 150{,}528$ numbers. A fully connected layer with only 1,000 neurons would need **150 million weights**. That layer also ignores something we know about images: nearby pixels belong together, and a cat is a cat wherever it appears in the picture. A <Term id="convolution">**convolutional layer**</Term> uses both facts:
+
+<Cards cols={3}>
+<Card title="Local connections" icon="🔍">Each output looks only at a small patch of the input, for example 3 × 3 pixels.</Card>
+<Card title="Weight sharing" icon="🔁">The same small set of weights, the <Term id="kernel">kernel</Term> or filter, slides over the whole image.</Card>
+<Card title="Few weights" icon="🪶">A 3 × 3 kernel has 9 weights, whatever the size of the image.</Card>
+</Cards>
+
+<InShort>A convolution reuses one small set of weights at every position of the image.</InShort>
+
+Count the weights both ways for that 224 × 224 colour photo. A fully connected layer with 1,000 neurons gives every neuron its own weight for every input number: $150{,}528 \cdot 1{,}000 = 150{,}528{,}000$ weights. A convolutional layer with 16 kernels of size 3 × 3 needs $16 \cdot 3 \cdot 3 \cdot 3 = 432$ weights, because each kernel reads the 3 colour channels (section 5 explains channels), plus one bias per kernel. That is 448 numbers against 150 million, about 336,000 times fewer, and the layer still looks at every pixel.
+
+## The operation
+
+<Columns align="center">
+<Column>
+
+The kernel visits every position where it fits completely inside the image, from left to right and from top to bottom. At each position it produces one number.
+
+The figure below shows one position in detail, with a 3 × 3 kernel that responds to vertical edges: it subtracts the left column of the patch from the right column. The animation after it slides the same kernel over all 16 positions.
+
+<Analogy title="A magnifying glass that only sees one pattern" icon="🔍" limits="A real lens shows you a picture; the kernel gives back a single number per position. And the kernel's weights can be negative, so it can also report the opposite of its pattern, such as a dark-to-bright edge instead of a bright-to-dark one.">Picture a small magnifying glass that you move over a photo, row by row. Through it you can only judge one thing, such as "is there a vertical edge here?", and you write your answer on a grid at the same spot. The grid of answers is the feature map.</Analogy>
+
+</Column>
+<Column>
+
+<Callout type="math" title="2D convolution (as used in deep learning)">
+
+$$
+S[i, j] = \sum_{a=0}^{k-1} \sum_{b=0}^{k-1} I[i + a,\, j + b] \cdot K[a, b]
+$$
+
+Put the kernel $K$ on the image $I$ at position $(i, j)$, multiply the overlapping numbers, and add them up. Then slide one step and repeat. The grid of results $S$ is the <Term id="feature-map">**feature map**</Term>.
+
+</Callout>
+
+</Column>
+</Columns>
+
+<ConvSlideDiagram />
+
+### One output value, cell by cell
+
+Here is the highlighted position of the figure written out. The window's top-left corner sits on row 2, column 2 of the image (counting from 1), so in the formula $i = 1$ and $j = 1$ (Python counts from 0). Each image number is multiplied by the kernel weight at the same spot in the 3 × 3 grid:
+
+| Window row | Image numbers | Kernel weights | Products | Row sum |
+|---|---|---|---|---|
+| top | 1, 1, 3 | −1, 0, 1 | −1, 0, 3 | 2 |
+| middle | 0, 1, 2 | −1, 0, 1 | 0, 0, 2 | 2 |
+| bottom | 1, 0, 3 | −1, 0, 1 | −1, 0, 3 | 2 |
+| | | | **all 9 products** | **6** |
+
+The middle column of the kernel is 0, so the middle column of the patch does not count. What is left is (right column) minus (left column): $(3 + 2 + 3) - (1 + 0 + 1) = 8 - 2 = 6$. A large positive value means "bright on the right, dark on the left here". A flat patch, where both columns are equal, gives 0.
+
+<Callout type="warning" title="Two common slips">
+
+In the formula, $(i, j)$ is the window's top-left corner, but the value describes the pixel at its centre, one row and one column further. And the 9 numbers are multiplied position by position, top-left with top-left. This is not a matrix product.
+
+</Callout>
+
+<ConvAnimDiagram />
+
+<ConvolutionDemo />
+
+<Columns>
+<Column>
+
+<Callout type="exercise" title="Exercises">
+
+1. Use the **Square** image with **Vertical edges**. Where are the output values positive (cyan) and where negative (pink)? Why is the middle zero?
+2. Switch to **Horizontal edges**. Which edges does it find now?
+3. Draw a vertical line on the input by clicking pixels. Which kernel reacts most strongly?
+4. Design your own kernel that detects the **Diagonal** image.
+
+</Callout>
+
+</Column>
+<Column>
+
+<Callout type="info" title="Convolution or correlation?">
+
+Mathematicians flip the kernel before sliding it; the formula above does not flip. Strictly, it is a cross-correlation. Deep learning libraries all call it convolution, and since the kernel is learned, the flip makes no difference.
+
+</Callout>
+
+</Column>
+</Columns>
+
+The edge kernel is only one choice. A kernel with nine equal weights of $\tfrac{1}{9}$ averages each pixel with its eight neighbours, and that is how a camera smooths away sensor noise.
+
+<Steps title="Worked example: a blur removes a speck of noise">
+<Step title="The patch">
+
+You photograph a plain grey wall. Every pixel has brightness 100, except one noisy pixel in the middle with 190. That speck stands out by $190 - 100 = 90$.
+
+</Step>
+<Step title="Multiply and add">
+
+Put the blur kernel on the 3 × 3 patch around the speck: $8 \cdot 100 \cdot \tfrac{1}{9} + 190 \cdot \tfrac{1}{9} = \tfrac{990}{9} = 110$.
+
+</Step>
+<Step title="The speck fades">
+
+The new middle pixel is 110, only 10 brighter than the wall instead of 90.
+
+</Step>
+<Step title="Where the extra brightness went">
+
+Each of the 8 neighbours also has the speck in its window, so each of them becomes 110 too. The 90 extra units are now spread as 10 over 9 pixels, a faint smudge your eye hardly sees.
+
+</Step>
+</Steps>
+
+<UseCases title="Where convolutions work for you" intro="Hand-picked kernels clean and measure images; learned kernels inside CNNs recognize what is in them.">
+<UseCase sector="Phones" icon="📱" title="Photo sharpening and noise removal" realtime impact="Runs on every photo and on the live viewfinder frames.">The camera pipeline applies blur kernels to smooth sensor noise and sharpening kernels to make edges crisper before the photo is saved. The background blur of portrait mode is also a blur applied around the person.</UseCase>
+<UseCase sector="Software" icon="📄" title="Document scanning" realtime impact="A tilted phone photo becomes a flat, readable page.">Scanner apps run edge kernels such as Sobel to find the borders of the page while you hold the phone, then straighten the page. The same edge maps help the text reader separate letters from paper.</UseCase>
+<UseCase sector="Healthcare" icon="🩺" title="Cleaning up medical images" impact="Keeps scans readable when the radiation dose is kept low.">Smoothing kernels reduce the grain in low-dose X-ray and CT images, and edge kernels make the borders of organs and bones easier to see. CNNs built from learned kernels then help flag suspicious spots.</UseCase>
+<UseCase sector="Automotive" icon="🚗" title="Finding lanes and road edges" realtime impact="At 30 frames per second, each frame has about 33 ms.">Driver-assistance cameras run convolutional networks on every frame. Their first layers respond to the bright-to-dark edges of lane markings and curbs, much like the vertical-edge kernel above.</UseCase>
+<UseCase sector="Manufacturing" icon="🏭" title="Scratch and crack inspection" realtime impact="Every part on the belt is checked, not only a sample.">A camera above a conveyor photographs metal sheets or glass panels. An edge kernel turns a thin scratch into a bright line on a dark feature map, which a threshold or a CNN then flags.</UseCase>
+</UseCases>
+
+## The size of the output
+
+<Columns>
+<Column>
+
+For an input of size $n$, kernel size $k$, <Term id="padding">padding</Term> $p$ (zeros added around the border) and <Term id="stride">stride</Term> $s$ (step size):
+
+$$
+n_{\text{out}} = \left\lfloor \frac{n + 2p - k}{s} \right\rfloor + 1
+$$
+
+In the demo $n = 8$, $k = 3$, $p = 0$ and $s = 1$, so $n_{\text{out}} = 6$. In the figure above, $n = 6$ gives $6 - 3 + 1 = 4$.
+
+</Column>
+<Column>
+
+<Quiz
+  question="A 32×32 image goes through a convolution with a 5×5 kernel, no padding and stride 1. What is the size of the feature map?"
+  options={["32×32", "30×30", "28×28", "27×27"]}
+  answer={2}
+  explanation="n_out = (32 + 0 − 5) / 1 + 1 = 28."
+/>
+
+</Column>
+</Columns>
+
+<PadStrideAnimDiagram />
+
+### Where the formula comes from
+
+Look at one row of the image first; the columns work the same way. The window is $k$ pixels wide and starts at the left end. The row, with padding, is $n + 2p$ pixels long, so the window's left end can travel $n + 2p - k$ pixels before the window hits the right end. With steps of $s$ pixels, it makes $\lfloor (n + 2p - k) / s \rfloor$ whole steps. Add 1 for the starting position, and you have $n_{\text{out}}$.
+
+<OutputSizeStripsDiagram />
+
+<Steps title="Two worked cases">
+<Step title="A 7-pixel row, stride 2, no padding">
+
+$n = 7$, $k = 3$, $p = 0$, $s = 2$. The window can travel $7 - 3 = 4$ pixels, which is $4 / 2 = 2$ steps. With the start, that is $2 + 1 = 3$ positions, so a 7 × 7 image gives a 3 × 3 feature map.
+
+</Step>
+<Step title="The same row with padding 1">
+
+Now $p = 1$: the row is $7 + 2 = 9$ cells long and the window can travel $9 - 3 = 6$ cells, which is 3 steps. That gives $3 + 1 = 4$ positions, so the output is 4 × 4. The padding gave the window room for one more step.
+
+</Step>
+<Step title="When the division is not whole">
+
+A 224 × 224 photo, $k = 3$, $p = 1$, $s = 2$: the window can travel $224 + 2 - 3 = 223$ pixels, and $223 / 2 = 111.5$. Only whole steps count, so round down to 111 and add 1: 112. A 112th step would push the window over the edge, so the last column of padding zeros is never used.
+
+</Step>
+</Steps>
+
+<Callout type="tip" title="Why padding 1 for a 3 × 3 kernel">
+
+With stride 1, the output has the input's size when $2p = k - 1$, so $p = (k - 1) / 2$: padding 1 for a 3 × 3 kernel, 2 for 5 × 5, 3 for 7 × 7. That is why odd kernel sizes are the usual choice: an even kernel would need half a pixel of padding.
+
+</Callout>
+
+Here is what common settings do to a 224 × 224 photo:
+
+| Kernel | Padding | Stride | Output | What it is used for |
+|---|---|---|---|---|
+| 3 × 3 | 0 | 1 | 222 × 222 | loses a 1-pixel border |
+| 3 × 3 | 1 | 1 | 224 × 224 | the usual layer: same size in and out |
+| 3 × 3 | 1 | 2 | 112 × 112 | halves the size, like pooling |
+| 7 × 7 | 3 | 2 | 112 × 112 | the first layer of many large CNNs |
+
+<InShort>Padding keeps the border, stride shrinks the output.</InShort>
+
+<Exercise id="output-size" title="Compute the output size">
+
+Complete `output_size(n, k, p=0, s=1)` so that it returns the output size $n_{\text{out}}$ from the formula above, as a whole number. `n` is the input size, `k` the kernel size, `p` the padding and `s` the stride. The brackets $\lfloor \cdot \rfloor$ mean "round down".
+
+<Starter>
+
+```python
+def output_size(n, k, p=0, s=1):
+    # your code here
+    return n
+```
+
+</Starter>
+
+<Tests>
+
+```python
+check(lambda: output_size(32, 5, 0, 1) == 28, "32 pixels, 5x5 kernel, no padding, stride 1: (32 - 5) / 1 + 1 = 28")
+check(lambda: output_size(28, 3, 1, 1) == 28, "padding 1 with a 3x3 kernel keeps the size: 28")
+check(lambda: output_size(7, 3, 0, 2) == 3, "stride 2: (7 - 3) / 2 + 1 = 3")
+check(lambda: output_size(224, 7, 3, 2) == 112, "224 pixels, 7x7 kernel, padding 3, stride 2: floor(223 / 2) + 1 = 112")
+check(lambda: output_size(8, 3) == 6, "the defaults p = 0 and s = 1 work: the demo's 8 pixels give 6")
+```
+
+</Tests>
+
+<Hint>In Python, `//` divides and rounds down: `7 // 2` is 3.</Hint>
+
+<Hint>`return (n + 2 * p - k) // s + 1`</Hint>
+
+<Solution>
+
+```python
+def output_size(n, k, p=0, s=1):
+    return (n + 2 * p - k) // s + 1
+```
+
+</Solution>
+
+</Exercise>
+
+## Edge detection on a real-size image
+
+The cell applies two edge kernels to a 64 × 64 test image: Sobel x finds vertical edges and Sobel y, its transpose, finds horizontal ones. Combining the two gives the edge strength at every pixel.
+
+<CodeCell title="conv2d.py">
+
+```python
+import numpy as np
+import matplotlib.pyplot as plt
+
+# a 64x64 test image: a bright square and a disc
+img = np.zeros((64, 64))
+img[12:30, 10:28] = 1.0
+yy, xx = np.mgrid[:64, :64]
+img[(yy - 44) ** 2 + (xx - 42) ** 2 < 12 ** 2] = 1.0
+
+def conv2d(image, kernel):
+    """'Valid' convolution, exactly the formula above."""
+    kh, kw = kernel.shape
+    H, W = image.shape
+    out = np.zeros((H - kh + 1, W - kw + 1))
+    for i in range(out.shape[0]):
+        for j in range(out.shape[1]):
+            out[i, j] = np.sum(image[i:i+kh, j:j+kw] * kernel)
+    return out
+
+sobel_x = np.array([[-1, 0, 1], [-2, 0, 2], [-1, 0, 1]])
+sobel_y = sobel_x.T
+gx = conv2d(img, sobel_x)
+gy = conv2d(img, sobel_y)
+edges = np.sqrt(gx**2 + gy**2)
+
+fig, axes = plt.subplots(1, 4, figsize=(12, 3))
+titles = ["input", "vertical edges", "horizontal edges", "edge strength"]
+for ax, im, t in zip(axes, [img, gx, gy, edges], titles):
+    ax.imshow(im, cmap="magma")
+    ax.set_title(t)
+    ax.axis("off")
+plt.tight_layout()
+plt.show()
+```
+
+</CodeCell>
+
+<Exercise id="my-conv2d" title="Write the convolution yourself">
+
+Write `my_conv2d(image, kernel)` without using the `conv2d` function from the cell above. `image` is a 2D numpy array of size $H \times W$ and `kernel` a 2D numpy array of size $k_h \times k_w$. Return the "valid" result of the formula $S[i, j] = \sum_a \sum_b I[i + a,\, j + b] \cdot K[a, b]$: the kernel is not flipped, and it only visits positions where it fits completely inside the image. The result has shape $(H - k_h + 1,\; W - k_w + 1)$.
+
+<Starter>
+
+```python
+import numpy as np
+
+def my_conv2d(image, kernel):
+    kh, kw = kernel.shape
+    H, W = image.shape
+    out = np.zeros((H - kh + 1, W - kw + 1))
+    # fill in out[i, j] for every position here
+    return out
+```
+
+</Starter>
+
+<Tests>
+
+```python
+_img3 = np.array([[1.0, 2.0, 3.0], [4.0, 5.0, 6.0], [7.0, 8.0, 9.0]])
+_k2 = np.array([[1.0, 2.0], [3.0, 4.0]])
+_by_hand = np.array([[1*1 + 2*2 + 4*3 + 5*4, 2*1 + 3*2 + 5*3 + 6*4],
+                     [4*1 + 5*2 + 7*3 + 8*4, 5*1 + 6*2 + 8*3 + 9*4]])
+_identity = np.array([[0.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 0.0]])
+_img4 = np.arange(16.0).reshape(4, 4)
+check(lambda: my_conv2d(np.zeros((6, 8)), np.ones((3, 2))).shape == (4, 7), "a 6x8 image and a 3x2 kernel give shape (4, 7)")
+check(lambda: close(my_conv2d(_img4, _identity), _img4[1:3, 1:3]), "a kernel with a single 1 in the middle copies the inner part of the image")
+check(lambda: close(my_conv2d(_img3, _k2), _by_hand), "3x3 image with the 2x2 kernel [[1, 2], [3, 4]] gives [[37, 47], [67, 77]]")
+check(lambda: close(my_conv2d(_img3, np.array([[0.0, 1.0], [0.0, 0.0]])), [[2.0, 3.0], [5.0, 6.0]]), "the kernel is not flipped: [[0, 1], [0, 0]] picks the pixel to the right of each position")
+```
+
+</Tests>
+
+<Hint>Use two loops, `for i in range(out.shape[0])` and `for j in range(out.shape[1])`. The patch under the kernel at position $(i, j)$ is `image[i:i+kh, j:j+kw]`.</Hint>
+
+<Hint>Inside the loops: `out[i, j] = np.sum(image[i:i+kh, j:j+kw] * kernel)`.</Hint>
+
+<Solution>
+
+```python
+import numpy as np
+
+def my_conv2d(image, kernel):
+    kh, kw = kernel.shape
+    H, W = image.shape
+    out = np.zeros((H - kh + 1, W - kw + 1))
+    for i in range(out.shape[0]):
+        for j in range(out.shape[1]):
+            out[i, j] = np.sum(image[i:i+kh, j:j+kw] * kernel)
+    return out
+```
+
+</Solution>
+
+</Exercise>
+
+## From one kernel to a CNN
+
+Here we chose the kernel numbers by hand. In a <Term id="cnn">**CNN**</Term> they are weights, learned with gradient descent. A typical network stacks these stages:
+
+<Cards cols={4}>
+<Card title="1. Convolution" icon="🧮">Many kernels, for example 32, give 32 feature maps.</Card>
+<Card title="2. ReLU" icon="📐">The activation sets negative values to 0.</Card>
+<Card title="3. Pooling" icon="🔽">Keeps the maximum of each 2 × 2 block and halves the size.</Card>
+<Card title="4. Repeat, then classify" icon="🏷️">After a few rounds, a fully connected layer outputs the class.</Card>
+</Cards>
+
+The first layers learn edge detectors much like Sobel. Deeper layers combine them into textures, then parts such as eyes and wheels, then whole objects.
+
+### Several kernels make several channels
+
+One kernel answers one question, such as "is there a vertical edge here?". A layer asks many questions at once: it holds several kernels, and each one slides over the same image and gives its own feature map. The maps are stacked, and each map in the stack is called a <Term id="channel">channel</Term>. The figure uses three hand-made kernels on a 6 × 6 image with a bright 3 × 3 square.
+
+<KernelBankDiagram />
+
+Read the three maps side by side. The vertical-edge map is +3 on the square's left edge and −3 on its right edge. The horizontal-edge map is +3 on the top edge and −3 on the bottom edge. The box-sum map peaks at 9 where the window covers the whole square. Together, the 3 numbers at one spot describe that spot better than any one of them.
+
+A colour photo already has 3 channels: red, green and blue. So a kernel in the first layer is 3 × 3 × 3: it covers the same 3 × 3 spot in all three channels and adds the 27 products into one number. In general, a kernel always spans all the channels of its input, and the number of kernels sets the number of output channels.
+
+<Callout type="math" title="Counting the weights of a layer">
+
+A layer with $C_{\text{in}}$ input channels, $C_{\text{out}}$ kernels of size $k \times k$ and one <Term id="bias">bias</Term> per kernel has
+
+$$
+C_{\text{out}} \cdot (C_{\text{in}} \cdot k \cdot k + 1)
+$$
+
+weights. For 16 kernels of 3 × 3 on an RGB photo: $16 \cdot (3 \cdot 9 + 1) = 448$. The image size does not appear in the formula.
+
+</Callout>
+
+<Steps title="Recap in numbers: the small CNN below, layer by layer">
+<Step title="Input">
+
+A grayscale digit: 28 × 28 × 1 (one channel).
+
+</Step>
+<Step title="Convolution 1: 16 kernels, 3 × 3, padding 1">
+
+Output size $\lfloor (28 + 2 - 3) / 1 \rfloor + 1 = 28$, so 28 × 28 × 16. Weights: $16 \cdot (1 \cdot 9 + 1) = 160$.
+
+</Step>
+<Step title="ReLU, then max pooling 2 × 2">
+
+ReLU keeps the shape. Pooling keeps the largest of each 2 × 2 block: 14 × 14 × 16. Neither has weights.
+
+</Step>
+<Step title="Convolution 2: 32 kernels, 3 × 3, padding 1">
+
+Each kernel now spans 16 channels: $32 \cdot (16 \cdot 9 + 1) = 4{,}640$ weights. Output 14 × 14 × 32, then pooling gives 7 × 7 × 32.
+
+</Step>
+<Step title="Flatten and classify">
+
+$7 \cdot 7 \cdot 32 = 1{,}568$ numbers go into a fully connected layer with 10 outputs: $1{,}568 \cdot 10 + 10 = 15{,}690$ weights. The whole network has $160 + 4{,}640 + 15{,}690 = 20{,}490$ weights.
+
+</Step>
+</Steps>
+
+<Quiz
+  id="conv-channels"
+  question="A layer has 64 kernels of size 3 × 3 and reads an input with 32 channels. How many weights does it have, counting one bias per kernel?"
+  options={["64 · 9 = 576", "64 · (32 · 9 + 1) = 18,496", "32 · 9 + 1 = 289", "It depends on the image size"]}
+  answer={1}
+  explanation="Each kernel spans all 32 input channels: 32 · 9 = 288 weights plus 1 bias. There are 64 kernels: 64 · 289 = 18,496. The image size does not matter, because the same kernels slide over every position."
+/>
+
+```python
+# The same idea in PyTorch (run it in Colab: download a cell as .ipynb, or paste it in)
+import torch.nn as nn
+
+model = nn.Sequential(
+    nn.Conv2d(1, 16, kernel_size=3, padding=1), nn.ReLU(), nn.MaxPool2d(2),   # 28x28 -> 14x14
+    nn.Conv2d(16, 32, kernel_size=3, padding=1), nn.ReLU(), nn.MaxPool2d(2),  # 14x14 -> 7x7
+    nn.Flatten(),
+    nn.Linear(32 * 7 * 7, 10),                                                # 10 digit classes
+)
+```
+
+<KeyIdeas>
+
+- A convolution slides a small kernel over the image. At each position it multiplies the overlapping numbers and adds them up; the grid of results is the feature map.
+- Weight sharing keeps layers small: a 3 × 3 kernel has 9 weights, whatever the size of the image.
+- The output size is $\lfloor (n + 2p - k) / s \rfloor + 1$. Padding keeps the size, a stride of 2 roughly halves it.
+- In a CNN the kernels are learned. The first layers find edges; deeper layers combine them into textures, parts and objects.
+
+</KeyIdeas>

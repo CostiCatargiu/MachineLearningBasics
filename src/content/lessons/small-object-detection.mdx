@@ -1,0 +1,489 @@
+A drone flies 100 m above a forest, looking for a lost hiker. A ceiling camera watches a station hall, where a pistol fills a few dozen pixels. In both frames the thing you care about is a tiny speck, and a detector that scores well on everyday photos can miss it completely. This lesson explains why tiny targets are hard, with numbers, and walks through the remedies, what each one costs and how to choose.
+
+## What counts as small
+
+COCO, the benchmark of lesson 20, Evaluating detectors, sorts objects by their area in pixels. A <Term id="small-object">small object</Term> covers less than $32 \times 32 = 1{,}024$ pixels, a medium one up to $96 \times 96 = 9{,}216$ pixels, and a large one more than that. COCO reports a separate <Term id="ap-small">AP on small objects</Term>, AP_S, for exactly this reason.
+
+<Columns>
+<Column>
+
+Absolute pixels are only half the story. A 30-pixel person is small in a 1920 × 1080 frame, and it becomes a 10-pixel person once that frame is resized to the 640 pixels a detector usually takes. So always ask two questions: how many pixels does the object have in the original image, and how many are left after resizing to the network input?
+
+Here is a worked example for the drone. Suppose each pixel of its camera covers about 10 cm of ground (an example value; it depends on the lens and the height). A hiker seen from above, about 0.5 m across the shoulders and 1.7 m long when lying down, becomes about 5 × 17 pixels: far below COCO's small limit.
+
+</Column>
+<Column>
+
+<Callout type="math" title="Three sizes of the same person">
+
+| Image | Person height |
+|---|---|
+| 1920 × 1080 camera frame | 30 px |
+| resized to 640 × 360 | $30 \times 640 / 1920 = 10$ px |
+| a 640 × 640 crop of the frame | 30 px |
+
+The same object can be small or tiny depending on what you feed the network. Section 22.3 builds on this.
+
+</Callout>
+
+</Column>
+</Columns>
+
+<UseCases title="Where small objects decide the job" intro="Jobs where the target is a few pixels and missing it costs a lot.">
+<UseCase sector="Safety" icon="🚁" title="Search and rescue from drones" realtime impact="A person found in minutes instead of hours.">Drones scan forests, mountains and the sea for missing people. A person may be only a few pixels across, so systems combine high-resolution cameras with tiling or fine feature levels.</UseCase>
+<UseCase sector="Transport" icon="🚦" title="Traffic from high poles" realtime impact="Counts and incidents across a whole junction.">Cameras on tall poles count cars, bikes and pedestrians across a wide area. Vehicles at the far end of the image are small, so the frame is often processed in tiles.</UseCase>
+<UseCase sector="Security" icon="📹" title="Weapons and unattended luggage" realtime impact="An alarm while the person is still in view.">Ceiling cameras look for pistols, knives and bags left behind. The two studies of [section 21.8](/lessons/yolo-family#case-studies-on-small-objects) adapted YOLO for exactly these small targets.</UseCase>
+<UseCase sector="Environment" icon="🛰️" title="Ships and vehicles from satellites" impact="Counts over whole regions without people on site.">Satellite images are tens of thousands of pixels wide, and a ship or car is a few pixels long. They are processed offline in tiles.</UseCase>
+</UseCases>
+
+The gap is large even on COCO. In the DETR paper (Carion and colleagues, 2020), Faster R-CNN with a ResNet-50 FPN backbone reaches an AP of 24.2 on small objects and 52.0 on large ones, on the COCO validation set. DETR itself reaches 20.5 and 61.1. Small objects get less than half the AP of large ones, and the gap is usually larger in surveillance or aerial footage.
+
+<InShort>Small means few pixels in the image the network actually sees: under 32 × 32 by COCO's rule, and much less after resizing.</InShort>
+
+## Why tiny targets are hard
+
+Five things go wrong at once. Each has a number you can compute.
+
+**1. Few pixels.** A 16 × 16 object has 256 pixels. A 640 × 640 input has 409,600, so the object is $256 / 409{,}600 = 0.0625\%$ of the image. Its whole appearance, a pistol's grip or a hiker's jacket, fits in a few pixels that blur, noise and compression also share.
+
+**2. Strides throw detail away.** A detector's <Term id="feature-map">feature maps</Term> shrink the image by a <Term id="stride">stride</Term> of 8, 16 or 32 (lesson 12, Convolutions, and lesson 14, CNN architectures). For a 640 input, the P3, P4 and P5 levels of a YOLO are grids of 80, 40 and 20 cells (lesson 21, The YOLO family). A 16-pixel object covers 2 × 2 cells at stride 8, one cell at stride 16, and half a cell at stride 32, where it is mixed with the background around it.
+
+**3. Few positive points.** During training, <Term id="label-assignment">label assignment</Term> picks prediction points inside a box as positives (lesson 18, One-stage detectors). A 16 × 16 box contains about 4 points at stride 8 and 1 at stride 16. A 200 × 200 box contains about 625 and 144. The small object gets far fewer chances to be learned.
+
+<StrideLossAnimDiagram />
+
+**4. IoU is unforgiving.** The same few-pixel error is a large part of a small box, so its <Term id="iou">IoU</Term> drops fast (worked numbers below).
+
+**5. Little context and many look-alikes.** At 16 pixels a pistol, a phone and a stapler look alike, and the scene around them gives few clues. Small objects are also rare in many datasets: in the weapons study of [section 21.8](/lessons/yolo-family#case-studies-on-small-objects), only 8.3 % of the boxes are small. Training then spends most of its effort on the large ones.
+
+<ShrinkingObjectDemo />
+
+Move the size slider down to 16 pixels and look at the stride-32 panel: the object is a faint smudge in one cell, with no anchor point inside the box. Then move the shift slider. A 4-pixel error that a 128-pixel box hardly notices fails the 0.75 threshold for the 16-pixel box.
+
+<Columns>
+<Column>
+
+<Callout type="math" title="IoU after a shift">
+
+Two squares of side $S$, one shifted sideways by $d$ pixels, overlap in a $(S - d) \times S$ rectangle. So
+
+$$
+\text{IoU} = \frac{(S - d) S}{2S^2 - (S - d) S} = \frac{S - d}{S + d}.
+$$
+
+- $S = 16$, $d = 4$: $\dfrac{12 \cdot 16}{2 \cdot 256 - 12 \cdot 16} = \dfrac{192}{320} = 0.6$.
+- $S = 128$, $d = 4$: $\dfrac{124}{132} = 0.939$.
+
+</Callout>
+
+</Column>
+<Column>
+
+The 4-pixel error passes IoU 0.5 for both boxes, but at 0.75 (part of COCO's AP) it fails for the small box only.
+
+Solve $\frac{S - d}{S + d} = 0.75$ for $d$: $d = S / 7$. A 16-pixel box tolerates only $16 / 7 = 2.3$ pixels of error, a 128-pixel box 18.3 pixels. At IoU 0.5, $d = S / 3$: 5.3 pixels for the small box.
+
+This also hurts training. The task-aligned assigner of [section 21.4](/lessons/yolo-family#who-learns-which-object) raises the IoU to a power $\beta$, so small boxes with their lower IoUs get even less weight.
+
+</Column>
+</Columns>
+
+<CodeCell title="iou_after_shift.py">
+
+```python
+import numpy as np
+import matplotlib.pyplot as plt
+
+def box_iou(a, b):
+    # boxes as (x1, y1, x2, y2), as in lesson 16
+    w = max(0, min(a[2], b[2]) - max(a[0], b[0]))
+    h = max(0, min(a[3], b[3]) - max(a[1], b[1]))
+    inter = w * h
+    area = lambda r: (r[2] - r[0]) * (r[3] - r[1])
+    return inter / (area(a) + area(b) - inter)
+
+for size in [16, 32, 128]:
+    true = (100, 100, 100 + size, 100 + size)
+    pred = (104, 100, 104 + size, 100 + size)      # the same box, 4 pixels to the right
+    print(f"side {size:>3} px: IoU after a 4-pixel shift = {box_iou(true, pred):.3f}")
+
+shifts = np.arange(0, 17)
+for size in [16, 32, 128]:
+    ious = [box_iou((0, 0, size, size), (d, 0, d + size, size)) for d in shifts]
+    plt.plot(shifts, ious, marker="o", label=f"{size} px box")
+plt.axhline(0.75, color="gray", ls="--")
+plt.axhline(0.5, color="gray", ls=":")
+plt.xlabel("shift in pixels")
+plt.ylabel("IoU")
+plt.legend()
+plt.show()
+```
+
+</CodeCell>
+
+The same counting works for prediction points. A point counts if its cell centre, at $(i + 0.5) \cdot s$ for stride $s$, falls inside the box.
+
+<CodeCell title="points_inside_a_box.py">
+
+```python
+import numpy as np
+
+def points_inside(x0, x1, stride, image=640):
+    # cell centres along one axis that fall strictly inside [x0, x1)
+    centres = (np.arange(image // stride) + 0.5) * stride
+    return int(np.sum((centres > x0) & (centres < x1)))
+
+for side, x0 in [(16, 320), (200, 224)]:
+    counts = {s: points_inside(x0, x0 + side, s) ** 2 for s in [4, 8, 16, 32]}
+    print(f"{side:>3} px box: points per stride {counts}")
+```
+
+</CodeCell>
+
+<InShort>A small object has few pixels, shrinks to less than a cell in the deep layers, gets few positive points, loses IoU with every pixel of error, and is rare in the data.</InShort>
+
+<Exercise id="small-shifted-iou" title="IoU of a shifted square">
+
+Write `shifted_iou(size, shift)`. It takes the side `size` of a square box (in pixels, greater than 0) and a horizontal shift `shift` (at least 0). It returns the IoU of the box with a copy of itself moved `shift` pixels to the right, as a float. When `shift` is at least `size`, the boxes do not overlap: return `0.0`.
+
+<Starter>
+
+```python
+def shifted_iou(size, shift):
+    # overlap: (size - shift) x size; union: two areas minus the overlap
+    return 1.0
+```
+
+</Starter>
+
+<Tests>
+
+```python
+check(lambda: close(shifted_iou(16, 4), 0.6), "a 16-pixel box shifted by 4 has IoU 0.6")
+check(lambda: close(shifted_iou(128, 4), 124 / 132), "a 128-pixel box shifted by 4 has IoU 124/132, about 0.939")
+check(lambda: close(shifted_iou(10, 0), 1.0), "no shift gives IoU 1")
+check(lambda: close(shifted_iou(16, 16), 0.0) and close(shifted_iou(16, 20), 0.0), "a shift of at least the side gives 0.0")
+check(lambda: close(shifted_iou(30, 10), 0.5), "a 30-pixel box shifted by 10 has IoU 0.5")
+```
+
+</Tests>
+
+<Hint>The overlap is a rectangle of `size - shift` by `size`. The union is the two box areas minus the overlap.</Hint>
+
+<Hint>This simplifies to `(size - shift) / (size + shift)` while `shift` is less than `size`.</Hint>
+
+<Solution>
+
+```python
+def shifted_iou(size, shift):
+    if shift >= size:
+        return 0.0
+    inter = (size - shift) * size
+    return inter / (2 * size * size - inter)
+```
+
+</Solution>
+
+</Exercise>
+
+<Quiz id="small-why-iou" question="A detector places a 16 × 16 box 4 pixels to the right of the true 16 × 16 box. What is the IoU, and does it count as correct at IoU 0.75?" options={["0.94, correct at 0.75", "0.75, exactly at the limit", "0.6, wrong at 0.75 but correct at 0.5", "0.25, wrong at both"]} answer={2} explanation="The overlap is 12 × 16 = 192 pixels and the union 2 × 256 − 192 = 320, so IoU = 0.6. It passes the 0.5 threshold and fails 0.75. The same shift on a 128-pixel box gives 0.94." />
+
+## Seeing more pixels
+
+The simplest fix is to give the network more pixels of the object. There are three ways: a bigger input, cutting the image into tiles, or enlarging the image with super-resolution.
+
+<Analogy title="Reading a licence plate across a car park" icon="🚗" limits="Walking closer is free for you; for the network every extra pixel or tile costs computation, and walking closer also cuts off the rest of the car park.">From 50 metres away you see that there is a plate but cannot read it. You walk closer, or take out binoculars, and the same plate now covers more of your view. A higher input resolution and tiling both "walk closer": the plate gets more pixels.</Analogy>
+
+**Higher input resolution.** Set the input to 1280 instead of 640, and every object doubles in width and height. The cost grows with the area: $1280^2 / 640^2 = 4$ times the pixels, so about 4 times the computation and memory, and 33,600 prediction points instead of 8,400. Train the model at the size you deploy it with, otherwise its learned object sizes no longer match.
+
+**Tiling.** <Term id="tiling">Tiling</Term> cuts a large image into overlapping tiles, each the size of the network input, and runs the detector on every tile. Nothing is shrunk, so a 30-pixel person stays 30 pixels. <Term id="sahi">SAHI</Term>, slicing aided hyper inference (Akyon and colleagues, 2022), packages the recipe: slice, predict on each slice and, by default, also on the whole image for the large objects, then shift every box back to frame coordinates and merge the duplicates.
+
+<TilingAnimDiagram />
+
+<TilingDemo />
+
+Start with tiles of 640 and 20 % overlap. The 1920 × 1080 frame needs 4 × 2 = 8 tiles, plus one run on the full image: 9 runs instead of 1. With the example latency of 8 ms per run, that is 72 ms, more than twice a 33 ms frame budget at 30 frames per second. The tiles find 45 of the 52 objects; the full frame alone finds 2, the two trucks.
+
+Now turn the overlap to 0: only 3 × 2 tiles are needed, but 4 objects on the tile borders are cut, and the teaching rule loses all 4. Then go back to 20 %, choose tiles of 320, and press "After merging": plain NMS by IoU leaves 58 boxes for 52 objects, and switching the rule to intersection over the smaller box leaves exactly 52.
+
+<Columns>
+<Column>
+
+Tiling has three costs:
+
+- **Time.** The cost is the number of runs. A 3840 × 2160 frame needs 8 × 4 = 32 tiles of 640 at 20 % overlap.
+- **Borders.** An object cut by a tile edge is seen only partly. Overlap fixes most of these, but an object in the overlap is detected twice.
+- **Merging.** The duplicates must be merged. Two halves of one car have a low IoU with each other, so plain <Term id="nms">NMS</Term> keeps both. SAHI's default merge measures the intersection over the smaller box (IOS) instead, for this reason.
+
+</Column>
+<Column>
+
+<Callout type="math" title="Where the tiles start">
+
+With tile size $t$ and overlap $o$ pixels, tiles start every $t - o$ pixels. The last tile is moved back so that it ends exactly at the image edge.
+
+For a 1920-pixel width, $t = 640$, $o = 128$: starts at 0, 512, 1024, and the next one, 1536, would end at 2176, past the edge. So the last tile starts at $1920 - 640 = 1280$: 4 tiles.
+
+For a height of 1080: 0, then 440. Total: $4 \times 2 = 8$ tiles.
+
+</Callout>
+
+</Column>
+</Columns>
+
+<CodeCell title="tile_grid.py">
+
+```python
+import math
+
+def tiles_along(length, tile, overlap):
+    # how many tiles cover one axis; the last one is moved back to end at the edge
+    if length <= tile:
+        return 1
+    return math.ceil((length - tile) / (tile - overlap)) + 1
+
+run_ms, budget_ms = 8, 1000 / 30           # example latency per run; 30 frames per second
+for W, H in [(1920, 1080), (3840, 2160)]:
+    for tile in [320, 512, 640]:
+        overlap = int(0.2 * tile)
+        n = tiles_along(W, tile, overlap) * tiles_along(H, tile, overlap)
+        t = (n + 1) * run_ms               # + 1 run on the full image
+        print(f"{W}x{H}, tiles of {tile}: {n:>3} tiles, {t:>4} ms", "fits" if t <= budget_ms else "too slow")
+
+person = 30
+print("person after resizing a 1920 frame to 640:", person * 640 / 1920, "px; inside a tile:", person, "px")
+```
+
+</CodeCell>
+
+**Super-resolution.** A super-resolution network enlarges the image before detection, guessing the missing detail. It can help a detector on very small objects, but it adds a second network to run, and it invents texture: what it adds is a plausible guess, not a measurement, so it can create a false weapon or erase a real crack.
+
+<InShort>More input pixels help every small object but cost the square of the scale; tiling keeps the original pixels at the cost of one run per tile and a merge step.</InShort>
+
+<Exercise id="small-tile-starts" title="Where the tiles start">
+
+Write `tile_starts(length, tile, overlap)`. It returns a list of the start coordinates of the tiles along one axis of an image `length` pixels long, for tiles of `tile` pixels with `overlap` pixels of overlap (`0 <= overlap < tile`). The rule:
+
+- If `length <= tile`, return `[0]`.
+- Otherwise the starts are 0, `step`, 2 · `step`, and so on, with `step = tile - overlap`, as long as the tile still ends inside the image (start + `tile` at most `length`).
+- If the last of these tiles does not end exactly at `length`, add one more start, `length - tile`, so that the last tile ends at the image edge.
+
+For example, `tile_starts(1920, 640, 128)` returns `[0, 512, 1024, 1280]`.
+
+<Starter>
+
+```python
+def tile_starts(length, tile, overlap):
+    step = tile - overlap
+    return list(range(0, length, step))
+```
+
+</Starter>
+
+<Tests>
+
+```python
+check(lambda: tile_starts(1920, 640, 128) == [0, 512, 1024, 1280], "1920 px, tiles of 640, overlap 128 gives [0, 512, 1024, 1280]")
+check(lambda: tile_starts(1080, 640, 128) == [0, 440], "1080 px, tiles of 640, overlap 128 gives [0, 440]")
+check(lambda: tile_starts(1280, 640, 0) == [0, 640], "steps that land on the edge add no extra tile: [0, 640]")
+check(lambda: tile_starts(500, 640, 64) == [0], "an image no longer than one tile gives [0]")
+check(lambda: tile_starts(1000, 400, 100) == [0, 300, 600], "1000 px, tiles of 400, overlap 100 gives [0, 300, 600]")
+```
+
+</Tests>
+
+<Hint>Collect the starts with `range(0, length - tile + 1, step)`: those are exactly the tiles that end inside the image.</Hint>
+
+<Hint>Then compare the end of the last tile, `starts[-1] + tile`, with `length`, and append `length - tile` if it falls short.</Hint>
+
+<Solution>
+
+```python
+def tile_starts(length, tile, overlap):
+    if length <= tile:
+        return [0]
+    step = tile - overlap
+    starts = list(range(0, length - tile + 1, step))
+    if starts[-1] + tile < length:
+        starts.append(length - tile)
+    return starts
+```
+
+</Solution>
+
+</Exercise>
+
+<Quiz id="small-tiling-cost" question="You cut a 1920 × 1080 frame into 640 × 640 tiles with 128 pixels of overlap and also run the model once on the full frame. One run takes 8 ms (an example value). How long does one frame take?" options={["8 ms", "24 ms", "72 ms", "128 ms"]} answer={2} explanation="The tiles start at x = 0, 512, 1024, 1280 and y = 0, 440, so 4 × 2 = 8 tiles. With the full-frame run that is 9 runs × 8 ms = 72 ms, too slow for 30 frames per second (33 ms)." />
+
+## Better features for small objects
+
+Instead of feeding more pixels, you can change the network so that small objects keep their detail inside it.
+
+**Feature pyramids.** The deep levels know what things are but have lost where the fine edges are; the shallow levels keep the edges but understand little. A <Term id="fpn">feature pyramid network</Term> (FPN, Lin and colleagues, 2017) adds the deep meaning back into the fine levels, top-down. PANet (2018) adds a second, bottom-up path. Lesson 17, Two-stage detectors, and the neck of lesson 21 show both.
+
+**An extra P2 level.** The usual next step adds a fourth head at stride 4: for a 640 input, a 160 × 160 map with 25,600 points. Every object gets 4 times as many points as on P3. In the luggage study of [section 21.8](/lessons/yolo-family#case-studies-on-small-objects), P2 raised the points that cover a small bag from about 13 to about 52.
+
+<Columns>
+<Column>
+
+P2 is not free. It adds 25,600 points to the 8,400 of P3 to P5, so the head now scores $34{,}000 / 8{,}400 \approx 4$ times as many points, and the stride-4 maps are the largest in the network, so they take the most memory.
+
+And it does not always help. The weapons study found no consistent gain from P2 and dropped it, while the luggage study needed it in both models. Only 8.3 % of the weapon boxes are small, against 75 % small or medium for luggage. The right head depends on the distribution of sizes in your data.
+
+</Column>
+<Column>
+
+<Callout type="math" title="Points per level for a 640 × 640 input">
+
+| Level | Stride | Grid | Points |
+|---|---|---|---|
+| P2 | 4 | 160 × 160 | 25,600 |
+| P3 | 8 | 80 × 80 | 6,400 |
+| P4 | 16 | 40 × 40 | 1,600 |
+| P5 | 32 | 20 × 20 | 400 |
+
+A 16 × 16 box aligned with the cells holds 16 points on P2, 4 on P3, 1 on P4 and none on P5.
+
+</Callout>
+
+</Column>
+</Columns>
+
+**Context modules.** Because a tiny object carries little information, the surroundings matter: a long gun in a hand, a boat on water. Dilated convolutions, which spread a 3 × 3 kernel's taps apart, and large kernels widen the <Term id="receptive-field">receptive field</Term> at little cost. Attention and global-context blocks look at the whole image. The weapons study added a global-context block to every level, and its no_weapon class of look-alikes gained the most.
+
+**Keep the fine detail.** Some backbones downsample hard in the first layers, for example a 7 × 7 convolution with stride 2 followed by pooling. A gentler start keeps more of a small object. A space-to-depth layer is one option: it moves each 2 × 2 block of pixels into 4 channels, so the map gets smaller without dropping any values.
+
+<InShort>Feature pyramids and a P2 level give small objects finer maps and more prediction points; P2 costs about 4 times the head's points and pays off only when small objects are common.</InShort>
+
+## Better training for small objects
+
+The network can also learn small objects better without seeing more pixels. Four levers change what training pays attention to.
+
+<Cards cols={2}>
+<Card title="Label assignment" icon="🎯">The <Term id="task-aligned-assigner">task-aligned assigner</Term> of section 21.4 scores points with $t = s^\alpha u^\beta$ and keeps the top $k$. A larger $k$ gives small objects more positives; a smaller $\beta$ stops their low IoUs from being raised to the sixth power. The weapons study used $k = 13$ and $\alpha, \beta = 0.7, 4.0$; the luggage study lowered $\beta$ from 6 to 1 in YOLO26s.</Card>
+<Card title="Loss weighting by size" icon="⚖️">Large objects give larger gradients and dominate. The weapons study weights each positive by the inverse of its box area at the start of training and evens the weights out towards the end: a curriculum. The formula is in [section 21.8](/lessons/yolo-family#case-studies-on-small-objects).</Card>
+<Card title="Augmentation" icon="🧩"><Term id="augmentation">Augmentation</Term> adds examples. Copy-paste puts extra small objects into other images. <Term id="mosaic">Mosaic</Term> (lesson 21) scales four images down into one, which creates many small objects. Scale jitter trains at random sizes.</Card>
+<Card title="Anchor sizes from your data" icon="📐">Detectors with <Term id="anchor-box">anchor boxes</Term> need anchor sizes that match your objects. YOLOv2 picked them with k-means on the widths and heights of the training boxes (k-means is in lesson 5, Classic classifiers).</Card>
+</Cards>
+
+<Callout type="warning" title="Fake small objects">
+
+Shrinking a large object makes a small one that is too clean. A real distant car is blurred by the lens, haze and compression; a shrunk close-up car keeps sharp edges. Mix real small examples into training, and check AP on real small objects, not on shrunk ones.
+
+</Callout>
+
+**IoU variants for tiny boxes.** Because IoU drops so fast for small boxes, some methods measure box similarity differently. The normalized Wasserstein distance (NWD), proposed for tiny objects, treats each box as a 2D Gaussian blob and compares the two blobs, so a box that is a few pixels off still gets a smooth, non-zero similarity even when the boxes do not overlap.
+
+The case studies are a warning against copying recipes. On the weapons data, the curriculum loss with the new assigner settings, plus light head modules, raised small-object mAP@50 from 0.640 to 0.708. In the luggage study, each change that helped one YOLO generation moved the other by about the noise level of 0.7 %, because YOLO26 has no <Term id="dfl">DFL</Term> and no NMS. [section 21.8](/lessons/yolo-family#case-studies-on-small-objects) shows the details.
+
+<InShort>Give small objects more positive points, more weight in the loss and more (real) examples, and test each change again on your model generation.</InShort>
+
+## Evaluating and choosing
+
+A remedy is only worth its cost if you can measure its effect on the objects you care about. Four habits make the measurement honest:
+
+- **Report AP on small objects separately** (AP_S, lesson 20). The overall AP can rise while small objects get worse.
+- **Test at the deployment size.** If the camera gives 1920 × 1080 and the model runs at 640, evaluate exactly that, including the resize.
+- **Split video by scene.** Neighbouring frames are near-copies; see the "Video frames leak" note in [section 21.8](/lessons/yolo-family#case-studies-on-small-objects).
+- **Measure time on the real device.** A remedy that misses the frame budget is not a remedy (lesson 19, Choosing a detector).
+
+<Compare title="Remedies for small objects" options={["Higher input resolution", "Tiling / SAHI", "Extra P2 level", "Assignment and loss tuning", "Super-resolution"]}
+  rows={[["What it does", "Enlarges the whole image, for example 640 to 1280", "Runs the model on overlapping crops at full resolution", "Adds a stride-4 head", "Gives small objects more positives and weight in training", "A second network enlarges the image first"], ["Gain on small objects", "Large", "Large, most for very large images", "Medium, when small objects are common", "Small to medium", "Uncertain"], ["Cost in speed", "About 4 times for 2 times the side", "One run per tile, for example 9 times", "Head scores about 4 times the points", "None at inference", "A second network per frame"], ["Cost in memory", "About 4 times", "One tile at a time, low", "Largest maps in the network", "None", "Large images in memory"], ["Needs retraining?", "Better with it", "No", "Yes", "Yes", "Not the detector"], ["Main drawback", "Slow on edge devices", "Duplicates and cut objects at tile borders", "No gain when small objects are rare", "Effects do not transfer between generations", "Invents texture"], ["Typical use", "Server GPUs, medium images", "Offline aerial and satellite images", "Data where most objects are small", "Any training run", "Rarely, offline"]]}
+  best={[-1, 1, 3, 3, 1, -1, -1]} verdict="Start with training changes, which cost nothing at run time; add pixels with resolution or tiles only as far as the time budget allows." />
+
+<SmallObjectStrategyDemo />
+
+Try the four example jobs. The drone and the satellite jobs, with very large images and objects of a few pixels, rank tiling first. The ceiling camera, which must run at 25 to 30 frames per second, ranks the training changes first, as the weapons study did.
+
+### Measure it yourself
+
+The next two blocks need PyTorch, so they run in Google Colab, not on this page. Open the lesson's notebook with the Colab button. The first compares a YOLO model at input sizes 640 and 1280 on an aerial photo with many small cars.
+
+```python
+!pip install -q ultralytics
+```
+
+```python
+from ultralytics import YOLO
+import urllib.request
+import matplotlib.pyplot as plt
+
+url = "https://raw.githubusercontent.com/obss/sahi/main/demo/demo_data/small-vehicles1.jpeg"
+urllib.request.urlretrieve(url, "cars.jpg")      # aerial photo with many small cars
+
+model = YOLO("yolo11n.pt")                        # pretrained nano model, 80 COCO classes
+model.predict("cars.jpg", imgsz=640, verbose=False)   # warm-up run, not timed
+
+for size in [640, 1280]:
+    r = model.predict("cars.jpg", imgsz=size, verbose=False)[0]
+    print(f"imgsz={size}: {len(r.boxes)} detections, {r.speed['inference']:.1f} ms inference")
+
+plt.figure(figsize=(12, 7))
+plt.imshow(r.plot()[:, :, ::-1])                  # the 1280 result; plot() returns BGR, so flip to RGB
+plt.axis("off")
+plt.show()
+```
+
+The second runs the same model with SAHI, in slices of 512 × 512 with 20 % overlap, and compares it with one run on the whole image.
+
+```python
+!pip install -q sahi ultralytics
+# Runs in Google Colab: sliced inference with SAHI
+import urllib.request
+import matplotlib.pyplot as plt
+from sahi import AutoDetectionModel
+from sahi.predict import get_prediction, get_sliced_prediction
+
+url = "https://raw.githubusercontent.com/obss/sahi/main/demo/demo_data/small-vehicles1.jpeg"
+urllib.request.urlretrieve(url, "cars.jpg")
+
+# Current SAHI versions use model_type="ultralytics"; older ones used "yolov8" for the same models.
+model = AutoDetectionModel.from_pretrained(
+    model_type="ultralytics",
+    model_path="yolo11n.pt",
+    confidence_threshold=0.3,
+)
+
+whole = get_prediction("cars.jpg", model)
+sliced = get_sliced_prediction(
+    "cars.jpg", model,
+    slice_height=512, slice_width=512,
+    overlap_height_ratio=0.2, overlap_width_ratio=0.2,
+)
+print("one run on the whole image:", len(whole.object_prediction_list), "objects")
+print("sliced inference:", len(sliced.object_prediction_list), "objects")
+
+sliced.export_visuals(export_dir="outputs/")      # writes outputs/prediction_visual.png
+plt.figure(figsize=(12, 7))
+plt.imshow(plt.imread("outputs/prediction_visual.png"))
+plt.axis("off")
+plt.show()
+```
+
+## Open problems
+
+Small object detection is far from solved. These are the main open questions:
+
+- **Using time.** Most detectors look at one video frame at a time. A tiny object that is hard to see in one frame is often clear across several, so tracking and combining features from neighbouring frames can help, at the cost of latency and memory.
+- **Domain shift.** A model trained on daylight images fails on thermal or night images, and one trained on ground-level photos fails on aerial views. Small objects suffer most, because they have the least signal to begin with.
+- **Labelling cost.** Drawing a box on a 10-pixel object is slow and error-prone. A 2-pixel labelling error is already a large part of the box, so the labels themselves limit the IoU.
+- **Edge devices.** Drones and cameras have small processors. Tiling and high resolution multiply the cost exactly where the budget is smallest.
+- **Transformer detectors.** DETR was clearly weaker on small objects than Faster R-CNN with FPN (AP_S 20.5 against 24.2 in its paper), because it looked only at the stride-32 map. Later versions such as Deformable DETR added multi-scale features, which helps small objects.
+- **Open vocabulary.** Models that detect from a text prompt (lesson 25, Zero-shot detection) are trained mostly on everyday photos, and a prompt such as "pistol" cannot teach them what a pistol looks like at 15 pixels from a ceiling.
+
+<UseCases title="More places to meet them" intro="Small targets on production lines, in clinics and on the pitch.">
+<UseCase sector="Manufacturing" icon="🔌" title="Wafer and circuit board defects" realtime impact="A faulty board stopped before it is shipped.">Cameras on a production line look for scratches, particles and missing solder joints that cover a few pixels of a high-resolution image.</UseCase>
+<UseCase sector="Healthcare" icon="🩺" title="Small lesions, cells and polyps" impact="A second pair of eyes for the doctor.">Detectors mark small lesions in scans, cells in microscope images and polyps in endoscopy video. They support the doctor, who makes the decision.</UseCase>
+<UseCase sector="Sports" icon="⚽" title="Ball tracking" realtime impact="Statistics and replays as the game happens.">The ball is a few pixels wide in a wide shot of the pitch. Systems combine detection with tracking over frames to follow it.</UseCase>
+<UseCase sector="Environment" icon="🦌" title="Wildlife counts from the air" impact="Surveys of large areas with less disturbance.">Animals in aerial images are counted by detectors, with tiling for the large images and a person checking the hard cases.</UseCase>
+</UseCases>
+
+<KeyIdeas>
+
+- COCO calls an object small below 32 × 32 = 1,024 pixels, but what matters is its size after resizing to the network input: a 30-pixel person in a 1920-pixel frame is 10 pixels at 640.
+- Small objects are hard for five measurable reasons: few pixels (0.0625 % of the image for 16 × 16), less than a cell at stride 32, few positive points, IoU that drops from 1 to 0.6 after a 4-pixel error, and little context in data where they are rare.
+- Seeing more pixels works best: a 1280 input costs 4 times the computation of 640, and tiling costs one run per tile plus a merge that must handle duplicates at tile borders.
+- Network and training changes (FPN, a P2 level, assignment settings, size-weighted losses, augmentation) cost little at run time, but whether they help depends on the share of small objects and the model generation: P2 gave no consistent gain for weapons and was needed for luggage.
+- Measure AP on small objects at the deployment size, split video by scene, and check the time budget before choosing a remedy.
+
+</KeyIdeas>

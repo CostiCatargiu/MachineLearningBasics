@@ -1,0 +1,840 @@
+When a lab releases a new open model, people can usually download it and run it on their own computer the same day, because it comes as framework code, most often PyTorch. So far you have written every gradient and every training step yourself, with NumPy. Real networks have millions of weights and dozens of layer types, and nobody derives their gradients by hand. A deep learning framework does that work for you.
+
+This lesson shows what the three big ones, PyTorch, TensorFlow and Keras, have in common, where they differ, and how to pick one.
+
+## What a framework does
+
+<Columns>
+<Column>
+
+In lesson 9, Backpropagation, you computed the gradient of one neuron by applying the chain rule node by node. The small MNIST network later in this lesson already has 101,770 weights in two layers. A network for photos can have hundreds of layers, and a change to one layer would mean deriving its gradients again.
+
+A framework removes that work. You write only the forward computation, the way you would with NumPy. The framework records each operation and runs <Term id="backpropagation">backpropagation</Term> through the record for you. This is called automatic differentiation, or <Term id="autograd">autograd</Term>.
+
+</Column>
+<Column>
+
+<Callout type="math" title="Counting the weights of a small MLP">
+
+The <Term id="mlp">MLP</Term> used later flattens a 28 by 28 image into 784 numbers, then has a layer of 128 neurons and a layer of 10 outputs. Each layer has one weight per input and output pair, plus one bias per output:
+
+$$
+\underbrace{784 \cdot 128 + 128}_{100{,}480} + \underbrace{128 \cdot 10 + 10}_{1{,}290} = 101{,}770
+$$
+
+The framework computes all 101,770 gradients with one call, and checks nothing by hand.
+
+</Callout>
+
+</Column>
+</Columns>
+
+Autograd is one of five jobs that every framework does:
+
+<Cards cols={3}>
+<Card title="Tensors on CPU or GPU" icon="🧊">A <Term id="tensor">tensor</Term> is a NumPy-like array that can live on a graphics card. One line moves it to a <Term id="gpu">GPU</Term>, where large matrix multiplies run many times faster.</Card>
+<Card title="Automatic gradients" icon="🔁">You write the forward pass; the framework records it and computes every gradient with backpropagation.</Card>
+<Card title="Layers, losses, optimizers" icon="🧱">Ready-made dense and convolution layers, losses such as <Term id="cross-entropy">cross-entropy</Term>, and optimizers such as SGD and <Term id="adam">Adam</Term> from lesson 11, Optimizers.</Card>
+<Card title="Data loading" icon="📦">Tools that read datasets, shuffle them and cut them into <Term id="batch">batches</Term>, often while the GPU trains on the previous batch.</Card>
+<Card title="Saving and deploying" icon="🚀">Save the trained weights to a file, and run the model on a server, a phone or in a browser.</Card>
+</Cards>
+
+<InShort>You write the forward pass, and the framework does the gradients, the hardware and the file formats.</InShort>
+
+<UseCases title="Where frameworks run" intro="The same trained weights can end up in very different places.">
+<UseCase sector="Science" icon="🔬" title="Research" impact="New ideas can be tried the day they are published.">Researchers change one layer or one loss in a PyTorch or JAX model, train it on GPUs and compare it with the old version. Most papers share their code this way.</UseCase>
+<UseCase sector="Software" icon="🖥️" title="Production serving" realtime impact="Answers many requests per second from a server.">A trained model runs on a server behind an app, for example to rank search results or flag spam. Tools such as TensorFlow Serving or an ONNX runtime load the saved file and handle many users at once.</UseCase>
+<UseCase sector="Phones" icon="📱" title="On-device models" realtime impact="Works offline, and the photo or voice never leaves the phone.">A model exported to LiteRT, ExecuTorch or ONNX runs on the phone itself, for tasks such as blurring the background of a video call or recognizing a spoken command.</UseCase>
+<UseCase sector="Media" icon="🌐" title="Models in the browser" realtime impact="Runs on the visitor's computer with no server cost.">TensorFlow.js and ONNX Runtime Web run small models inside a web page, for example to remove an image background or follow a hand in a webcam feed.</UseCase>
+<UseCase sector="Automotive" icon="🚗" title="Embedded vision" realtime impact="Must give an answer for every camera frame.">A detector trained in a framework is converted and optimized for the car's or the robot's processor, where it runs on every frame of the camera.</UseCase>
+</UseCases>
+
+## Who made them
+
+The frameworks of today grew out of university research code. Each new one copied the good ideas of the last one.
+
+<FrameworkTimelineDiagram />
+
+<Cards cols={3}>
+<Card title="Theano, 2007" icon="🎓">Built at the Université de Montréal. It turned Python math into fast GPU code and computed gradients automatically. Its developers ended major development in 2017.</Card>
+<Card title="Caffe, 2013" icon="☕">Written by Yangqing Jia during his PhD at UC Berkeley. Popular for image models; you described networks in configuration files instead of Python code.</Card>
+<Card title="TensorFlow, 2015" icon="🟧">Made by the Google Brain team and released as open source in November 2015. <Term id="tensorflow">TensorFlow</Term> 2.0 (2019) made "eager" execution the default, so code runs line by line like normal Python, and made Keras its main API.</Card>
+<Card title="Keras, 2015" icon="🧩">Created by François Chollet and released in March 2015 as a simple layer-by-layer API on top of other libraries. <Term id="keras">Keras</Term> 3 (2023) runs on TensorFlow, PyTorch or JAX.</Card>
+<Card title="PyTorch, 2017" icon="🔥">Released by Facebook's AI research lab (now Meta AI) in early 2017, based on the older Lua library Torch. <Term id="pytorch">PyTorch</Term> moved to the PyTorch Foundation, part of the Linux Foundation, in 2022. PyTorch 2.0 (2023) added `torch.compile` for faster models.</Card>
+<Card title="JAX, 2018" icon="⚡">Made at Google. NumPy-style functions that you can differentiate, compile and run on GPUs and Google's TPU chips. Popular in high-performance research.</Card>
+</Cards>
+
+### How widely they are used
+
+There are no exact counts of who uses which framework, so this section only states what is easy to check.
+
+- **PyTorch** is the most common choice in research papers, and most openly released models are published as PyTorch code. On the Hugging Face model hub, a large public collection of trained models, most models are in PyTorch.
+- **TensorFlow** is still common in production systems built in its earlier years, and in apps that run models on phones and in browsers, through TensorFlow Lite (now called LiteRT) and TensorFlow.js.
+- **Keras** is the easiest way in. Many courses and books start with it, and since Keras 3 the same Keras code can run on top of PyTorch or JAX.
+
+<Callout type="info" title="Static and eager">
+
+Early TensorFlow and Theano first built a whole graph of operations, then ran it. PyTorch ran each line at once, so normal Python tools such as `print` worked in the middle of a model. That made it popular with researchers, and TensorFlow 2.0 switched to the same style.
+
+</Callout>
+
+## The same ideas in each
+
+PyTorch and TensorFlow look different on the surface, but they offer the same building blocks. The table lists the names; the demo below shows the code side by side, with NumPy as the "by hand" version you know from lesson 30, The Python toolbox.
+
+<div data-wide className="overflow-x-auto" style={{ maxWidth: "64rem" }}>
+
+| Idea | PyTorch | TensorFlow / Keras |
+|---|---|---|
+| Tensor | `torch.tensor(...)` | `tf.constant(...)`, `tf.Variable(...)` for weights |
+| Device | you choose: `.to("cuda")` | placed on the GPU automatically |
+| Gradients | `loss.backward()`, result in `w.grad` | `tf.GradientTape()`, then `tape.gradient(loss, w)` |
+| Model | a class that extends `nn.Module` | `keras.Sequential([...])` or the functional API |
+| Training | your own loop | `model.compile(...)` then `model.fit(...)` |
+| Saving | `torch.save(model.state_dict(), "m.pt")` | `model.save("m.keras")` |
+
+</div>
+
+<FrameworkCompare />
+
+<Callout type="exercise" title="Things to try" wide>
+
+1. Open **Gradients** and hover the line `loss.backward()`. Which TensorFlow lines do the same job?
+2. Open **Define a model**. Find the line that says how many inputs the first layer has. Why does Keras not need it?
+3. Open **Train** and count the lines of the PyTorch loop. Where are the same five steps in Keras?
+
+</Callout>
+
+The block below runs the same gradient in both frameworks. PyTorch and TensorFlow are too large for the in-browser Python on this site, so run it in Google Colab (the notebook button at the top of the page), where both are installed.
+
+```python
+# Runs in Colab: tensors and gradients in PyTorch and in TensorFlow
+import torch
+import tensorflow as tf
+
+x = torch.tensor([[1.0, 2.0], [3.0, 4.0]])
+t = tf.constant([[1.0, 2.0], [3.0, 4.0]])
+print(x.shape, x.dtype)       # torch.Size([2, 2]) torch.float32
+print(t.shape, t.dtype)       # (2, 2) <dtype: 'float32'>
+print(x @ x)                  # the same matrix product in both
+print((t @ t).numpy())
+
+# PyTorch: every operation on w is recorded, backward() walks the record
+w = torch.tensor(3.0, requires_grad=True)
+loss = (2 * w - 1) ** 2
+loss.backward()
+print("PyTorch gradient:", w.grad.item())         # 20.0
+
+# TensorFlow: only the operations inside the tape are recorded
+v = tf.Variable(3.0)
+with tf.GradientTape() as tape:
+    loss = (2 * v - 1) ** 2
+print("TensorFlow gradient:", tape.gradient(loss, v).numpy())   # 20.0
+```
+
+Both print 20, the value you get by hand: the derivative of $(2w - 1)^2$ is $2(2w - 1) \cdot 2$, which is $20$ at $w = 3$.
+
+## The training loop
+
+<Columns>
+<Column>
+
+Every framework trains a network with the same loop, repeated for every batch. It is the <Term id="gradient-descent">gradient descent</Term> of lesson 4, Gradient descent, split into five steps:
+
+1. **Forward**: run the model on the batch to get predictions.
+2. **Loss**: compare the predictions with the labels.
+3. **Zero gradients**: clear the gradients of the previous batch.
+4. **Backward**: compute the gradient of the <Term id="loss">loss</Term> for every weight.
+5. **Update**: move every weight a small step against its gradient.
+
+</Column>
+<Column>
+
+<Callout type="math" title="The five steps for a line">
+
+The model is $\hat{y} = w x + b$ and the loss is the mean squared error over $n$ points:
+
+$$
+L = \frac{1}{n} \sum_{i=1}^{n} (\hat{y}_i - y_i)^2
+$$
+
+Backward gives the two gradients:
+
+$$
+\frac{\partial L}{\partial w} = \frac{2}{n} \sum_{i} (\hat{y}_i - y_i)\, x_i, \qquad \frac{\partial L}{\partial b} = \frac{2}{n} \sum_{i} (\hat{y}_i - y_i)
+$$
+
+Update, with learning rate $\eta$: $w \leftarrow w - \eta \frac{\partial L}{\partial w}$ and $b \leftarrow b - \eta \frac{\partial L}{\partial b}$.
+
+</Callout>
+
+</Column>
+</Columns>
+
+<Callout type="warning" title="Why zero the gradients?">
+
+PyTorch adds each new gradient to the one already stored in `w.grad`. That is useful in some cases, but in a normal loop you must clear it first, or every step uses the sum of all past gradients.
+
+</Callout>
+
+The demo runs the five steps on 24 noisy points around $y = 2x + 1$. Each box lights up when its step runs and shows the numbers it produced. Switch the code view to see the PyTorch line for each step, or what Keras does instead.
+
+<TrainingLoopDemo />
+
+<Callout type="exercise" title="Experiments" wide>
+
+1. Press **Step** five times and follow one whole iteration. Which step changes w and b?
+2. Press **Play**. How many iterations does it take until the loss curve is almost flat?
+3. Raise the learning rate to 0.8 and press Reset, then Play. What happens to the line and the loss?
+4. Tick **Forget zero_grad()** with a learning rate of 0.1 and play again. The gradients pile up and the line swings around the best fit instead of settling.
+5. Switch to **Keras**. Which steps do you still decide in Keras, and which one does Keras not need at all?
+
+</Callout>
+
+Here is the same loop in NumPy, with the five steps marked. In PyTorch, steps 3 to 5 become `opt.zero_grad()`, `loss.backward()` and `opt.step()`.
+
+<CodeCell title="training_loop_numpy.py">
+
+```python
+import numpy as np
+import matplotlib.pyplot as plt
+
+rng = np.random.default_rng(0)
+x = rng.uniform(-2, 2, 24)
+y = 2 * x + 1 + rng.normal(0, 0.5, 24)
+
+w, b, lr = 0.0, 0.0, 0.1
+losses = []
+for step in range(100):
+    pred = w * x + b                          # 1. forward
+    loss = np.mean((pred - y) ** 2)           # 2. loss
+    dw, db = 0.0, 0.0                         # 3. zero the gradients
+    dw += np.mean(2 * (pred - y) * x)         # 4. backward
+    db += np.mean(2 * (pred - y))
+    w -= lr * dw                              # 5. update
+    b -= lr * db
+    losses.append(loss)
+
+print(f"w = {w:.3f}, b = {b:.3f}, loss = {losses[-1]:.3f}")
+
+fig, ax = plt.subplots(1, 2, figsize=(10, 3.5))
+ax[0].scatter(x, y, s=15)
+xs = np.linspace(-2, 2, 2)
+ax[0].plot(xs, w * xs + b, "C1", label=f"y = {w:.2f}x + {b:.2f}")
+ax[0].legend()
+ax[1].plot(losses)
+ax[1].set_xlabel("step")
+ax[1].set_ylabel("loss")
+plt.show()
+```
+
+</CodeCell>
+
+<Exercise id="train-step" title="One step of the training loop">
+
+Write `train_step(w, b, x, y, lr)` for the line model $\hat{y} = w x + b$ with the mean squared error loss. `x` and `y` are lists or NumPy arrays of the same length. Follow the five steps:
+
+1. forward: compute the predictions;
+2. loss: compute the mean squared error;
+3. zero gradients: start the gradients at 0;
+4. backward: compute $\partial L / \partial w$ and $\partial L / \partial b$ with the formulas above;
+5. update: take one step with learning rate `lr`.
+
+Return the tuple `(new_w, new_b, loss)`, where `loss` is the loss **before** the update.
+
+<Starter>
+
+```python
+import numpy as np
+
+def train_step(w, b, x, y, lr):
+    x = np.asarray(x, dtype=float)
+    y = np.asarray(y, dtype=float)
+    # 1. forward
+
+    # 2. loss
+
+    # 3. zero gradients
+
+    # 4. backward
+
+    # 5. update
+
+    return w, b, 0.0
+```
+
+</Starter>
+
+<Tests>
+
+```python
+check(lambda: close(train_step(0.0, 0.0, [1, 2, 3], [3, 5, 7], 0.1), (34 / 15, 1.0, 83 / 3)), "from w = 0, b = 0: loss 83/3 = 27.667, then w = 2.267 and b = 1.0")
+check(lambda: close(train_step(2.0, 1.0, [1, 2, 3], [3, 5, 7], 0.1), (2.0, 1.0, 0.0)), "a perfect line has loss 0 and does not move")
+check(lambda: close(train_step(1.0, 0.0, np.array([0.0, 1.0]), np.array([1.0, 1.0]), 0.5), (1.0, 0.5, 0.5)), "works with NumPy arrays: x = [0, 1], y = [1, 1] gives (1.0, 0.5, 0.5)")
+def _run_steps(n):
+    w, b = 0.0, 0.0
+    for _ in range(n):
+        w, b, _loss = train_step(w, b, [1, 2, 3], [3, 5, 7], 0.1)
+    return w, b
+check(lambda: close(_run_steps(200), (2.0, 1.0), tol=1e-2), "200 steps find the line y = 2x + 1")
+```
+
+</Tests>
+
+<Hint>Forward is `pred = w * x + b`. The loss is `np.mean((pred - y) ** 2)`.</Hint>
+
+<Hint>`dw = np.mean(2 * (pred - y) * x)` and `db = np.mean(2 * (pred - y))`. Then `return w - lr * dw, b - lr * db, loss`.</Hint>
+
+<Solution>
+
+```python
+import numpy as np
+
+def train_step(w, b, x, y, lr):
+    x = np.asarray(x, dtype=float)
+    y = np.asarray(y, dtype=float)
+    pred = w * x + b                         # 1. forward
+    loss = np.mean((pred - y) ** 2)          # 2. loss
+    dw, db = 0.0, 0.0                        # 3. zero gradients
+    dw += np.mean(2 * (pred - y) * x)        # 4. backward
+    db += np.mean(2 * (pred - y))
+    new_w = w - lr * dw                      # 5. update
+    new_b = b - lr * db
+    return new_w, new_b, loss
+```
+
+</Solution>
+
+</Exercise>
+
+<Quiz
+  id="forgot-zero-grad"
+  question="In a PyTorch training loop you forget optimizer.zero_grad(). What happens?"
+  options={["Nothing: PyTorch clears the gradients after each step anyway", "loss.backward() adds the new gradients to the old ones, so each update uses a growing sum of past gradients", "The weights are never updated", "Python stops with an error"]}
+  answer={1}
+  explanation="PyTorch accumulates gradients in w.grad. Without zero_grad(), each step adds to the old values, so the updates use stale gradients and training swings around or diverges. No error is raised, which makes this bug easy to miss."
+/>
+
+## One model, three ways
+
+Now the real thing: a network that reads handwritten digits from MNIST, 60,000 training images and 10,000 test images of 28 by 28 pixels. The same MLP appears twice, first in Keras, then in PyTorch, followed by a small <Term id="cnn">CNN</Term> in PyTorch. Each block downloads MNIST itself and runs in Colab, in one to two minutes without a GPU.
+
+<Columns>
+<Column>
+
+**Keras** describes the model as a list of layers. `compile` picks the optimizer, the loss and the metrics; `fit` runs the training loop; `evaluate` measures the test set.
+
+The last layer outputs 10 raw scores (logits). `from_logits=True` tells the loss to apply softmax itself, as in lesson 7, Loss functions and softmax.
+
+</Column>
+<Column>
+
+<Callout type="tip" title="Run the blocks in Colab">
+
+Open the lesson notebook with the Colab button at the top of the page, or paste a block into a new Colab notebook. Every block runs on its own.
+
+</Callout>
+
+</Column>
+</Columns>
+
+```python
+# Runs in Colab: an MLP on MNIST with Keras 3 (TensorFlow backend)
+import keras
+from keras import layers
+
+(x_train, y_train), (x_test, y_test) = keras.datasets.mnist.load_data()
+x_train = x_train.astype("float32") / 255.0     # pixels 0..255 become 0..1
+x_test = x_test.astype("float32") / 255.0
+print(x_train.shape, y_train.shape)             # (60000, 28, 28) (60000,)
+
+model = keras.Sequential([
+    keras.Input(shape=(28, 28)),
+    layers.Flatten(),                           # 28 x 28 -> 784 numbers
+    layers.Dense(128, activation="relu"),
+    layers.Dense(10),                           # one score per digit
+])
+model.summary()                                 # Total params: 101,770
+
+model.compile(
+    optimizer=keras.optimizers.Adam(learning_rate=1e-3),
+    loss=keras.losses.SparseCategoricalCrossentropy(from_logits=True),
+    metrics=["accuracy"],
+)
+model.fit(x_train, y_train, epochs=2, batch_size=64, validation_split=0.1)
+
+test_loss, test_acc = model.evaluate(x_test, y_test, verbose=0)
+print(f"test accuracy: {test_acc:.3f}")
+print("predicted:", model.predict(x_test[:10], verbose=0).argmax(axis=1))
+print("true:     ", y_test[:10])
+```
+
+**PyTorch** asks for more code, and in exchange every step is visible. The model is a class: layers go in `__init__` and the computation in `forward`. A `DataLoader` serves shuffled batches, and the training loop is the five steps from the demo.
+
+```python
+# Runs in Colab: the same MLP on MNIST with PyTorch
+import torch
+from torch import nn
+from torch.utils.data import DataLoader
+from torchvision import datasets, transforms
+
+torch.manual_seed(0)
+device = "cuda" if torch.cuda.is_available() else "cpu"
+print("device:", device)
+
+to_tensor = transforms.ToTensor()               # image -> tensor of shape (1, 28, 28), values 0..1
+train_set = datasets.MNIST(root="data", train=True, download=True, transform=to_tensor)
+test_set = datasets.MNIST(root="data", train=False, download=True, transform=to_tensor)
+train_loader = DataLoader(train_set, batch_size=64, shuffle=True)
+test_loader = DataLoader(test_set, batch_size=1000)
+
+class MLP(nn.Module):
+    def __init__(self):
+        super().__init__()
+        self.net = nn.Sequential(
+            nn.Flatten(),                       # (batch, 1, 28, 28) -> (batch, 784)
+            nn.Linear(28 * 28, 128),
+            nn.ReLU(),
+            nn.Linear(128, 10),                 # logits, one per digit
+        )
+
+    def forward(self, x):
+        return self.net(x)
+
+model = MLP().to(device)
+print("parameters:", sum(p.numel() for p in model.parameters()))   # 101770
+loss_fn = nn.CrossEntropyLoss()                 # applies softmax itself
+optimizer = torch.optim.Adam(model.parameters(), lr=1e-3)
+
+for epoch in range(2):
+    model.train()
+    for xb, yb in train_loader:
+        xb, yb = xb.to(device), yb.to(device)
+        logits = model(xb)                      # 1. forward
+        loss = loss_fn(logits, yb)              # 2. loss
+        optimizer.zero_grad()                   # 3. zero the old gradients
+        loss.backward()                         # 4. backward: new gradients
+        optimizer.step()                        # 5. update every weight
+    print(f"epoch {epoch + 1}: loss on the last batch {loss.item():.3f}")
+
+model.eval()                                    # evaluation mode
+correct = 0
+with torch.no_grad():                           # no gradients needed for testing
+    for xb, yb in test_loader:
+        xb, yb = xb.to(device), yb.to(device)
+        correct += (model(xb).argmax(dim=1) == yb).sum().item()
+print(f"test accuracy: {correct / len(test_set):.3f}")
+```
+
+Both versions should reach a test accuracy of about 96 to 97 % after two epochs. The exact number changes a little from run to run.
+
+How often does the five-step loop run here? The PyTorch version cuts the 60,000 training images into batches of 64: $60{,}000 / 64 = 937.5$, so 937 full batches and one last batch of 32, 938 steps per epoch. Two epochs are $2 \cdot 938 = 1{,}876$ updates of all 101,770 weights.
+
+Swapping the MLP for a <Term id="cnn">CNN</Term> changes only the model class. Two convolution layers with pooling (lesson 14, CNN architectures) keep the 2D layout of the image. The CNN has 20,490 weights, five times fewer than the MLP, and typically reaches about 98 % after a single epoch.
+
+```python
+# Runs in Colab: a small CNN on MNIST with PyTorch
+import torch
+from torch import nn
+from torch.utils.data import DataLoader
+from torchvision import datasets, transforms
+
+torch.manual_seed(0)
+device = "cuda" if torch.cuda.is_available() else "cpu"
+
+to_tensor = transforms.ToTensor()
+train_set = datasets.MNIST(root="data", train=True, download=True, transform=to_tensor)
+test_set = datasets.MNIST(root="data", train=False, download=True, transform=to_tensor)
+train_loader = DataLoader(train_set, batch_size=64, shuffle=True)
+test_loader = DataLoader(test_set, batch_size=1000)
+
+class SmallCNN(nn.Module):
+    def __init__(self):
+        super().__init__()
+        self.features = nn.Sequential(
+            nn.Conv2d(1, 16, kernel_size=3, padding=1), nn.ReLU(), nn.MaxPool2d(2),   # -> 16 x 14 x 14
+            nn.Conv2d(16, 32, kernel_size=3, padding=1), nn.ReLU(), nn.MaxPool2d(2),  # -> 32 x 7 x 7
+        )
+        self.classifier = nn.Sequential(nn.Flatten(), nn.Linear(32 * 7 * 7, 10))
+
+    def forward(self, x):
+        return self.classifier(self.features(x))
+
+model = SmallCNN().to(device)
+print("parameters:", sum(p.numel() for p in model.parameters()))   # 20490
+loss_fn = nn.CrossEntropyLoss()
+optimizer = torch.optim.Adam(model.parameters(), lr=1e-3)
+
+model.train()
+for xb, yb in train_loader:                     # one epoch
+    xb, yb = xb.to(device), yb.to(device)
+    loss = loss_fn(model(xb), yb)
+    optimizer.zero_grad()
+    loss.backward()
+    optimizer.step()
+
+model.eval()
+correct = 0
+with torch.no_grad():
+    for xb, yb in test_loader:
+        xb, yb = xb.to(device), yb.to(device)
+        correct += (model(xb).argmax(dim=1) == yb).sum().item()
+print(f"test accuracy after one epoch: {correct / len(test_set):.3f}")
+
+torch.save(model.state_dict(), "small_cnn.pt")  # the weights only
+```
+
+<Quiz
+  id="keras-fit-steps"
+  question="You train with Keras: model.compile(...) and then model.fit(...). Which of the five steps of the training loop do you write yourself?"
+  options={["All five, in a for loop around fit", "None: you choose the loss and the optimizer in compile, and fit runs forward, loss, backward and update for every batch", "Only the backward step", "Only zero gradients"]}
+  answer={1}
+  explanation="fit hides the loop. It cuts the data into batches and runs forward, loss, backward and update for each one. Keras computes fresh gradients for each batch, so there is nothing to zero. You still decide what the loss and the optimizer are, in compile."
+/>
+
+## Autograd from scratch
+
+Autograd is less magic than it looks. Each number remembers the numbers it was computed from and how to pass a gradient back to them. The cell builds a tiny version for single numbers, in about 40 lines. It works like PyTorch: you compute forward, call `backward()` on the loss, and read `.grad` on every input.
+
+<Columns>
+<Column>
+
+Each operation stores a small `_backward` function with its local derivative, the chain rule of lesson 9, Backpropagation:
+
+- for $c = a + b$, both inputs get the gradient of $c$ unchanged;
+- for $c = a \cdot b$, $a$ gets $b$ times the gradient of $c$, and $b$ gets $a$ times it;
+- for $c = \tanh(a)$, $a$ gets $(1 - c^2)$ times the gradient of $c$.
+
+</Column>
+<Column>
+
+`backward()` sorts the nodes so that each one comes after everything it was computed from, sets the gradient of the loss to 1, then calls the `_backward` functions from the loss back to the inputs. Gradients are added with `+=`, because a number used twice gets gradient from both uses. This is exactly why PyTorch needs `zero_grad()`.
+
+</Column>
+</Columns>
+
+The animation runs both passes on $d = a \cdot b + c$, the graph of the exercise below.
+
+<AutogradAnimDiagram />
+
+<CodeCell title="tiny_autograd.py">
+
+```python
+import math
+
+class Value:
+    """A number that remembers how it was computed, for backpropagation."""
+    def __init__(self, data, parents=()):
+        self.data = data
+        self.grad = 0.0
+        self._parents = parents
+        self._backward = lambda: None
+
+    def __add__(self, other):
+        other = other if isinstance(other, Value) else Value(other)
+        out = Value(self.data + other.data, (self, other))
+        def _backward():
+            self.grad += out.grad
+            other.grad += out.grad
+        out._backward = _backward
+        return out
+
+    def __mul__(self, other):
+        other = other if isinstance(other, Value) else Value(other)
+        out = Value(self.data * other.data, (self, other))
+        def _backward():
+            self.grad += other.data * out.grad
+            other.grad += self.data * out.grad
+        out._backward = _backward
+        return out
+
+    def tanh(self):
+        t = math.tanh(self.data)
+        out = Value(t, (self,))
+        def _backward():
+            self.grad += (1 - t ** 2) * out.grad
+        out._backward = _backward
+        return out
+
+    def relu(self):
+        out = Value(max(0.0, self.data), (self,))
+        def _backward():
+            self.grad += (1.0 if self.data > 0 else 0.0) * out.grad
+        out._backward = _backward
+        return out
+
+    __radd__ = __add__
+    __rmul__ = __mul__
+    def __neg__(self): return self * -1
+    def __sub__(self, other): return self + (-other)
+
+    def backward(self):
+        order, seen = [], set()
+        def visit(v):
+            if v not in seen:
+                seen.add(v)
+                for p in v._parents:
+                    visit(p)
+                order.append(v)
+        visit(self)
+        self.grad = 1.0
+        for v in reversed(order):
+            v._backward()
+
+# Train one tanh neuron: output +1 when x1 + x2 is large, -1 when it is small
+data = [((2.0, 1.0), 1.0), ((1.0, 2.0), 1.0), ((-1.0, -2.0), -1.0), ((-2.0, 0.5), -1.0)]
+w1, w2, b = Value(0.1), Value(-0.2), Value(0.0)
+
+def total_loss():
+    loss = Value(0.0)
+    for (x1, x2), target in data:
+        out = (w1 * x1 + w2 * x2 + b).tanh()      # forward
+        loss = loss + (out - target) * (out - target)
+    return loss
+
+for step in range(30):
+    loss = total_loss()                           # forward and loss
+    for p in (w1, w2, b):
+        p.grad = 0.0                              # zero gradients
+    loss.backward()                               # backward
+    for p in (w1, w2, b):
+        p.data -= 0.1 * p.grad                    # update
+    if step % 10 == 0:
+        print(f"step {step:2d}: loss {loss.data:.4f}")
+
+# Check one gradient against a numerical estimate: nudge w1 up and down
+loss = total_loss()
+for p in (w1, w2, b):
+    p.grad = 0.0
+loss.backward()
+h = 1e-6
+w1.data += h
+up = total_loss().data
+w1.data -= 2 * h
+down = total_loss().data
+w1.data += h
+print(f"autograd dL/dw1:  {w1.grad:.6f}")
+print(f"numerical dL/dw1: {(up - down) / (2 * h):.6f}")
+```
+
+</CodeCell>
+
+The two gradients agree to about six decimal places. PyTorch does the same thing with tensors instead of single numbers, in fast C++ and GPU code, with derivatives for hundreds of operations.
+
+<Exercise id="value-mul" title="Backward for multiplication">
+
+Below is a smaller `Value` class. Addition already works. Complete the `_backward` function inside `__mul__` so that `c = a * b` passes its gradient back to `a` and `b`:
+
+$$
+\frac{\partial c}{\partial a} = b, \qquad \frac{\partial c}{\partial b} = a
+$$
+
+Each input gets its local derivative times `out.grad`. Add to the gradient with `+=` instead of overwriting it, so that `x * x` works too.
+
+<Starter>
+
+```python
+class Value:
+    def __init__(self, data, parents=()):
+        self.data = data
+        self.grad = 0.0
+        self._parents = parents
+        self._backward = lambda: None
+
+    def __add__(self, other):
+        out = Value(self.data + other.data, (self, other))
+        def _backward():
+            self.grad += out.grad
+            other.grad += out.grad
+        out._backward = _backward
+        return out
+
+    def __mul__(self, other):
+        out = Value(self.data * other.data, (self, other))
+        def _backward():
+            pass  # your code here
+        out._backward = _backward
+        return out
+
+    def backward(self):
+        order, seen = [], set()
+        def visit(v):
+            if v not in seen:
+                seen.add(v)
+                for p in v._parents:
+                    visit(p)
+                order.append(v)
+        visit(self)
+        self.grad = 1.0
+        for v in reversed(order):
+            v._backward()
+```
+
+</Starter>
+
+<Tests>
+
+```python
+def _abc():
+    a, b, c = Value(2.0), Value(-3.0), Value(10.0)
+    d = a * b + c
+    d.backward()
+    return d.data, a.grad, b.grad, c.grad
+check(lambda: close(_abc()[0], 4.0), "forward: d = 2 * (-3) + 10 = 4")
+check(lambda: close(_abc()[1], -3.0), "for d = a * b + c, the gradient of a is b = -3")
+check(lambda: close(_abc()[2], 2.0), "for d = a * b + c, the gradient of b is a = 2")
+check(lambda: close(_abc()[3], 1.0), "the gradient of c is 1")
+def _square():
+    x = Value(3.0)
+    y = x * x
+    y.backward()
+    return x.grad
+check(lambda: close(_square(), 6.0), "x used twice: for y = x * x at x = 3, the gradient is 2x = 6")
+```
+
+</Tests>
+
+<Hint>Inside `_backward`, `self` and `other` are the two inputs and `out` is the result. Each input gets the other input's value times `out.grad`.</Hint>
+
+<Hint>`self.grad += other.data * out.grad` and `other.grad += self.data * out.grad`.</Hint>
+
+<Solution>
+
+```python
+class Value:
+    def __init__(self, data, parents=()):
+        self.data = data
+        self.grad = 0.0
+        self._parents = parents
+        self._backward = lambda: None
+
+    def __add__(self, other):
+        out = Value(self.data + other.data, (self, other))
+        def _backward():
+            self.grad += out.grad
+            other.grad += out.grad
+        out._backward = _backward
+        return out
+
+    def __mul__(self, other):
+        out = Value(self.data * other.data, (self, other))
+        def _backward():
+            self.grad += other.data * out.grad
+            other.grad += self.data * out.grad
+        out._backward = _backward
+        return out
+
+    def backward(self):
+        order, seen = [], set()
+        def visit(v):
+            if v not in seen:
+                seen.add(v)
+                for p in v._parents:
+                    visit(p)
+                order.append(v)
+        visit(self)
+        self.grad = 1.0
+        for v in reversed(order):
+            v._backward()
+```
+
+</Solution>
+
+</Exercise>
+
+## Tensors and the GPU
+
+<Columns>
+<Column>
+
+Almost all the work in a neural network is matrix multiplication. Each output number of a matrix product is a sum of products, and all the outputs can be computed at the same time.
+
+A CPU has a few to a few dozen cores; a GPU has thousands of simpler cores that all do the same kind of arithmetic. For a large matrix product, that parallel work often makes the GPU tens of times faster.
+
+In Colab, choose **Runtime, Change runtime type**, pick a GPU and save. Then `torch.cuda.is_available()` returns `True`.
+
+</Column>
+<Column>
+
+<Callout type="math" title="How much work is one matrix product?">
+
+Multiplying two $n \times n$ matrices gives $n^2$ outputs. Each one is a sum of $n$ products, so the total is $n^3$ multiply-adds. For $n = 4096$:
+
+$$
+4096^3 = 68{,}719{,}476{,}736 \approx 6.9 \cdot 10^{10}
+$$
+
+That is about 69 billion multiply-adds, or 137 billion floating-point operations, in one call.
+
+With example speeds: a CPU that does 100 billion operations per second needs about 1.4 seconds for it, and a GPU that does 10 trillion needs about 14 milliseconds, 100 times less.
+
+</Callout>
+
+</Column>
+</Columns>
+
+The block times that 4096 by 4096 product on the CPU, and on the GPU if there is one.
+
+```python
+# Runs in Colab: the same matrix product on the CPU and on the GPU
+import time
+import torch
+
+def time_matmul(device, n=4096, repeats=3):
+    a = torch.randn(n, n, device=device)
+    b = torch.randn(n, n, device=device)
+    a @ b                                  # warm-up: the first call has start-up costs
+    if device == "cuda":
+        torch.cuda.synchronize()           # GPU work runs in the background: wait for it
+    start = time.perf_counter()
+    for _ in range(repeats):
+        c = a @ b
+    if device == "cuda":
+        torch.cuda.synchronize()
+    return (time.perf_counter() - start) / repeats
+
+ops = 2 * 4096 ** 3                        # multiplies and adds
+cpu = time_matmul("cpu")
+print(f"CPU: {cpu * 1000:8.1f} ms per product, {ops / cpu / 1e9:8.1f} billion operations per second")
+
+if torch.cuda.is_available():
+    print("GPU:", torch.cuda.get_device_name(0))
+    gpu = time_matmul("cuda", repeats=20)
+    print(f"GPU: {gpu * 1000:8.1f} ms per product, {ops / gpu / 1e9:8.1f} billion operations per second")
+    print(f"the GPU is {cpu / gpu:.0f} times faster here")
+else:
+    print("No GPU: choose Runtime > Change runtime type > GPU, then run this cell again.")
+```
+
+<Callout type="warning" title="Same device for everything">
+
+An operation needs all its tensors on the same device. If the model is on the GPU and a batch is still on the CPU, PyTorch stops with an error that says the tensors are on different devices. That is why the MNIST loop moves each batch with `.to(device)`.
+
+</Callout>
+
+## How to choose
+
+All three can train the same models, and the ideas move from one to the next. The best choice depends mostly on what you want to do and what the people around you use.
+
+<Cards cols={2}>
+<Card title="Learning the basics: Keras" icon="🎒">The shortest code from data to a trained model. `fit` handles batches, epochs and progress output, so you can focus on the model.</Card>
+<Card title="Research and new models: PyTorch" icon="🔬">Most papers and open models come with PyTorch code. The explicit loop makes it easy to change any step and to debug with plain Python.</Card>
+<Card title="Phones, browsers, small devices" icon="📱">TensorFlow Lite (now LiteRT) and TensorFlow.js run models on phones and in web pages. From PyTorch, export to ONNX or use ExecuTorch.</Card>
+<Card title="Fast research at scale: JAX" icon="⚡">Function-style NumPy code that is compiled for GPUs and TPUs. Used for large experiments, often through libraries such as Flax.</Card>
+</Cards>
+
+<Compare title="PyTorch, TensorFlow with Keras, or JAX?" options={["PyTorch", "TensorFlow with Keras", "JAX"]}
+  rows={[["API style", "Python classes and an explicit loop", "Layers, compile and fit; custom loops with GradientTape", "Pure functions, transformed with grad and jit"], ["Debugging", "Runs line by line; print works anywhere", "Eager by default; compiled graphs are harder to inspect", "Compiled functions are harder to inspect"], ["Deployment", "ONNX export, ExecuTorch for phones and small devices", "TensorFlow Serving, LiteRT, TensorFlow.js", "Through other tools, such as export to TensorFlow"], ["Ecosystem", "Hugging Face, torchvision, most research code", "KerasHub pretrained models, TFX pipelines", "Flax, Optax, Google research code"], ["Typical users", "Researchers, most new open models", "Production teams, mobile and web apps, learners", "Large-scale research teams"]]}
+  best={[-1, 0, 1, 0, -1]} verdict="Start with Keras to learn, use PyTorch for research and open models, and pick JAX for large compiled experiments." />
+
+You are not locked in. A trained model can move between frameworks and runtimes through <Term id="onnx">ONNX</Term>, a common file format for networks; lesson 33, The computer vision toolkit, exports a PyTorch model to ONNX and runs it.
+
+<KeyIdeas>
+
+- A deep learning framework gives you tensors on the CPU or GPU, automatic gradients, ready-made layers and optimizers, data loading, and ways to save and deploy a model.
+- Theano (2007) and Caffe (2013) came first. TensorFlow (Google Brain, 2015), Keras (François Chollet, 2015), PyTorch (Facebook AI Research, 2017) and JAX (Google, 2018) followed. Keras is TensorFlow's main API since TensorFlow 2.0, and Keras 3 also runs on PyTorch and JAX.
+- Every framework trains with the same five steps per batch: forward, loss, zero gradients, backward, update. PyTorch shows them in your own loop; Keras runs them inside `model.fit`.
+- Autograd records each operation with its local derivative and applies the chain rule backwards. Gradients add up, which is why PyTorch needs `zero_grad()`.
+- PyTorch dominates research and open models, TensorFlow is strong in older production systems and on phones and the web, and Keras is the easiest start. ONNX moves trained models between them.
+
+</KeyIdeas>

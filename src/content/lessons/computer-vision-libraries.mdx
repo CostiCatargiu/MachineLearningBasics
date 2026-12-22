@@ -1,0 +1,583 @@
+When a team wants a camera on a packing line to spot damaged boxes, it rarely writes a network from scratch: it labels its own photos, fine-tunes a pretrained detector and exports it to the small computer next to the camera, with a different library at each step. A vision project uses many libraries besides the deep learning framework. You need one to read the images, one to augment them, one with pretrained models, and others to label data, measure results and run the model on the final hardware. This lesson maps the ecosystem, so you know what to reach for at each step, and shows the steps where beginners most often make mistakes: augmenting boxes, reusing pretrained models and exporting a model.
+
+## The stages of a vision project
+
+Almost every vision project, from a cat classifier to a pedestrian detector, goes through the same stages. Each stage has a few libraries that most people use:
+
+<CvProjectDiagram />
+
+<Cards cols={4}>
+<Card title="1. Collect and label" icon="🖍️">Gather images that look like the ones the model will see, and draw the labels: classes, boxes or masks. Label Studio and CVAT are web apps for this.</Card>
+<Card title="2. Load and decode" icon="📂">Turn JPEG and PNG files into arrays of shape `(H, W, 3)`, dtype `uint8`. Pillow, OpenCV and imageio do this. OpenCV gives BGR order, the others RGB.</Card>
+<Card title="3. Augment" icon="🔀">Make random variations of each training image, so the model sees more variety. Albumentations and torchvision's transforms do this, and move the boxes too.</Card>
+<Card title="4. Pretrained model" icon="🧠">Start from a network that already learned from millions of images. torchvision, timm, Hugging Face and Ultralytics provide them.</Card>
+<Card title="5. Train" icon="🏋️">Fine-tune on your images with PyTorch or Keras (lesson 31), or with a higher-level tool such as Ultralytics or Detectron2.</Card>
+<Card title="6. Evaluate" icon="📊">Measure on a <Term id="test-set">test set</Term> the model never saw: scikit-learn for classification, pycocotools or TorchMetrics for mAP. FiftyOne shows you the failures.</Card>
+<Card title="7. Export and deploy" icon="🚀">Convert the model to a format that runs fast on the target: ONNX Runtime, TensorRT, OpenVINO, LiteRT or Core ML.</Card>
+<Card title="Back to the start" icon="🔁">Evaluation usually sends you back: label more images of the cases that fail, change the augmentation, or train longer.</Card>
+</Cards>
+
+<InShort>Label, load, augment, start pretrained, train, evaluate, deploy, and go round again where it fails.</InShort>
+
+<UseCases title="Where this toolkit ships products" intro="The same stages, whatever the camera is pointed at.">
+<UseCase sector="Retail" icon="📦" title="Shipping a detector" impact="Goes from a folder of photos to a working detector in days, not months.">A team fine-tunes a pretrained detector on its own products or defects, checks mAP on a held-out set and looks at the failures before it ships.</UseCase>
+<UseCase sector="Agriculture" icon="🖍️" title="Labelling pipelines" impact="People only correct the model's boxes instead of drawing every one.">The current model pre-labels new images in a tool such as CVAT or Label Studio. Annotators fix the mistakes, and the corrected images go into the next training round.</UseCase>
+<UseCase sector="Automotive" icon="🔌" title="Edge deployment" realtime impact="Runs next to the camera, with no network connection needed.">The trained model is exported to ONNX and compiled with TensorRT, OpenVINO or LiteRT for the board in the car, the robot or the doorbell camera, often in FP16 or INT8.</UseCase>
+<UseCase sector="Healthcare" icon="🩻" title="Small medical datasets" impact="Useful models from a small set of labelled scans.">Transfer learning from an ImageNet backbone and careful augmentation make up for the small number of images that experts can label.</UseCase>
+<UseCase sector="Security" icon="📹" title="Monitoring and retraining" impact="Catches the drop in accuracy when cameras, seasons or products change.">Teams keep sampling live images, compare the model's answers with new labels and retrain when the scores fall.</UseCase>
+</UseCases>
+
+## A map of the libraries
+
+The explorer lists the libraries people use most, by task and by stage. Each card says what the library does, who maintains it, the license where it is clear, the install command and a few typical lines. A badge says whether it runs in the code cells of this site; the rest need Colab or a Python install on your computer.
+
+<CvStackExplorer />
+
+<Columns>
+<Column>
+
+<Callout type="exercise" title="Experiments">
+
+1. Pick "Object detection" and step through the stages. Which libraries appear at more than one stage?
+2. Switch on "Only what runs in this browser". What is left, and why are the deep learning libraries missing?
+3. Pick "Deployment on a device". Which runtime would you try for an NVIDIA Jetson board, and which for an iPhone app?
+
+</Callout>
+
+</Column>
+<Column>
+
+<Callout type="warning" title="Read the license before you ship">
+
+Most libraries here use permissive licenses (Apache 2.0, MIT, BSD), which allow use in commercial products. Ultralytics uses AGPL-3.0: if you ship software that includes it, the AGPL requires you to publish your source code under the same license, unless you buy their enterprise license.
+
+</Callout>
+
+</Column>
+</Columns>
+
+Three libraries do most of the everyday work on single images. They overlap a lot, and all three work with NumPy arrays. <Term id="opencv">OpenCV</Term> is the subject of lesson 32.
+
+<Compare title="Pillow, OpenCV or scikit-image?" options={["Pillow", "OpenCV", "scikit-image"]}
+  rows={[["Strong at", "Opening and saving many file formats, simple resizing and drawing", "Speed, video and cameras, geometry, a huge set of classic algorithms", "Readable algorithms for measurement and segmentation, sample images"], ["Images are", "Its own Image object, RGB", "NumPy uint8 arrays, BGR", "NumPy arrays, RGB"], ["Watch out for", "Convert with np.asarray(img)", "BGR order: convert with cv2.cvtColor(img, cv2.COLOR_BGR2RGB) before plotting or feeding an RGB model", "Some functions return float64 in 0 to 1 instead of uint8"]]}
+  best={[-1, -1, -1]} verdict="Pillow for files, OpenCV for speed and video, scikit-image for readable measurement code." />
+
+## Data augmentation
+
+### New images from old ones
+
+<Columns>
+<Column>
+
+A model with millions of weights can memorize a few thousand training images: that is <Term id="overfitting">overfitting</Term>, from lesson 10. More data is the best cure, but labelling is slow and expensive.
+
+<Term id="augmentation">Data augmentation</Term> makes new training examples from the ones you have: every time an image is loaded, it gets a random flip, crop, rotation or color change. The model never sees exactly the same image twice, so it has to learn what stays the same: the object.
+
+Augmentation happens only during training. Validation and test images stay as they are, so that the scores measure real images.
+
+</Column>
+<Column>
+
+<Callout type="math" title="Moving a box with the image">
+
+A box is $(x_1, y_1, x_2, y_2)$: the top-left and bottom-right corners, in pixels, with $y$ pointing down. For a horizontal flip of an image $W$ pixels wide, a point at $x$ moves to $W - x$. The left edge becomes the right edge, so
+
+$$
+x_1' = W - x_2, \qquad x_2' = W - x_1,
+$$
+
+and $y_1, y_2$ stay the same. For a rotation, rotate the four corners and take the smallest upright box around them.
+
+</Callout>
+
+</Column>
+</Columns>
+
+### Keeping the labels true
+
+An augmentation is only valid if the **label stays true** for the new image. Two kinds of transform behave differently:
+
+<Compare title="Geometric or pixel transforms?" options={["Geometric transforms", "Pixel transforms"]}
+  rows={[["Examples", "Flips, rotations, crops, scaling", "Brightness, contrast, hue, blur, noise, cutout"], ["What changes", "Where the pixels are", "The pixel values, not where things are"], ["Boxes, masks and keypoints", "Must move in exactly the same way; a box left in its old place points at the wrong pixels", "Stay where they are"], ["What the model learns to ignore", "Position, size, orientation and framing", "Lighting, camera quality and partial occlusion"]]}
+  verdict="Pixel transforms are safe for any label; geometric transforms need the labels moved with them." />
+
+Some transforms break the meaning, whatever you do with the box. Flip a 6 upside down and it reads as a 9. Mirror a road sign and its text is no longer text.
+
+Shift the hue of a stop sign and the color, part of its meaning, is gone. Choose transforms that produce images your model could really meet.
+
+<AugmentationDemo />
+
+<Columns>
+<Column>
+
+<Callout type="exercise" title="Experiments">
+
+1. On the street image, switch on "Show the box if you forget to move it", then flip horizontally. How far is the old box from the car?
+2. Rotate by 30 degrees. Why is the new box bigger than the car?
+3. Pick the digit and try both flips. Which one turns the label into a different digit?
+4. Use "Crop and scale" to push the car partly out of the image. At what point is the box dropped?
+
+</Callout>
+
+</Column>
+<Column>
+
+<Quiz
+  id="safe-augmentation"
+  question="You train a detector for cars on dashboard-camera images. Which augmentation is the least useful?"
+  options={["Horizontal flip", "Brightness and contrast changes", "Vertical flip", "A random crop that keeps most of each car"]}
+  answer={2}
+  explanation="A dashboard camera never sees the road upside down, so vertically flipped images teach the model about scenes it will never meet. A horizontal flip gives a plausible street (traffic on the other side), and brightness and crops mimic real changes in light and framing."
+/>
+
+</Column>
+</Columns>
+
+### Augmentation in code
+
+The code does four augmentations by hand, with NumPy and OpenCV, and moves the boxes for the geometric ones. The patch box shows the flip most clearly: it moves from the left of the image to the right.
+
+<CodeCell title="augment_with_boxes.py">
+
+```python
+import numpy as np
+import cv2
+import matplotlib.pyplot as plt
+from skimage import data
+
+img = data.astronaut()                        # (512, 512, 3) uint8, RGB order
+H, W = img.shape[:2]
+boxes = np.array([[165, 20, 315, 230],        # face: (x1, y1, x2, y2) in pixels
+                  [128, 340, 218, 428]])       # mission patch
+
+def draw(ax, image, boxes, title):
+    ax.imshow(image)
+    for x1, y1, x2, y2 in boxes:
+        ax.add_patch(plt.Rectangle((x1, y1), x2 - x1, y2 - y1, fill=False, edgecolor="yellow", lw=2))
+    ax.set_title(title, fontsize=10)
+    ax.axis("off")
+
+# 1. Horizontal flip: x becomes W - x, so the new x1 comes from the old x2.
+flipped = img[:, ::-1]
+fboxes = boxes.copy()
+fboxes[:, 0] = W - boxes[:, 2]
+fboxes[:, 2] = W - boxes[:, 0]
+
+# 2. Rotation by 15 degrees: move the 4 corners of each box, keep their enclosing box.
+M = cv2.getRotationMatrix2D((W / 2, H / 2), 15, 1.0)     # a 2 x 3 matrix
+rotated = cv2.warpAffine(img, M, (W, H))
+corners = np.stack([boxes[:, [0, 1]], boxes[:, [2, 1]], boxes[:, [2, 3]], boxes[:, [0, 3]]], axis=1)
+pts = corners @ M[:, :2].T + M[:, 2]                       # (K, 4, 2)
+rboxes = np.concatenate([pts.min(axis=1), pts.max(axis=1)], axis=1)
+
+# 3. Brightness and contrast change the pixels, not the boxes.
+bright = np.clip(img.astype(np.float32) * 1.3 + 20, 0, 255).astype(np.uint8)
+
+# 4. Blur and noise also leave the boxes alone.
+rng = np.random.default_rng(0)
+noisy = cv2.GaussianBlur(img, (9, 9), 0) + rng.normal(0, 12, img.shape)
+noisy = np.clip(noisy, 0, 255).astype(np.uint8)
+
+print("original boxes:\n", boxes)
+print("after the horizontal flip:\n", fboxes)
+print("after the rotation (enclosing boxes):\n", rboxes.round(1))
+
+fig, axes = plt.subplots(1, 5, figsize=(15, 3.4))
+draw(axes[0], img, boxes, "original")
+draw(axes[1], flipped, fboxes, "horizontal flip")
+draw(axes[2], rotated, rboxes, "rotate 15 degrees")
+draw(axes[3], bright, boxes, "brighter, more contrast")
+draw(axes[4], noisy, boxes, "blur + noise")
+plt.tight_layout()
+plt.show()
+```
+
+</CodeCell>
+
+In a real project you would not write this by hand. Albumentations takes the image and its boxes together and keeps them in sync. This block needs a library that is not in the browser, so it runs in Colab:
+
+```python
+# Albumentations moves the boxes for you (run it in Colab)
+!pip install -q albumentations
+import albumentations as A
+import numpy as np
+import matplotlib.pyplot as plt
+from skimage import data
+
+img = data.astronaut()
+boxes = [[165, 20, 315, 230], [128, 340, 218, 428]]
+labels = ["face", "patch"]
+
+aug = A.Compose(
+    [A.HorizontalFlip(p=1.0), A.Rotate(limit=15, p=1.0), A.RandomBrightnessContrast(p=1.0)],
+    bbox_params=A.BboxParams(format="pascal_voc", label_fields=["labels"]),
+)
+out = aug(image=img, bboxes=boxes, labels=labels)
+
+plt.imshow(out["image"])
+for (x1, y1, x2, y2), name in zip(out["bboxes"], out["labels"]):
+    plt.gca().add_patch(plt.Rectangle((x1, y1), x2 - x1, y2 - y1, fill=False, edgecolor="yellow", lw=2))
+    plt.text(x1, y1 - 5, name, color="yellow")
+plt.axis("off")
+plt.show()
+```
+
+The MIT-licensed Albumentations repository is now archived. Its successor, AlbumentationsX, uses AGPL-3.0 or a paid license, so check the license before you ship a product with it. torchvision's `transforms.v2` (BSD-3-Clause) also moves boxes with the image.
+
+`format="pascal_voc"` means boxes as $(x_1, y_1, x_2, y_2)$ in pixels. Albumentations also knows `coco` ($x$, $y$, width, height in pixels) and `yolo` (center $x$, center $y$, width, height, all divided by the image size). Using the wrong format is a common, silent bug: check one augmented image with its boxes drawn before you train.
+
+<Exercise id="hflip-boxes" title="Flip an image and its boxes">
+
+Write `hflip_with_boxes(img, boxes)`. `img` has shape `(H, W, C)`. `boxes` is a list or array of $K$ boxes `(x1, y1, x2, y2)` in pixels, with `x1 < x2`. Return a tuple `(flipped_img, new_boxes)`:
+
+- `flipped_img`: the image mirrored left to right;
+- `new_boxes`: a float array of shape `(K, 4)` with $x_1' = W - x_2$ and $x_2' = W - x_1$, and $y_1, y_2$ unchanged, so that `x1 < x2` still holds.
+
+<Starter>
+
+```python
+import numpy as np
+
+def hflip_with_boxes(img, boxes):
+    # your code here
+    return img, np.asarray(boxes, dtype=float)
+```
+
+</Starter>
+
+<Tests>
+
+```python
+_t = np.zeros((6, 10, 3), dtype=np.uint8)
+_t[0, 0] = 255
+check(lambda: hflip_with_boxes(_t, [[2, 1, 5, 4]])[0].shape == (6, 10, 3), "the image keeps its shape (6, 10, 3)")
+check(lambda: hflip_with_boxes(_t, [[2, 1, 5, 4]])[0][0, 9, 0] == 255, "the white pixel at column 0 moves to column 9")
+check(lambda: close(hflip_with_boxes(_t, [[2, 1, 5, 4]])[1], [[5, 1, 8, 4]]), "box (2, 1, 5, 4) in an image 10 wide becomes (5, 1, 8, 4)")
+check(lambda: bool(np.all(hflip_with_boxes(_t, [[0, 0, 3, 2], [6, 1, 10, 6]])[1][:, 0] < hflip_with_boxes(_t, [[0, 0, 3, 2], [6, 1, 10, 6]])[1][:, 2])), "x1 is still smaller than x2 for every box")
+check(lambda: close(hflip_with_boxes(_t, [[0, 0, 3, 2], [6, 1, 10, 6]])[1], [[7, 0, 10, 2], [0, 1, 4, 6]]), "two boxes: (0, 0, 3, 2) and (6, 1, 10, 6) become (7, 0, 10, 2) and (0, 1, 4, 6)")
+```
+
+</Tests>
+
+<Hint>`img[:, ::-1]` reverses the column axis. `W = img.shape[1]`.</Hint>
+
+<Hint>Make `b = np.asarray(boxes, dtype=float).reshape(-1, 4)` and a copy `out = b.copy()`. Then `out[:, 0] = W - b[:, 2]` and `out[:, 2] = W - b[:, 0]`. Read from `b`, not from `out`, or you overwrite a value before you use it.</Hint>
+
+<Solution>
+
+```python
+import numpy as np
+
+def hflip_with_boxes(img, boxes):
+    W = img.shape[1]
+    b = np.asarray(boxes, dtype=float).reshape(-1, 4)
+    out = b.copy()
+    out[:, 0] = W - b[:, 2]
+    out[:, 2] = W - b[:, 0]
+    return img[:, ::-1].copy(), out
+```
+
+</Solution>
+
+</Exercise>
+
+<Exercise id="crop-boxes" title="Crop an image and keep the boxes that survive">
+
+Write `random_crop_with_boxes(img, boxes, x0, y0, w, h)`. The crop window starts at column `x0`, row `y0`, and is `w` pixels wide and `h` pixels high; assume it lies inside the image. Return a tuple `(crop, kept)`:
+
+1. `crop` is `img[y0:y0 + h, x0:x0 + w]`.
+2. For each box `(x1, y1, x2, y2)`, shift it into the crop's coordinates by subtracting `x0` from the x values and `y0` from the y values.
+3. Clip it to the crop: x values to the range 0 to `w`, y values to 0 to `h`.
+4. Keep the box only if its clipped area is **at least 30%** of its original area. A box entirely outside the crop has area 0 and is dropped.
+
+`kept` is a float array of shape `(M, 4)` with the clipped boxes that are kept, in their original order. When no box is kept, its shape is `(0, 4)`.
+
+<Starter>
+
+```python
+import numpy as np
+
+def random_crop_with_boxes(img, boxes, x0, y0, w, h):
+    crop = img[y0:y0 + h, x0:x0 + w]
+    # your code here
+    return crop, np.asarray(boxes, dtype=float)
+```
+
+</Starter>
+
+<Tests>
+
+```python
+_z = np.zeros((100, 100, 3))
+_bx = [[20, 20, 40, 40], [0, 20, 20, 40], [80, 80, 95, 95]]
+check(lambda: random_crop_with_boxes(_z, _bx, 10, 10, 50, 50)[0].shape == (50, 50, 3), "a 50 x 50 window gives a (50, 50, 3) crop")
+check(lambda: close(random_crop_with_boxes(_z, _bx, 10, 10, 50, 50)[1][0], [10, 10, 30, 30]), "a box fully inside, (20, 20, 40, 40), is shifted to (10, 10, 30, 30)")
+check(lambda: close(random_crop_with_boxes(_z, _bx, 10, 10, 50, 50)[1], [[10, 10, 30, 30], [0, 10, 10, 30]]), "a box half inside is clipped to (0, 10, 10, 30) and kept (50% left); the box outside is dropped")
+check(lambda: random_crop_with_boxes(_z, [[0, 20, 20, 40]], 16, 0, 50, 50)[1].shape == (0, 4), "a box with only 20% left is dropped: the result has shape (0, 4)")
+check(lambda: close(random_crop_with_boxes(_z, [[0, 20, 20, 40]], 14, 0, 50, 50)[1], [[0, 20, 6, 40]]), "exactly 30% left is kept: (0, 20, 20, 40) becomes (0, 20, 6, 40)")
+```
+
+</Tests>
+
+<Hint>Work on all boxes at once: `b = np.asarray(boxes, dtype=float).reshape(-1, 4)`, then `s = b - [x0, y0, x0, y0]` and `c = np.clip(s, 0, [w, h, w, h])`. The upper bounds broadcast over the rows.</Hint>
+
+<Hint>Areas: `(b[:, 2] - b[:, 0]) * (b[:, 3] - b[:, 1])` for the originals and the same for `c`. Keep the rows with `c[new_area >= 0.3 * area]`.</Hint>
+
+<Solution>
+
+```python
+import numpy as np
+
+def random_crop_with_boxes(img, boxes, x0, y0, w, h):
+    crop = img[y0:y0 + h, x0:x0 + w]
+    b = np.asarray(boxes, dtype=float).reshape(-1, 4)
+    c = np.clip(b - [x0, y0, x0, y0], 0, [w, h, w, h])
+    area = (b[:, 2] - b[:, 0]) * (b[:, 3] - b[:, 1])
+    new_area = (c[:, 2] - c[:, 0]) * (c[:, 3] - c[:, 1])
+    return crop, c[new_area >= 0.3 * area]
+```
+
+</Solution>
+
+</Exercise>
+
+## Pretrained models
+
+<Columns>
+<Column>
+
+Training a large network from random weights needs a lot of labelled images: ImageNet has about 1.28 million training images in 1,000 classes. You rarely have that. But the first layers of any vision network learn the same things, edges, textures and simple shapes, as you saw in lesson 13, Filters and features: handcrafted vs learned. Those features are useful for almost any image task.
+
+<Term id="transfer-learning">Transfer learning</Term> reuses them. You take a network pretrained on ImageNet (for classification) or on COCO (for detection), keep its body, the **backbone**, and replace its last layer, the **head**, by a new one for your classes. Then you train on your own images. With a pretrained backbone, a much smaller dataset is often enough for a useful model.
+
+</Column>
+<Column>
+
+<Cards cols={2}>
+<Card title="Feature extraction" icon="🧊">**Freeze** the backbone: its weights do not change. Only the new head trains. Fast, needs little data and little memory, and cannot overfit the backbone.</Card>
+<Card title="Fine-tuning" icon="🔧">Train the head first, then **unfreeze** some or all of the backbone and keep training with a smaller learning rate than for the head. Usually more accurate when you have more data or your images differ from ImageNet's.</Card>
+</Cards>
+
+<Callout type="tip" title="Use the model's own preprocessing">
+
+A pretrained model expects its inputs prepared exactly as during its training: the same size, RGB order and normalization. torchvision gives them with `weights.transforms()`, timm with `timm.data.resolve_data_config`. Feeding BGR images or a different normalization quietly lowers accuracy.
+
+</Callout>
+
+</Column>
+</Columns>
+
+Here is feature extraction with torchvision. The block loads a ResNet-18 pretrained on ImageNet, freezes it, replaces the 1,000-class head with a 5-class head and runs one training step on a fake batch. It needs PyTorch, so it runs in Colab:
+
+```python
+# Transfer learning with torchvision (run it in Colab)
+import torch
+import torch.nn as nn
+from torchvision.models import resnet18, ResNet18_Weights
+
+weights = ResNet18_Weights.DEFAULT                 # trained on ImageNet
+model = resnet18(weights=weights)
+print("old head:", model.fc)                       # Linear(512 -> 1000 ImageNet classes)
+
+for p in model.parameters():                       # feature extraction: freeze the backbone
+    p.requires_grad = False
+model.fc = nn.Linear(model.fc.in_features, 5)      # new head for 5 classes, trainable
+
+trainable = sum(p.numel() for p in model.parameters() if p.requires_grad)
+frozen = sum(p.numel() for p in model.parameters() if not p.requires_grad)
+print(f"trainable: {trainable:,}   frozen: {frozen:,}")
+
+preprocess = weights.transforms()                  # resize, crop to 224, normalize like ImageNet
+print(preprocess)
+
+# One training step on a fake batch of 8 images, to show the shapes.
+x = torch.rand(8, 3, 224, 224)
+y = torch.randint(0, 5, (8,))
+optimizer = torch.optim.Adam([p for p in model.parameters() if p.requires_grad], lr=1e-3)
+logits = model(x)                                  # (8, 5)
+loss = nn.functional.cross_entropy(logits, y)
+loss.backward()
+optimizer.step()
+print("logits:", tuple(logits.shape), " loss:", round(loss.item(), 3))
+```
+
+Only the new head trains: 512 × 5 weights plus 5 biases, 2,565 numbers, against about 11.2 million frozen ones. For your own data, replace the fake batch with a `DataLoader` over your images, prepared with `preprocess`.
+
+For detection, the same idea comes packaged. Ultralytics loads a YOLO model pretrained on COCO's 80 classes and runs it on a photo in three lines. It downloads the model (about 6 MB) and the image, so it needs Colab:
+
+```python
+# A pretrained YOLO detector with Ultralytics (run it in Colab)
+!pip install -q ultralytics
+from ultralytics import YOLO
+import matplotlib.pyplot as plt
+
+model = YOLO("yolov8n.pt")                          # the nano model, pretrained on COCO
+results = model("https://ultralytics.com/images/bus.jpg")
+
+r = results[0]
+for box in r.boxes:
+    x1, y1, x2, y2 = box.xyxy[0].tolist()
+    print(f"{model.names[int(box.cls)]:10s} {float(box.conf):.2f}  ({x1:.0f}, {y1:.0f}, {x2:.0f}, {y2:.0f})")
+
+plt.figure(figsize=(6, 8))
+plt.imshow(r.plot()[:, :, ::-1])                    # r.plot() returns BGR, reverse it for Matplotlib
+plt.axis("off")
+plt.show()
+```
+
+The output lists each detection with its class, confidence and box: the output of lesson 18, One-stage detectors, after the confidence threshold and NMS. To train on your own classes, you call `model.train(data="your_data.yaml", epochs=50)` with a small file that lists your image folders and class names.
+
+### Datasets to know
+
+Papers, tutorials and pretrained models keep referring to the same public datasets. Knowing what each contains tells you what a pretrained model has seen:
+
+| Dataset | What it contains | Used for |
+|---|---|---|
+| MNIST | 70,000 gray images of handwritten digits, 28 × 28 pixels | first experiments; too easy for modern models |
+| CIFAR-10 | 60,000 color images of 32 × 32 pixels in 10 classes, such as airplane, cat and truck | small classification experiments |
+| ImageNet (ILSVRC) | about 1.28 million training images in 1,000 classes | pretraining classification backbones |
+| COCO | about 118,000 training images (2017 split) with boxes and masks for 80 object classes, and keypoints for people | detection and segmentation benchmarks, pretraining detectors |
+| Pascal VOC | about 11,500 images with boxes for 20 classes (VOC 2012), the benchmark from 2005 to 2012 | detection benchmarks, the origin of mAP@0.5 (lesson 20) |
+| Open Images | about 9 million images from Google, with image-level labels, and boxes for 600 classes on part of them | large-scale detection |
+| Cityscapes | street scenes from 50 cities, 5,000 images with pixel-accurate labels | semantic segmentation for driving |
+| KITTI | recordings from a car with cameras and a lidar scanner, around Karlsruhe | 3D detection, stereo depth, tracking for driving |
+
+<Callout type="warning" title="Licenses of data">
+
+Dataset licenses vary, and several of these allow only non-commercial research use. A model trained on a dataset may inherit restrictions from it. Check the terms before you use one in a product.
+
+</Callout>
+
+## Evaluation tools
+
+<Columns>
+<Column>
+
+For classification, scikit-learn's `classification_report` and `confusion_matrix` from lesson 30 are all you need.
+
+For detection, use the standard code rather than your own. Lesson 20, Evaluating detectors, computed AP by hand; small choices there, such as the order of tied scores, change the second decimal. Two libraries are standard:
+
+- **pycocotools**, the official COCO evaluation. It reads ground truth and detections as COCO-format JSON files and prints the 12 numbers of a COCO report: AP, AP50, AP75, AP for small, medium and large objects, and 6 recall values.
+- **TorchMetrics**' `MeanAveragePrecision` takes PyTorch tensors batch by batch, which fits into a training loop, and computes the same COCO metrics.
+
+</Column>
+<Column>
+
+<Quiz
+  id="map-sweep"
+  question="One prediction has IoU 0.78 with the only object, and there are no other boxes. TorchMetrics reports map_50 = 1.0 and map = 0.6. Why is map lower?"
+  options={["Because the confidence score is below 1", "map averages AP over the IoU thresholds 0.50, 0.55, ..., 0.95; the box is a true positive at the 6 thresholds up to 0.75 and a false positive at the 4 above", "Because map divides by the number of classes plus one", "Because the box is too large"]}
+  answer={1}
+  explanation="COCO's AP is the mean over 10 IoU thresholds. With IoU 0.78, the box matches at 0.50, 0.55, 0.60, 0.65, 0.70 and 0.75 (AP 1 each) and fails at 0.80 to 0.95 (AP 0 each): 6 / 10 = 0.6."
+/>
+
+</Column>
+</Columns>
+
+The block runs TorchMetrics on one image with one predicted box and one real box. It needs PyTorch, so it runs in Colab:
+
+```python
+# mAP with TorchMetrics (run it in Colab)
+!pip install -q torchmetrics pycocotools
+import torch
+from torchmetrics.detection import MeanAveragePrecision
+
+# One image: one predicted box and one ground-truth box, (x1, y1, x2, y2) in pixels.
+preds = [{"boxes": torch.tensor([[258.0, 41.0, 606.0, 285.0]]),
+          "scores": torch.tensor([0.54]),
+          "labels": torch.tensor([0])}]
+target = [{"boxes": torch.tensor([[214.0, 41.0, 562.0, 285.0]]),
+           "labels": torch.tensor([0])}]
+
+metric = MeanAveragePrecision(iou_type="bbox")
+metric.update(preds, target)                       # call once per batch in a real loop
+result = metric.compute()
+for k in ["map", "map_50", "map_75"]:
+    print(f"{k:7s} {result[k].item():.3f}")
+```
+
+The two boxes are the same size, shifted by 44 pixels: they overlap in a region 304 pixels wide and 244 high, so their IoU is $74{,}176 / 95{,}648 \approx 0.776$. That explains the result of the quiz: AP 1 at the 6 thresholds up to 0.75 and 0 above, so `map` is 0.6.
+
+<Callout type="info" title="Look at the failures">
+
+A single number hides where the model fails. FiftyOne loads a dataset with its labels and the model's predictions and lets you sort and filter: the false positives with the highest confidence, the smallest missed objects, images whose labels look wrong. Fixing those labels often helps more than a new model.
+
+</Callout>
+
+## Deployment
+
+<Columns>
+<Column>
+
+A trained PyTorch model needs Python and PyTorch to run. On a phone, in a car or in a web page, you want something smaller and faster. The usual path goes through <Term id="onnx">ONNX</Term> (Open Neural Network Exchange), an open file format for trained networks: the layers, their connections and the weights. PyTorch exports it with `torch.onnx.export`, and TensorFlow and Keras models convert with the `tf2onnx` tool.
+
+An ONNX file can then be run by ONNX Runtime, or converted further for a specific chip. OpenCV can also run it: `cv2.dnn.readNetFromONNX("model.onnx")` loads a network into OpenCV's dnn module, and that function exists in the OpenCV of this site's code cells too.
+
+</Column>
+<Column>
+
+| Runtime | Made by | Runs on |
+|---|---|---|
+| ONNX Runtime | Microsoft | CPUs and GPUs on Windows, Linux and macOS, phones, and browsers (ONNX Runtime Web) |
+| TensorRT | NVIDIA | NVIDIA GPUs, from data center cards to Jetson boards in robots and cars |
+| OpenVINO | Intel | Intel CPUs, integrated GPUs and NPUs |
+| LiteRT, formerly TensorFlow Lite | Google | Android and iOS phones, embedded Linux, microcontrollers |
+| Core ML | Apple | iPhone, iPad and Mac, including the Neural Engine |
+
+</Column>
+</Columns>
+
+The block exports the ResNet-18 from above to ONNX, runs it with ONNX Runtime and checks that both give the same output. It runs in Colab:
+
+```python
+# Export to ONNX and run with ONNX Runtime (run it in Colab)
+!pip install -q onnx onnxscript onnxruntime
+import numpy as np
+import torch
+import onnxruntime as ort
+from torchvision.models import resnet18, ResNet18_Weights
+
+model = resnet18(weights=ResNet18_Weights.DEFAULT).eval()   # eval mode: fixed batch-norm, no dropout
+x = torch.rand(1, 3, 224, 224)
+
+torch.onnx.export(model, (x,), "resnet18.onnx", input_names=["image"], output_names=["logits"])
+
+sess = ort.InferenceSession("resnet18.onnx", providers=["CPUExecutionProvider"])
+onnx_out = sess.run(None, {"image": x.numpy()})[0]
+with torch.no_grad():
+    torch_out = model(x).numpy()
+
+print("output shape:", onnx_out.shape)
+print("largest difference:", float(np.abs(onnx_out - torch_out).max()))
+print("same top class:", int(onnx_out.argmax()) == int(torch_out.argmax()))
+```
+
+The two outputs agree up to tiny rounding differences. After an export, always run this kind of check before you deploy: a few operations behave differently in the exported model, and a check on one input catches most of them.
+
+<Callout type="tip" title="Making it faster">
+
+Runtimes speed a model up in two common ways. **FP16** stores weights and computes with 16-bit floats instead of 32-bit ones; on GPUs with FP16 support, this is often much faster, with almost the same accuracy. **INT8 quantization** goes down to 8-bit integers and needs a small calibration set; check the accuracy after it.
+
+</Callout>
+
+The memory saving is easy to compute. ResNet-18 has about 11.7 million weights:
+
+| Precision | Bytes per weight | Size of the weights |
+|---|---|---|
+| FP32 (training default) | 4 | about 46.8 MB |
+| FP16 | 2 | about 23.4 MB |
+| INT8 | 1 | about 11.7 MB |
+
+The speed budget comes from the camera. At 30 frames per second, everything (decoding, preprocessing, the network, NMS and drawing) has to fit in $1{,}000 / 30 \approx 33$ ms per frame, or the system falls behind and drops frames.
+
+<InShort>Export, check the outputs, then shrink the numbers until the model fits the memory and the frame time of the device.</InShort>
+
+<KeyIdeas>
+
+- A vision project has the same stages each time: label, load, augment, start from a pretrained model, train, evaluate and deploy. Each stage has a few standard libraries, and evaluation usually sends you back to the data.
+- Pillow, OpenCV and scikit-image read and process images as NumPy arrays; OpenCV uses BGR order. torchvision, timm, Hugging Face and Ultralytics provide pretrained models.
+- Augmentation must keep the label true. Geometric transforms must move boxes, masks and keypoints with the image; for a horizontal flip, $x_1' = W - x_2$ and $x_2' = W - x_1$. Some transforms change the meaning, such as a vertical flip of a 6.
+- Transfer learning replaces the head of a pretrained network. Freeze the backbone for feature extraction, or fine-tune it with a small learning rate.
+- Use standard tools to evaluate (pycocotools, TorchMetrics) and to deploy: export to ONNX, check the outputs, and run with ONNX Runtime, TensorRT, OpenVINO, LiteRT or Core ML.
+
+</KeyIdeas>

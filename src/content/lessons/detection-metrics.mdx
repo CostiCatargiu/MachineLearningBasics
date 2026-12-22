@@ -1,0 +1,634 @@
+A team that picks a pedestrian detector for a delivery robot reads three papers with three different scores. Only when all three scores are computed the same way can the team tell which detector misses the fewest people.
+
+You have built detectors in lessons 16 to 18. To decide whether a new detector is better than an old one, you need a single, fair score. This lesson computes that score, the mean average precision (mAP), by hand: match boxes to objects, rank them by confidence, draw the precision-recall curve and measure its area.
+
+## Why detection needs its own metric
+
+In lesson 15, Measuring a model, every image got exactly one answer, and the confusion matrix counted those answers. A detector's output is messier, in three ways:
+
+<Cards cols={3}>
+<Card title="Any number of boxes" icon="🔢">One image has 2 cars, the next has 12. The detector may output 0, 5 or 50 boxes. There is no fixed list of answers to compare with a fixed list of labels.</Card>
+<Card title="Location matters" icon="📐">A box in roughly the right place is not the same as a box that fits the object. A prediction only counts when its <Term id="iou">IoU</Term> with a real object is high enough.</Card>
+<Card title="Every box has a confidence" icon="🎚️">Each box comes with a score. Which boxes you keep depends on a threshold, so the metric should cover all thresholds, not one.</Card>
+</Cards>
+
+There is also no useful count of true negatives: you cannot list all the empty boxes the detector correctly did not draw. So specificity and the ROC curve are out. Precision and recall still work, because they only need true positives, false positives and false negatives. The whole evaluation is built on them, in four steps.
+
+## Step 1: match predictions to objects
+
+<Columns>
+<Column>
+
+The ground-truth boxes are the objects a person labelled in the test images. Evaluation runs **one class at a time**: when you score "car", you look only at predicted car boxes and real cars.
+
+Take all predicted boxes of the class from **all** test images and sort them by score, highest first. Then walk down the list. Each prediction claims at most one real object, and each real object can be claimed only once.
+
+</Column>
+<Column>
+
+<Callout type="math" title="The matching rule">
+
+For each prediction, in order of score:
+
+1. Compute its IoU with every ground-truth box of the same class in the **same image** that is **not yet matched**.
+2. If the highest of these IoUs is at least the IoU threshold, often 0.5, the prediction is a **true positive**. Mark that ground-truth box as matched.
+3. Otherwise it is a **false positive**. This includes a second box on an object that an earlier, higher-scoring box already claimed: a **duplicate**.
+
+After the last prediction, every ground-truth box that is still unmatched is a **false negative**: a missed object.
+
+</Callout>
+
+</Column>
+</Columns>
+
+Here is a worked example with 2 images and the class "car". Image 1 contains 2 cars, A and B. Image 2 contains 3 cars, C, D and E. The detector outputs 8 car boxes, sorted by score:
+
+| Rank | Image | Score | Best IoU | Result | Why |
+|---|---|---|---|---|---|
+| 1 | 1 | 0.95 | 0.86 with A | TP | A is free and IoU ≥ 0.5: A is now matched |
+| 2 | 2 | 0.90 | 0.84 with C | TP | C is free: C is now matched |
+| 3 | 1 | 0.80 | 0.69 with A | FP | duplicate: A was already matched by rank 1 |
+| 4 | 2 | 0.70 | 0.63 with D | TP | D is free: D is now matched |
+| 5 | 1 | 0.60 | 0 | FP | no car there at all |
+| 6 | 1 | 0.50 | 0.38 with B | FP | IoU too low: below 0.5 |
+| 7 | 2 | 0.40 | 0.57 with E | TP | E is free: E is now matched |
+| 8 | 2 | 0.30 | 0 | FP | no car there at all |
+
+At the end, car B in image 1 was never matched: one false negative. In total there are 4 TP, 4 FP and 1 FN, and the 5 real cars equal TP + FN.
+
+<MatchingAnimDiagram />
+
+<InShort>Walk down the boxes from the highest score; each one may claim one free car, and every car can be claimed only once.</InShort>
+
+<Columns>
+<Column>
+
+<Callout type="warning" title="Duplicates count against you">
+
+The box at rank 3 sits on a real car with IoU 0.69, yet it is a false positive. A detector that draws three boxes on every car gets one TP and two FPs per car. This is why detectors run non-maximum suppression (lesson 16, Object detection: boxes, IoU and NMS) before evaluation.
+
+</Callout>
+
+</Column>
+<Column>
+
+<Callout type="info" title="Small differences between tools">
+
+The original PASCAL VOC code compares a prediction only with its single best-overlapping ground truth. If that one is taken, the prediction is a FP, even when another free box overlaps enough. The COCO code, like the rule above, picks the best box that is still free. The results rarely differ.
+
+</Callout>
+
+</Column>
+</Columns>
+
+<Exercise id="match-detections" title="Match predictions to ground-truth boxes">
+
+Write `match_detections(pred_boxes, pred_scores, gt_boxes, iou_thr)` for **one image and one class**. Boxes are `(x1, y1, x2, y2)` tuples. Sort the predictions by score, highest first. Return a list with one flag per prediction **in that sorted order**: `1` if it is a true positive, `0` if it is a false positive.
+
+A prediction is a TP when the not-yet-matched ground-truth box with the highest IoU has IoU at least `iou_thr`; that box then becomes matched. The `iou` function is given.
+
+<Starter>
+
+```python
+def iou(a, b):
+    x1, y1 = max(a[0], b[0]), max(a[1], b[1])
+    x2, y2 = min(a[2], b[2]), min(a[3], b[3])
+    inter = max(0, x2 - x1) * max(0, y2 - y1)
+    area = lambda r: (r[2] - r[0]) * (r[3] - r[1])
+    return inter / (area(a) + area(b) - inter)
+
+def match_detections(pred_boxes, pred_scores, gt_boxes, iou_thr):
+    # your code here
+    return []
+```
+
+</Starter>
+
+<Tests>
+
+```python
+check(lambda: [int(f) for f in match_detections([(0, 0, 10, 10)], [0.9], [(0, 0, 10, 10)], 0.5)] == [1], "a perfect box is a TP: [1]")
+check(lambda: [int(f) for f in match_detections([(0, 0, 10, 10), (1, 0, 11, 10)], [0.8, 0.9], [(0, 0, 10, 10)], 0.5)] == [1, 0], "two boxes on one object: the higher score (0.9, IoU 0.82) is TP, the other is a duplicate: [1, 0]")
+check(lambda: [int(f) for f in match_detections([(0, 0, 10, 10)], [0.9], [(5, 0, 15, 10)], 0.5)] == [0], "IoU 1/3 is below 0.5: [0]")
+check(lambda: [int(f) for f in match_detections([(0, 0, 10, 10)], [0.9], [(5, 0, 15, 10)], 0.3)] == [1], "IoU 1/3 is enough at threshold 0.3: [1]")
+check(lambda: [int(f) for f in match_detections([(20, 20, 30, 30), (0, 0, 10, 10), (50, 50, 60, 60)], [0.6, 0.9, 0.7], [(0, 0, 10, 10), (20, 20, 30, 30)], 0.5)] == [1, 0, 1], "flags follow the score order 0.9, 0.7, 0.6: [1, 0, 1]")
+check(lambda: [int(f) for f in match_detections([(0, 0, 1, 1)], [0.5], [], 0.5)] == [0], "an image without objects: every prediction is a FP")
+```
+
+</Tests>
+
+<Hint>Get the order with `sorted(range(len(pred_scores)), key=lambda i: pred_scores[i], reverse=True)`, and keep a list `matched = [False] * len(gt_boxes)`.</Hint>
+
+<Hint>For each prediction in that order, loop over the ground-truth boxes, skip the matched ones, and remember the index with the highest IoU that is at least `iou_thr`. If you found one, mark it matched and append 1, otherwise append 0.</Hint>
+
+<Solution>
+
+```python
+def iou(a, b):
+    x1, y1 = max(a[0], b[0]), max(a[1], b[1])
+    x2, y2 = min(a[2], b[2]), min(a[3], b[3])
+    inter = max(0, x2 - x1) * max(0, y2 - y1)
+    area = lambda r: (r[2] - r[0]) * (r[3] - r[1])
+    return inter / (area(a) + area(b) - inter)
+
+def match_detections(pred_boxes, pred_scores, gt_boxes, iou_thr):
+    order = sorted(range(len(pred_scores)), key=lambda i: pred_scores[i], reverse=True)
+    matched = [False] * len(gt_boxes)
+    flags = []
+    for i in order:
+        best, best_j = 0.0, -1
+        for j, g in enumerate(gt_boxes):
+            if matched[j]:
+                continue
+            v = iou(pred_boxes[i], g)
+            if v >= iou_thr and v > best:
+                best, best_j = v, j
+        if best_j >= 0:
+            matched[best_j] = True
+            flags.append(1)
+        else:
+            flags.append(0)
+    return flags
+```
+
+</Solution>
+
+</Exercise>
+
+## Step 2: precision and recall down the ranking
+
+<Columns>
+<Column>
+
+Now pretend the detector only kept its top $k$ boxes, as if the confidence threshold sat just below the $k$-th score. Count the TPs and FPs among those $k$ boxes. Then
+
+- precision = TP so far divided by $k$, the boxes kept;
+- recall = TP so far divided by the number of real objects, here 5.
+
+Each row of the table is one possible threshold. Recall can only go up as you go down the list. Precision goes down at every FP and up at every TP, so it zigzags.
+
+</Column>
+<Column>
+
+| Rank | Result | TP | FP | Precision | Recall |
+|---|---|---|---|---|---|
+| 1 | TP | 1 | 0 | 1/1 = 1.000 | 1/5 = 0.2 |
+| 2 | TP | 2 | 0 | 2/2 = 1.000 | 2/5 = 0.4 |
+| 3 | FP | 2 | 1 | 2/3 = 0.667 | 2/5 = 0.4 |
+| 4 | TP | 3 | 1 | 3/4 = 0.750 | 3/5 = 0.6 |
+| 5 | FP | 3 | 2 | 3/5 = 0.600 | 3/5 = 0.6 |
+| 6 | FP | 3 | 3 | 3/6 = 0.500 | 3/5 = 0.6 |
+| 7 | TP | 4 | 3 | 4/7 = 0.571 | 4/5 = 0.8 |
+| 8 | FP | 4 | 4 | 4/8 = 0.500 | 4/5 = 0.8 |
+
+</Column>
+</Columns>
+
+Plot the (recall, precision) pairs and you get the <Term id="pr-curve">precision-recall curve</Term> of the detector for this class. Recall stops at 0.8, because car B was never found. The animation builds it row by row, then adds the envelope and the area of the next section.
+
+<PrCurveAnimDiagram />
+
+The demo does all of this on three street images, with 10 car predictions and 5 person predictions. Press Step to judge one prediction at a time, in score order. Then change the IoU threshold and watch the matches change.
+
+<ApCalculatorDemo />
+
+<Columns>
+<Column>
+
+<Callout type="exercise" title="Experiments">
+
+1. Step through the cars at IoU 0.50. Which predictions are duplicates, and which earlier box claimed their car first?
+2. Set the IoU threshold to 0.60. Car C2 is now matched by a different prediction. Which one, and why does it rank so low?
+3. Switch between "All-point" and "11-point". Which gives the higher AP here?
+4. In the COCO panel, find the threshold where the car AP first drops to 0. What does that say about how tight the boxes are?
+
+</Callout>
+
+</Column>
+<Column>
+
+<Quiz
+  id="duplicate-box"
+  question="Two predicted boxes, with scores 0.9 and 0.8, both overlap the same real car with IoU 0.8. No other car is near. How are they counted at IoU threshold 0.5?"
+  options={["Both are true positives", "The 0.9 box is a TP, the 0.8 box is a FP", "The 0.9 box is a FP, the 0.8 box is a TP", "Both are false positives, because they overlap each other"]}
+  answer={1}
+  explanation="Predictions are matched in score order. The 0.9 box claims the car first and is a TP. When the 0.8 box comes, the car is already matched, so it is a duplicate and counts as a FP."
+/>
+
+</Column>
+</Columns>
+
+## Step 3: average precision
+
+<Columns>
+<Column>
+
+One curve is hard to compare with another, so you summarize it as one number: the area under it. That area is the <Term id="average-precision">average precision</Term> (AP). It runs from 0 to 1. A detector that ranks every TP before every FP and finds all objects gets 1.
+
+The raw curve zigzags, which makes the area depend on small accidents in the ranking. So first you smooth it into an **envelope**: at each recall, replace precision with the highest precision reached at that recall **or any higher recall**. The envelope never goes up as recall grows.
+
+The idea behind this: if you can get precision 0.75 at recall 0.6 by keeping a few more boxes, you would never settle for 0.6 at recall 0.6.
+
+</Column>
+<Column>
+
+<Callout type="math" title="Interpolated precision and AP">
+
+Write $p(r)$ for the raw precision at recall $r$. The interpolated precision is
+
+$$
+p_{\text{interp}}(r) = \max_{r' \ge r} p(r').
+$$
+
+**All-point AP** (PASCAL VOC from 2010) sums one rectangle per step in recall:
+
+$$
+\text{AP} = \sum_{k} (r_k - r_{k-1}) \, p_{\text{interp}}(r_k),
+$$
+
+over the ranks $k$ where recall increases, with $r_0 = 0$.
+
+**11-point AP** (PASCAL VOC 2007) averages the envelope at 11 recall values:
+
+$$
+\text{AP}_{11} = \frac{1}{11} \sum_{r \in \{0, 0.1, \dots, 1\}} p_{\text{interp}}(r).
+$$
+
+</Callout>
+
+</Column>
+</Columns>
+
+<ApCurveDiagram />
+
+<InShort>AP is the area under the smoothed precision-recall curve.</InShort>
+
+### The worked example
+
+<Steps title="AP of the worked example">
+<Step title="The envelope at each TP">
+
+Recall goes up at ranks 1, 2, 4 and 7. Take the highest precision from that rank down to the end of the list:
+
+- rank 1: the highest precision over ranks 1 to 8 is $1$;
+- rank 2: the highest over ranks 2 to 8 is $1$;
+- rank 4: $\max(0.75, 0.6, 0.5, 0.571, 0.5) = 0.75$;
+- rank 7: $\max(0.571, 0.5) = 0.571$.
+
+</Step>
+<Step title="All-point AP">
+
+Each TP raises recall by $1/5 = 0.2$:
+
+$$
+\text{AP} = 0.2 \cdot (1 + 1 + 0.75 + 0.571) = 0.2 \cdot 3.321 \approx 0.664.
+$$
+
+Recall never reaches 1, so the part from 0.8 to 1 adds nothing: missed objects lower AP directly.
+
+</Step>
+<Step title="11-point AP">
+
+The envelope is 1 at recall 0, 0.1, 0.2, 0.3 and 0.4 (5 values), 0.75 at 0.5 and 0.6, 0.571 at 0.7 and 0.8, and 0 at 0.9 and 1, where no precision exists:
+
+$$
+\text{AP}_{11} = \frac{5 \cdot 1 + 2 \cdot 0.75 + 2 \cdot 0.571 + 2 \cdot 0}{11} = \frac{7.643}{11} \approx 0.695.
+$$
+
+</Step>
+</Steps>
+
+### Three ways to measure the area
+
+The two methods give slightly different numbers for the same detections, here 0.664 and 0.695. Never compare an 11-point AP with an all-point AP. COCO uses a third variant: it samples the envelope at 101 recall values, 0, 0.01, up to 1, which gives almost the same result as the all-point area.
+
+### In code
+
+The code runs the whole pipeline on the worked example, with real box coordinates, and then repeats it for the ten COCO IoU thresholds.
+
+<CodeCell title="match_and_ap.py">
+
+```python
+import numpy as np
+
+def iou(a, b):
+    x1, y1 = max(a[0], b[0]), max(a[1], b[1])
+    x2, y2 = min(a[2], b[2]), min(a[3], b[3])
+    inter = max(0, x2 - x1) * max(0, y2 - y1)
+    area = lambda r: (r[2] - r[0]) * (r[3] - r[1])
+    return inter / (area(a) + area(b) - inter)
+
+# ground truth: image -> list of (name, box)
+gts = {1: [("A", (50, 60, 150, 140)), ("B", (300, 80, 380, 150))],
+       2: [("C", (40, 100, 160, 180)), ("D", (220, 90, 300, 160)), ("E", (400, 110, 470, 170))]}
+# predictions: (image, score, box)
+preds = [(1, 0.95, (55, 62, 152, 145)), (2, 0.90, (45, 105, 165, 178)),
+         (1, 0.80, (40, 50, 140, 135)), (2, 0.70, (232, 98, 305, 170)),
+         (1, 0.60, (200, 200, 260, 250)), (1, 0.50, (320, 95, 410, 165)),
+         (2, 0.40, (410, 115, 485, 180)), (2, 0.30, (500, 20, 560, 70))]
+n_gt = sum(len(v) for v in gts.values())
+
+def match(iou_thr, verbose=False):
+    matched = set()
+    flags = []
+    tp = fp = 0
+    for rank, (img, score, box) in enumerate(sorted(preds, key=lambda p: -p[1]), start=1):
+        ious = [(iou(box, g), name) for name, g in gts[img]]
+        free = [(v, name) for v, name in ious if name not in matched and v >= iou_thr]
+        if free:
+            v, name = max(free)
+            matched.add(name)
+            tp += 1
+            flags.append(1)
+            why = f"TP, matches {name}"
+        else:
+            fp += 1
+            flags.append(0)
+            best, name = max(ious)
+            why = "FP, duplicate" if best >= iou_thr else ("FP, IoU too low" if best > 0 else "FP, no object")
+        if verbose:
+            best = max(v for v, _ in ious)
+            print(f"{rank:4d} {img:5d} {score:6.2f} {best:6.2f}  {why:16s} {tp:3d} {fp:3d}  {tp / rank:6.3f} {tp / n_gt:5.2f}")
+    return flags
+
+def average_precision(flags, n_gt):
+    flags = np.array(flags)
+    tp = np.cumsum(flags)
+    precision = tp / np.arange(1, len(flags) + 1)
+    recall = tp / n_gt
+    envelope = np.maximum.accumulate(precision[::-1])[::-1]
+    steps = np.diff(np.concatenate([[0], recall]))
+    all_point = np.sum(steps * envelope)
+    eleven = np.mean([precision[recall >= r].max() if np.any(recall >= r) else 0 for r in np.arange(11) / 10])
+    return all_point, eleven
+
+print("rank image  score   IoU  result            TP  FP    prec   rec")
+flags = match(0.5, verbose=True)
+ap_all, ap_11 = average_precision(flags, n_gt)
+print(f"\nAP at IoU 0.5: all-point {ap_all:.3f}, 11-point {ap_11:.3f}")
+
+print("\nCOCO sweep:")
+aps = []
+for t in np.arange(50, 100, 5) / 100:
+    ap, _ = average_precision(match(t), n_gt)
+    aps.append(ap)
+    print(f"  IoU {t:.2f}: AP {ap:.3f}")
+print(f"AP@[.5:.95] = {np.mean(aps):.3f}")
+```
+
+</CodeCell>
+
+At IoU 0.5 and 0.55 the AP is 0.664. At 0.6 the box at rank 7 (IoU 0.57) no longer counts, and AP drops to 0.55. From 0.9 on, no box is tight enough and AP is 0. The mean over the ten thresholds is 0.368, much lower than the AP at 0.5.
+
+<Exercise id="average-precision" title="Compute all-point average precision">
+
+Write `average_precision(tp_flags, n_gt)`. `tp_flags` is a list of 1 (TP) and 0 (FP) for the predictions of one class, already sorted by score, highest first. `n_gt` is the number of ground-truth objects, at least 1. Return the all-point interpolated AP as a float:
+
+1. after each prediction $k$, compute precision = TP so far / $k$ and recall = TP so far / `n_gt`;
+2. replace each precision with the maximum precision from that position to the end of the list;
+3. add up (recall step) × (interpolated precision) over all predictions, where the recall step is the increase of recall at that prediction (0 for a FP).
+
+An empty list gives 0.
+
+<Starter>
+
+```python
+import numpy as np
+
+def average_precision(tp_flags, n_gt):
+    # your code here
+    return 0.0
+```
+
+</Starter>
+
+<Tests>
+
+```python
+check(lambda: close(average_precision([1, 1, 1], 3), 1.0), "a perfect detector (every prediction a TP, every object found) has AP 1")
+check(lambda: close(average_precision([0, 0, 0], 3), 0.0), "only false positives give AP 0")
+check(lambda: close(average_precision([1, 1, 0, 1, 0, 0, 1, 0], 5), 0.2 * (1 + 1 + 0.75 + 4 / 7)), "the worked example: 0.2 * (1 + 1 + 0.75 + 4/7), about 0.664")
+check(lambda: close(average_precision([0, 1], 1), 0.5), "one FP ranked above the only TP: AP 0.5")
+check(lambda: close(average_precision([1, 0, 1], 4), 0.25 * 1 + 0.25 * (2 / 3)), "two of four objects found: 0.25 * 1 + 0.25 * 2/3")
+check(lambda: close(average_precision([], 2), 0.0), "no predictions give AP 0")
+```
+
+</Tests>
+
+<Hint>Keep two lists, `precisions` and `recalls`, filled in one loop over the flags with a running TP count. Then walk backwards with `precisions[k] = max(precisions[k], precisions[k + 1])`.</Hint>
+
+<Hint>Finally loop over both lists with a variable `prev_r = 0`: add `(r - prev_r) * p` and set `prev_r = r`. A FP has `r == prev_r`, so it adds nothing.</Hint>
+
+<Solution>
+
+```python
+import numpy as np
+
+def average_precision(tp_flags, n_gt):
+    precisions, recalls = [], []
+    tp = 0
+    for k, f in enumerate(tp_flags, start=1):
+        tp += f
+        precisions.append(tp / k)
+        recalls.append(tp / n_gt)
+    for k in range(len(precisions) - 2, -1, -1):
+        precisions[k] = max(precisions[k], precisions[k + 1])
+    ap, prev_r = 0.0, 0.0
+    for p, r in zip(precisions, recalls):
+        ap += (r - prev_r) * p
+        prev_r = r
+    return ap
+```
+
+</Solution>
+
+</Exercise>
+
+The second cell draws the curve of the worked example: the raw zigzag, the envelope, the area that is the AP, and the 11 points of the old method.
+
+<CodeCell title="pr_curve_plot.py">
+
+```python
+import numpy as np
+import matplotlib.pyplot as plt
+
+flags = np.array([1, 1, 0, 1, 0, 0, 1, 0])   # the worked example, sorted by score
+n_gt = 5
+
+tp = np.cumsum(flags)
+precision = tp / np.arange(1, len(flags) + 1)
+recall = tp / n_gt
+envelope = np.maximum.accumulate(precision[::-1])[::-1]
+
+# staircase of the envelope: hold each value from the previous recall to this one
+r_steps = np.concatenate([[0], recall])
+p_steps = np.concatenate([[envelope[0]], envelope])
+ap = np.sum(np.diff(r_steps) * envelope)
+
+r11 = np.arange(11) / 10
+p11 = [precision[recall >= r].max() if np.any(recall >= r) else 0 for r in r11]
+
+plt.figure(figsize=(6, 4))
+plt.fill_between(r_steps, p_steps, step="pre", alpha=0.25, label=f"area = AP = {ap:.3f}")
+plt.plot(recall, precision, "o-", color="tab:pink", label="raw precision")
+plt.step(r_steps, p_steps, where="pre", color="tab:orange", lw=2.5, label="envelope")
+plt.plot(r11, p11, "s", color="tab:cyan", label=f"11-point AP = {np.mean(p11):.3f}")
+plt.xlabel("recall")
+plt.ylabel("precision")
+plt.xlim(0, 1.02)
+plt.ylim(0, 1.05)
+plt.legend(loc="lower left")
+plt.show()
+```
+
+</CodeCell>
+
+## Step 4: from AP to mAP, the COCO way
+
+<Columns>
+<Column>
+
+AP scores one class. A detector usually finds many: cars, people, bicycles. The <Term id="map">mean average precision</Term> (mAP) is the plain mean of the per-class APs. Every class counts the same, however many objects it has, which is the macro average from lesson 15, Measuring a model.
+
+For example, with AP 0.66 for cars, 0.80 for people and 0.45 for bicycles, $\text{mAP} = (0.66 + 0.80 + 0.45) / 3 \approx 0.637$.
+
+PASCAL VOC computed this at one IoU threshold, 0.5, and called it mAP@0.5. A box that covers only part of a car can pass at 0.5, so the COCO benchmark made the metric stricter.
+
+</Column>
+<Column>
+
+<Callout type="math" title="COCO's AP">
+
+Compute AP for each class $c$ at each of the ten IoU thresholds $t = 0.50, 0.55, \dots, 0.95$, then average over both:
+
+$$
+\text{AP}@[.5{:}.95] = \frac{1}{10} \sum_{t} \; \frac{1}{K} \sum_{c=1}^{K} \text{AP}_{c,t}
+$$
+
+$K$ is the number of classes, 80 in COCO. COCO calls this number simply "AP" and makes no difference between AP and mAP: it is always averaged over the classes.
+
+</Callout>
+
+</Column>
+</Columns>
+
+### Which number to read
+
+Four names come up again and again. They all come from the same matching and AP computation, with different settings:
+
+<Compare title="AP50, AP75, COCO AP and mAP" options={["AP50 (mAP@0.5)", "AP75", "COCO AP, AP@[.5:.95]", "mAP"]}
+  rows={[
+    ["IoU threshold", "0.50", "0.75", "Mean over 0.50, 0.55, up to 0.95", "Whatever the AP it averages uses"],
+    ["Averaged over", "Classes, in reports", "Classes, in reports", "Classes and the 10 IoU thresholds", "Classes: the plain mean of per-class APs"],
+    ["Question it answers", "Does it find the objects at all?", "Are the boxes tight?", "Does it find objects and fit them tightly?", "How good is it over all classes?"],
+    ["Worked example (one class)", "0.664", "0.400", "0.368", "(one class only)"],
+    ["Used by", "PASCAL VOC; still reported by COCO", "COCO", "COCO's main score, called simply \"AP\"", "VOC and COCO; COCO uses \"AP\" and \"mAP\" for the same thing"],
+  ]}
+  best={[-1, -1, 2, -1, -1]}
+  verdict="Compare like with like: AP50 with AP50, COCO AP with COCO AP." />
+
+COCO also splits its main AP by object size:
+
+| Number | IoU threshold | Objects counted | What it tells you |
+|---|---|---|---|
+| AP_S | mean over 0.50 to 0.95 | small: area below $32^2 = 1{,}024$ pixels | small objects, usually the hardest |
+| AP_M | mean over 0.50 to 0.95 | medium: area from $32^2$ to $96^2 = 9{,}216$ pixels | medium objects |
+| AP_L | mean over 0.50 to 0.95 | large: area above $96^2$ pixels | large objects, usually the easiest |
+
+COCO also keeps at most the 100 highest-scoring detections per image, and reports recall (AR) with 1, 10 and 100 detections per image. Why AP_S is so much lower, and how to raise it, is the topic of lesson 22, Small object detection.
+
+<Columns>
+<Column>
+
+### Reading a results table
+
+Here is how to read a results table. **The numbers below are made up for illustration; they are not real benchmark results.**
+
+| Detector | AP | AP50 | AP75 | AP_S | AP_M | AP_L |
+|---|---|---|---|---|---|---|
+| Detector A | 0.42 | 0.63 | 0.45 | 0.24 | 0.46 | 0.55 |
+| Detector B | 0.40 | 0.66 | 0.41 | 0.19 | 0.44 | 0.57 |
+
+</Column>
+<Column>
+
+- B has the higher AP50: it finds slightly more objects at a loose threshold.
+- A has the higher AP75 and AP: its boxes fit more tightly.
+- A is clearly better on small objects (0.24 against 0.19), B slightly better on large ones.
+- For a driver-assistance camera that must see distant, small pedestrians, A is the better choice, even though B "wins" at AP50.
+
+</Column>
+</Columns>
+
+<UseCases title="Where these numbers decide things" intro="AP and its relatives are how teams choose, accept and watch detectors.">
+<UseCase sector="Automotive" icon="🚗" title="Choosing a detector for a car" realtime impact="The chosen model must fit the frame time of the camera, every frame.">A team compares candidate detectors on its own road images. It looks at AP for small objects, because distant pedestrians are small, and at recall at the threshold it will deploy.</UseCase>
+<UseCase sector="Science" icon="📊" title="Benchmark reports" impact="Results from different labs can be compared only because the evaluation is the same.">Research papers report COCO AP, AP50, AP75 and AP for small, medium and large objects, computed with the same official evaluation code. A new detector is judged by these numbers on the same test images.</UseCase>
+<UseCase sector="Manufacturing" icon="✅" title="Acceptance test for an inspection system" impact="The customer signs off only when the agreed recall is reached.">Before a defect detector goes live, it is tested on a set of labelled parts that it never saw in training. The contract may state the minimum recall at the chosen threshold, and the maximum false alarms per hour.</UseCase>
+<UseCase sector="Healthcare" icon="🩺" title="Validating a lesion detector" impact="Doctors learn how many findings are missed and how many false marks to expect.">Medical detection studies report sensitivity, which is recall per lesion, together with the number of false positives per image. Both come from the same matching of predicted boxes to the lesions marked by experts.</UseCase>
+<UseCase sector="Retail" icon="📉" title="Watching a deployed model" impact="A drop in AP shows a problem before customers complain.">A team labels a small sample of new camera frames every month and computes AP again. A new store layout or winter clothing can lower it, and the drop tells the team to collect new training images.</UseCase>
+</UseCases>
+
+<Columns>
+<Column>
+
+<Quiz
+  id="coco-vs-voc"
+  question="Paper 1 reports mAP@0.5 = 0.62 for its detector. Paper 2 reports COCO AP = 0.45 for another detector on the same images. What can you conclude?"
+  options={["Detector 1 is better, because 0.62 is higher", "Nothing yet: the numbers use different IoU thresholds, and AP@[.5:.95] is usually much lower than AP50 for the same detector", "Detector 2 is better, because COCO AP is harder", "They are equal once you divide by the number of thresholds"]}
+  answer={1}
+  explanation="AP@[.5:.95] averages AP over IoU 0.50 to 0.95, and AP falls as the threshold rises. In the worked example, AP50 is 0.664 and AP@[.5:.95] is 0.368. Compare AP50 with AP50, or AP with AP."
+/>
+
+</Column>
+<Column>
+
+<Callout type="tip" title="Use the standard tool">
+
+For real projects, use the official evaluation code, such as `pycocotools` for COCO-style data. Small choices, such as how ties in score are ordered or how "crowd" boxes are ignored, change the result in the second decimal.
+
+</Callout>
+
+</Column>
+</Columns>
+
+## Beyond mAP
+
+mAP summarizes the whole ranking. When you deploy a detector, you pick one confidence threshold and run it on real hardware, so people report a few more numbers:
+
+<Cards cols={3}>
+<Card title="Speed: FPS and latency" icon="⏱️">Frames per second, or milliseconds per image, on named hardware and at a named input size; a detector for a car camera must keep up with the video.</Card>
+<Card title="Precision and recall at a threshold" icon="🎚️">The precision and recall at the confidence threshold you will actually deploy, for example 0.5, because that is what the user experiences.</Card>
+<Card title="F1-confidence curve" icon="📈">F1 plotted against the confidence threshold, a quick way to pick the threshold where precision and recall are best balanced.</Card>
+</Cards>
+
+### A small example of choosing
+
+Take detectors A and B from the made-up table above, and suppose A needs 45 ms per image on your camera's chip and B needs 20 ms. These times are made up too.
+
+| Camera speed | Time per frame | A (45 ms) | B (20 ms) | Your choice |
+|---|---|---|---|---|
+| 30 frames per second | $1000 / 30 \approx 33$ ms | too slow | fits | B, although its AP is lower |
+| 15 frames per second | $1000 / 15 \approx 67$ ms | fits | fits | A, for its better AP on small objects |
+
+The best detector on paper is only the best choice if it fits the time you have per frame.
+
+### Common mistakes
+
+Most mistakes in detector evaluation come from comparing numbers that were not computed the same way:
+
+<Cards cols={2}>
+<Card title="Testing on training images" icon="🔁">A detector that has seen the test images during training scores far too high. Keep a separate test set, as in lesson 2, Data, features and labels, and never tune on it.</Card>
+<Card title="Forgetting that duplicates are FPs" icon="👯">If your own evaluation counts every box that overlaps a car as correct, a detector without NMS looks perfect. Each object can be matched once.</Card>
+<Card title="Comparing mAP@0.5 with mAP@[.5:.95]" icon="⚖️">The same detector can score 0.66 on one and 0.37 on the other, as in the worked example. Check which metric each paper reports.</Card>
+<Card title="Different maximum detections" icon="🔢">AP rises when more low-score boxes are kept, because they can only add recall. Compare detectors with the same limit, for example 100 per image as in COCO.</Card>
+</Cards>
+
+<KeyIdeas>
+
+- Evaluation runs per class. Sort all predictions by score; each one is a TP if it overlaps a still-unmatched ground-truth box with IoU at least the threshold, otherwise a FP. Duplicates are FPs, and unmatched objects are FNs.
+- Going down the ranking, precision = TP / predictions so far and recall = TP / number of objects. These pairs form the precision-recall curve.
+- AP is the area under the envelope of that curve, where precision is replaced by the best precision at the same or higher recall. All-point AP (VOC 2010 and later) and 11-point AP (VOC 2007) give slightly different values.
+- mAP averages AP over classes. COCO's AP also averages over the IoU thresholds 0.50 to 0.95, so it rewards tight boxes, and it reports AP50, AP75 and AP for small, medium and large objects.
+- Compare detectors only with the same metric, the same IoU thresholds, the same maximum detections and an untouched test set.
+
+</KeyIdeas>

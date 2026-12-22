@@ -1,0 +1,283 @@
+When your email app moves a scam message to the spam folder, or your phone unlocks when it sees your face, it applies rules that nobody wrote by hand. A model learned them from examples.
+
+Machine learning lets a computer find the rules of a task from examples, instead of you writing them by hand. This lesson compares the two approaches, shows the loop that almost every model learns with, and ends with a first model that runs in your browser.
+
+## Two ways to write a program
+
+<Columns align="center">
+<Column>
+
+In **classic programming** you write the rules, the computer applies them to data, and you get answers.
+
+In **machine learning** you give the computer the data *and* the answers. It finds the rules itself, and the result is called a *model*.
+
+A spam filter is a good example. Writing every rule by hand ("if the subject contains FREE!!! …") breaks quickly. Showing the program 10,000 emails marked spam or not spam, and letting it find the patterns, works far better.
+
+A model is a function with adjustable numbers inside it. "Learning" means choosing those numbers so the function gives the right answers for the examples. Once they are chosen, the model answers new questions with the same function.
+
+</Column>
+<Column>
+
+<RulesVsLearningDiagram />
+
+</Column>
+</Columns>
+
+<Analogy title="A recipe or a taster" icon="🍲" limits="A person who learns to cook also understands why a dish works. A model only finds patterns that fit its examples, and it can fail on cases unlike any it has seen.">Classic programming is like following a written recipe: every step is spelled out. Machine learning is like learning to cook by tasting many dishes that were rated good or bad, and working out yourself what makes a dish good.</Analogy>
+
+<Compare title="Two ways to write a program" options={["Classic programming", "Machine learning"]}
+  rows={[
+    ["You provide", "Rules + data", "Data + answers"],
+    ["The computer produces", "Answers", "Rules (a model)"],
+    ["Works best when", "You can write the rules down", "You can collect many examples with answers"],
+    ["Example", "A tax calculator", "A spam filter"]
+  ]}
+  verdict="If you can't write the rules down, but you can collect examples with answers, machine learning is the tool." />
+
+### Why hand-written rules break
+
+Try to write the spam rule yourself. Here are three made-up emails and the rule "spam if the subject contains the word free, in any capitals".
+
+| Subject | Really spam? | The rule says | Right? |
+|---|---|---|---|
+| "FREE iPhone, click now" | yes | spam | yes |
+| "Fr.ee gift card waiting" | yes | not spam | no, a spammer changed one letter |
+| "Free shipping on your order" | no | spam | no, a real shop email |
+
+Each fix adds a new rule, and each new rule has its own exceptions. A learned filter weighs hundreds of clues at once, such as words, links and the sender. When spammers change their tricks, you retrain it on new labelled emails instead of rewriting the rules.
+
+<UseCases title="Where you already meet it" intro="Each of these learned its rules from examples, not from rules a person wrote.">
+<UseCase sector="Software" icon="📧" title="Spam filters" realtime impact="Decides before the email reaches your inbox.">The filter learned from millions of emails that people marked as spam or not spam. It scores each new email as it arrives.</UseCase>
+<UseCase sector="Finance" icon="💳" title="Card fraud checks" realtime impact="Approves or blocks the payment while you wait at the till.">Banks score every card payment for fraud. The model learned from past payments that turned out to be genuine or fraudulent.</UseCase>
+<UseCase sector="Phones" icon="⌨️" title="Next-word suggestions" realtime impact="A new guess after every letter you type.">Phone keyboards predict your next word. The model learned which words tend to follow which from a large amount of text.</UseCase>
+<UseCase sector="Media" icon="🎬" title="Recommendations" impact="Decides much of what you see on video and music apps.">Streaming and shopping sites suggest what to watch or buy next. The model learned from what similar people chose before.</UseCase>
+<UseCase sector="Healthcare" icon="🩻" title="Reading medical images" impact="A second pair of eyes that flags scans for a doctor.">Models trained on labelled X-rays and skin photos point out areas that may need a closer look. The doctor still makes the diagnosis.</UseCase>
+<UseCase sector="Automotive" icon="🚗" title="Driver assistance" realtime impact="Must react within a fraction of a second.">Car cameras find lanes, cars and pedestrians in every frame. Nobody could write rules for every road, so the system learned from labelled images.</UseCase>
+</UseCases>
+
+See [all 40 applications by industry](/applications) for more examples.
+
+## The learning loop
+
+<Columns align="center">
+<Column>
+
+Almost every model you will meet in this course learns with the same loop:
+
+1. Take some **data** $x$ with the correct answers $y$, the <Term id="label">labels</Term>.
+2. The **model** computes a prediction $\hat{y} = f(x; w)$, where $w$ are its adjustable numbers, the **<Term id="weight">weights</Term>**.
+3. A **<Term id="loss">loss function</Term>** $L(\hat{y}, y)$ measures how wrong the prediction is.
+4. Change $w$ a little in the direction that makes $L$ smaller. That is **<Term id="gradient-descent">gradient descent</Term>** (lesson 4, Gradient descent).
+
+</Column>
+<Column>
+
+<LearningLoopDiagram />
+
+</Column>
+</Columns>
+
+<Callout type="math" title="Reading the symbols">
+
+- $x$ is the input of one example, for example hours studied. $y$ is its correct answer, the score.
+- $\hat{y}$ ("y hat") is the model's guess for $y$. The hat means "estimated".
+- $f(x; w)$ reads "the function $f$ of $x$, with weights $w$". The semicolon separates the input, which changes with every example, from the weights, which training adjusts.
+
+</Callout>
+
+Here is the loop at work on the exam scores from the code at the end of this lesson. The model is a straight line, $\hat{y} = w \cdot x + b$. It has two weights: $w$ is the slope, the extra points per extra hour, and $b$ is the score the line predicts for 0 hours.
+
+<FitLoopAnimDiagram />
+
+You can run one turn of the loop by hand. Take one person from that data who studied 4 hours and scored 64, and a model that starts with $w = 10$ and $b = 20$.
+
+<Steps title="One data point, three turns of the loop">
+<Step title="Predict">
+
+$\hat{y} = 10 \cdot 4 + 20 = 60$. The real score is 64, so the model is 4 points too low. The squared error is $(60 - 64)^2 = 16$. Squaring makes every error positive, so being 4 too low and 4 too high cost the same.
+
+</Step>
+<Step title="Adjust and predict again">
+
+The prediction is too low, so raise $w$ a little, to $10.5$. Each extra 1 on $w$ adds $x = 4$ points to the prediction, so 0.5 more adds 2. Now $\hat{y} = 10.5 \cdot 4 + 20 = 62$ and the squared error is $(62 - 64)^2 = 4$.
+
+</Step>
+<Step title="Adjust once more">
+
+With $w = 11$ you get $\hat{y} = 11 \cdot 4 + 20 = 64$ and an error of $0$. A real model does this for all 8 data points at once, and lesson 4 shows how it picks the size of each change.
+
+</Step>
+</Steps>
+
+<Callout type="warning" title="Fitting one point is not learning">
+
+With $w = 11$ and $b = 20$, this one person is predicted exactly. But over all 8 people the mean squared error rises from 161.5 (with $w = 10$) to 224, because the line now overshoots the people who studied 6 to 8 hours. Training always measures the error on all the examples together.
+
+</Callout>
+
+After 1000 turns on all 8 people, the loop in the animation ends at $w \approx 4.55$ and $b \approx 46.79$, with a mean squared error of about 0.36. No single person is predicted exactly, but every prediction is within one point.
+
+<InShort>Predict, measure the error, nudge the weights, repeat.</InShort>
+
+## Where deep learning fits
+
+<Columns align="center">
+<Column>
+
+Artificial intelligence (AI) is the broad goal: programs that do tasks we call intelligent. Some AI programs follow rules that people wrote, such as a classic chess engine.
+
+**Machine learning** is the part of AI that learns from data. It covers linear regression, decision trees, k-nearest neighbours and neural networks. Lesson 5, Classic classifiers, shows the methods that are not neural networks.
+
+**<Term id="deep-learning">Deep learning</Term>** is the part of machine learning that uses neural networks with many layers. Each layer turns its input into a slightly more useful representation.
+
+<Term id="cnn">CNNs</Term> (lessons 12 to 14) are deep networks built for images. Lesson 15 shows how to measure a classifier, and lessons 16 to 25 use them to find objects, even tiny ones, outline them pixel by pixel, and even find objects named in plain words. Lessons 26 to 29 cover language models such as the ones behind chatbots. Lessons 30 to 33 introduce the libraries used in real projects, such as NumPy, PyTorch and OpenCV.
+
+</Column>
+<Column>
+
+<AiFieldsDiagram />
+
+</Column>
+</Columns>
+
+Machine learning also comes in three kinds, depending on what the data tells the model.
+
+<LearningKindsDiagram />
+
+<Cards cols={3}>
+<Card title="Supervised" icon="🏷️">Every example has a label, for example a photo labelled "cat". The model learns to predict the label. This course starts here.</Card>
+<Card title="Unsupervised" icon="🧩">There are no labels. The model finds structure on its own, such as clusters of similar customers.</Card>
+<Card title="Reinforcement" icon="🎮">An agent acts, gets rewards, and learns a strategy that earns more reward, as in game-playing AIs.</Card>
+</Cards>
+
+<Columns>
+<Column>
+
+<Quiz
+  question="A program is given 5,000 X-ray images, each labelled 'healthy' or 'pneumonia', and learns to classify new images. What kind of learning is this?"
+  options={["Unsupervised learning", "Supervised learning", "Reinforcement learning", "Classic programming"]}
+  answer={1}
+  explanation="Every training example comes with the correct answer (the label), so it is supervised learning."
+/>
+
+</Column>
+<Column>
+
+<Callout type="info" title="How did we get here?">
+
+The ideas in this course are older than they look: the first model of a neuron dates from 1943, and the perceptron from 1958. The [History of AI](/history) page tells the story on one timeline, from the first AI programs through two "AI winters" to deep learning and ChatGPT.
+
+</Callout>
+
+</Column>
+</Columns>
+
+## Your first model, in 6 lines
+
+The cell below runs real Python in your browser. Press **Run**, then change the data and run it again.
+
+<CodeCell title="first_model.py">
+
+```python
+import numpy as np
+import matplotlib.pyplot as plt
+
+# hours studied -> exam score (data + answers)
+hours = np.array([1, 2, 3, 4, 5, 6, 7, 8])
+score = np.array([52, 55, 61, 64, 70, 74, 79, 83])
+
+# "learn" the best straight line through the points
+w, b = np.polyfit(hours, score, deg=1)
+print(f"The model learned: score = {w:.1f} * hours + {b:.1f}")
+print("Prediction for 10 hours:", round(w * 10 + b, 1))
+
+plt.scatter(hours, score, label="students")
+plt.plot(hours, w * hours + b, color="crimson", label="model")
+plt.xlabel("hours studied"); plt.ylabel("score"); plt.legend()
+plt.show()
+```
+
+</CodeCell>
+
+The two numbers $w$ and $b$ are the whole model. "Training" meant finding the values that fit the data best. A deep network does the same thing with millions of numbers instead of two.
+
+### Reading the model
+
+The model prints about $w = 4.5$ and $b = 46.8$. Each number has a plain meaning:
+
+- $w \approx 4.5$: every extra hour of study adds about 4.5 points to the predicted score.
+- $b \approx 46.8$: the line predicts about 47 points for 0 hours. Nobody in the data studied 0 hours, so this is the line's starting height, not a measured fact.
+- For 10 hours: $4.55 \cdot 10 + 46.79 \approx 92.3$, the 92.3 the cell prints.
+
+<Callout type="warning" title="A model only knows its examples">
+
+For 30 hours the same line predicts about 183 points. If the test has a maximum of 100 points, that is impossible. The data only covered 1 to 8 hours, and the model knows nothing about a maximum. Trust predictions most inside the range of the training data.
+
+</Callout>
+
+<Quiz
+  id="wim-read-w"
+  question="A model learned score = 4.5 · hours + 47. Two people studied 3 and 5 hours. How far apart are their predicted scores?"
+  options={["2 points", "4.5 points", "9 points", "47 points"]}
+  answer={2}
+  explanation="Each extra hour adds w = 4.5 points, so 2 extra hours add 2 · 4.5 = 9. The bias 47 is added to both and cancels out: 60.5 and 69.5."
+/>
+
+<Exercise id="predict" title="Make a prediction with the model">
+
+The model above is $\text{score} = w \cdot \text{hours} + b$. Write `predict(hours, w, b)` that returns `w * hours + b`. It must work for a single number of hours and for a numpy array of hours, where it returns one prediction per entry.
+
+<Starter>
+
+```python
+import numpy as np
+
+def predict(hours, w, b):
+    # your code here
+    return 0
+```
+
+</Starter>
+
+<Tests>
+
+```python
+check(lambda: close(predict(10, 3.5, 47), 82), "predict(10, 3.5, 47) is 3.5 * 10 + 47 = 82")
+check(lambda: close(predict(0, 3.5, 47), 47), "0 hours give the bias b")
+check(lambda: close(predict(np.array([1.0, 2.0, 3.0]), 2, 1), [3, 5, 7]), "works on an array: hours [1, 2, 3] with w = 2, b = 1 give [3, 5, 7]")
+check(lambda: predict(np.array([1.0, 2.0, 3.0]), 2, 1).shape == (3,), "returns one prediction per entry of the array")
+```
+
+</Tests>
+
+<Hint>Python and numpy both understand `w * hours + b`. For an array, numpy applies it to every entry.</Hint>
+
+<Solution>
+
+```python
+import numpy as np
+
+def predict(hours, w, b):
+    return w * hours + b
+```
+
+</Solution>
+
+</Exercise>
+
+## New to notebooks?
+
+Later exercises use Google Colab for bigger models that need a GPU. Open the official introduction and run the first cells.
+
+<ColabButton href="https://colab.research.google.com/notebooks/intro.ipynb">
+  Colab is a free Jupyter notebook in the cloud. You need only a Google account.
+</ColabButton>
+
+<KeyIdeas>
+
+- In classic programming you write the rules. In machine learning you give examples with answers, and the computer finds the rules: a model.
+- A model computes a prediction $\hat{y} = f(x; w)$. Its weights $w$ are the numbers that training adjusts.
+- Training repeats one loop: predict, measure the error with a loss function, change the weights to make the loss smaller.
+- Supervised learning learns from labelled examples. Deep learning is machine learning with neural networks of many layers.
+
+</KeyIdeas>

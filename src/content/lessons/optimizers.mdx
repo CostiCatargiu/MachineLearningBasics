@@ -1,0 +1,641 @@
+Training a large image or language model can keep many GPUs busy for days, so an optimizer that needs fewer steps saves real time, money and electricity. Most of those models are trained with Adam or with momentum, the methods in this lesson.
+
+Plain gradient descent from lesson 4, Gradient descent, works, but on real networks it is slow. It needs the whole dataset for every step, and in long narrow valleys of the loss it bounces from wall to wall instead of moving along the valley.
+
+## Batches and epochs
+
+<Term id="gradient-descent">Gradient descent</Term> computes the <Term id="gradient">gradient</Term> of the loss over all $N$ training examples, then takes one step. If $N$ is 1,000,000, every single step needs a million gradient computations. There are three ways to choose how many examples to use per step:
+
+<Compare title="How many examples per step?" options={["Full batch", "Stochastic (SGD)", "Mini-batch"]}
+  rows={[
+    ["Examples per step", "All N", "1", "B, often 32 to 256"],
+    ["Cost per step", "High", "Very low", "Medium, and a GPU handles the B examples in parallel"],
+    ["Gradient", "Exact", "Very noisy", "A little noisy"]
+  ]}
+  best={[-1, 1, 0]} verdict="Mini-batches are the usual choice: cheap steps that still point roughly the right way." />
+
+<Columns>
+<Column>
+
+A <Term id="batch">batch</Term> is the group of examples used for one step. One <Term id="epoch">epoch</Term> is one pass over the whole training set, so with $N$ examples and batches of size $B$, one epoch has $N / B$ steps. For example, $N = 50{,}000$ and $B = 100$ give 500 steps per epoch.
+
+<Quiz
+  id="steps-per-epoch"
+  question="A training set has 60,000 images and the batch size is 100. How many gradient steps does one epoch take?"
+  options={["100", "600", "6,000", "60,000"]}
+  answer={1}
+  explanation="One epoch uses every example once. 60,000 / 100 = 600 batches, so 600 steps."
+/>
+
+</Column>
+<Column>
+
+<Callout type="math" title="The mini-batch gradient">
+
+$$
+g = \frac{1}{B} \sum_{i \in \text{batch}} \nabla L_i(\mathbf{w})
+$$
+
+- $L_i$ is the loss on example $i$ and $\nabla L_i$ is its gradient with respect to the weights $\mathbf{w}$;
+- $g$ is the average over the $B$ examples of the batch. It is an estimate of the full gradient.
+
+Averaging more examples gives a less noisy estimate. For examples drawn at random, the noise shrinks roughly like $1 / \sqrt{B}$: a batch 4 times larger halves the noise, but costs 4 times as much.
+
+</Callout>
+
+In practice almost everyone uses mini-batches, and people usually say "SGD" for mini-batch gradient descent too. Each step is cheap, and a GPU processes the examples of a batch in parallel, so a batch of 64 takes far less than 64 times as long as one example.
+
+The noise is not all bad: it shakes the weights around a little, which can help them get out of flat regions and poor local minima.
+
+</Column>
+</Columns>
+
+### A mini-batch gradient with numbers
+
+Take the three points of lesson 4, Gradient descent: $(1, 2)$, $(2, 4)$ and $(3, 6)$, with the model $\hat{y} = w \cdot x$. Each example has its own loss $L_i = (w x_i - y_i)^2$ and its own slope $\nabla L_i = 2 x_i (w x_i - y_i)$. At $w = 0$ the three slopes are:
+
+| Example | $x_i$, $y_i$ | Slope $2 x_i (0 - y_i)$ |
+|---|---|---|
+| 1 | 1, 2 | $2 \cdot 1 \cdot (-2) = -4$ |
+| 2 | 2, 4 | $2 \cdot 2 \cdot (-4) = -16$ |
+| 3 | 3, 6 | $2 \cdot 3 \cdot (-6) = -36$ |
+| Full batch | | $(-4 - 16 - 36) / 3 \approx -18.67$ |
+
+A batch of one example gives $-4$, $-16$ or $-36$, depending on which example comes up: the direction is right, but the size is off by up to a factor of 4. A batch of two gives $-10$, $-20$ or $-26$, closer together. Average the three possible two-example batches and you get $(-10 - 20 - 26) / 3 \approx -18.67$, the full-batch gradient. Mini-batch gradients are noisy, but on average they point exactly where the full gradient points.
+
+<InShort>A mini-batch gradient is a cheap, noisy estimate of the full gradient. More examples per batch make it less noisy.</InShort>
+
+<Callout type="warning" title="Shuffle before every epoch">
+
+If the training file is sorted, for example all cats first and then all dogs, each batch holds only one class and every step pulls the weights towards that class. Shuffle the examples at the start of every epoch so each batch is a fair sample. PyTorch's `DataLoader(..., shuffle=True)` does this.
+
+</Callout>
+
+## Why gradient descent zig-zags
+
+<Columns>
+<Column>
+
+Many loss surfaces have long, narrow valleys: steep in one direction and almost flat in another. Take
+
+$$
+f(x, y) = 0.05\, x^2 + 2\, y^2
+$$
+
+The minimum is at $(0, 0)$. Along $y$ the walls are 40 times steeper than along $x$.
+
+We can't fix the slow direction with a larger learning rate, because above $\eta = 0.5$ the steep direction blows up. The steep direction limits the step size, and the flat direction then needs many small steps. We need a method that keeps moving along the valley and cancels the jumps across it.
+
+</Column>
+<Column>
+
+<Callout type="math" title="One gradient descent step on the valley">
+
+The gradient is $\nabla f = (0.1\,x,\; 4\,y)$. One step with learning rate $\eta$ gives
+
+$$
+x \leftarrow (1 - 0.1\,\eta)\, x, \qquad y \leftarrow (1 - 4\,\eta)\, y
+$$
+
+Each coordinate is multiplied by its own factor at every step, as for the bowl in the gradient descent lesson.
+
+- For $y$ to shrink we need $|1 - 4\eta| \lt 1$, so $\eta \lt 0.5$.
+- With $\eta = 0.45$ the $y$ factor is $1 - 1.8 = -0.8$. The sign of $y$ flips at every step: the path jumps from one wall of the valley to the other.
+- The $x$ factor is $1 - 0.045 = 0.955$. After 100 steps $x$ has shrunk only to $0.955^{100} \approx 0.010$ times its start value.
+
+</Callout>
+
+</Column>
+</Columns>
+
+Here are the first four steps from the start point $(-10, 1)$ with $\eta = 0.45$. Each $y$ is the previous one times $-0.8$, and each $x$ the previous one times $0.955$:
+
+| Step | 0 | 1 | 2 | 3 | 4 |
+|---|---|---|---|---|---|
+| $x$ | −10 | −9.55 | −9.12 | −8.71 | −8.32 |
+| $y$ | 1 | −0.8 | 0.64 | −0.51 | 0.41 |
+
+In four steps the path has crossed the valley four times but moved only 1.68 of the 10 units along it.
+
+The figure previews the rest of this lesson with typical paths from the same start. Gradient descent zig-zags across the valley and then crawls along it. Momentum builds up speed along the valley, and Adam heads more directly to the minimum.
+
+<OptimizerPathsDiagram />
+
+## Momentum
+
+<Analogy title="A heavy ball rolling down the valley" icon="🎳" limits="A real ball moves smoothly, while the optimizer jumps in discrete steps, so a too-large learning rate still throws it out of the valley. In the formula, β plays the role of friction: β = 0.9 keeps 90 % of the speed at each step.">A heavy ball does not stop and turn at every bump. It builds up speed in the direction it keeps rolling, and the small pushes left and right cancel out over time. Because it carries speed, it can also roll past the lowest point before it settles.</Analogy>
+
+<Columns>
+<Column>
+
+<Term id="momentum">Momentum</Term> gives the optimizer this kind of memory: each step adds the new gradient to a running velocity.
+
+The update rule in the box is the convention PyTorch uses for SGD with momentum. Some books write $v \leftarrow \beta v + (1 - \beta) \nabla L$ instead; that version is the same up to a rescaled learning rate. We use the first version everywhere in this lesson.
+
+</Column>
+<Column>
+
+<Callout type="math" title="Gradient descent with momentum">
+
+$$
+v \leftarrow \beta\, v + \nabla L(w), \qquad w \leftarrow w - \eta\, v
+$$
+
+- $v$ is the velocity, a running sum of past gradients. It starts at 0;
+- $\beta$ (beta), between 0 and 1, sets how much of the old velocity is kept. A common value is $\beta = 0.9$;
+- $\eta$ is the <Term id="learning-rate">learning rate</Term>, as before. With $\beta = 0$ this is plain gradient descent.
+
+If the gradient keeps the same value $g$ for many steps, $v$ approaches $g + \beta g + \beta^2 g + \dots = \frac{g}{1 - \beta}$. With $\beta = 0.9$ that is $10\,g$: steps in a consistent direction become up to 10 times longer. A gradient that changes sign at every step mostly cancels in the sum.
+
+</Callout>
+
+</Column>
+</Columns>
+
+Here are both cases with $\beta = 0.9$ for five steps. On the left the gradient is always 1, as along the floor of the valley. On the right it flips between $+1$ and $-1$, as across the valley.
+
+| Step | $v$, steady gradient | Flipping gradient | $v$, flipping |
+|---|---|---|---|
+| 1 | 1.000 | +1 | 1.000 |
+| 2 | 1.900 | −1 | −0.100 |
+| 3 | 2.710 | +1 | 0.910 |
+| 4 | 3.439 | −1 | −0.181 |
+| 5 | 4.095 | +1 | 0.837 |
+
+After 5 steps the steady direction moves 4.1 times as far per step as plain gradient descent, and it keeps growing towards 10. The flipping direction never gets above 1 and its sign keeps changing, so the jumps across the valley do not grow.
+
+<InShort>Momentum speeds up the directions that agree from step to step and damps the ones that keep changing.</InShort>
+
+### Four momentum steps by hand
+
+The table above fixed the gradient in advance. On a real loss the gradient depends on where the weight is, so velocity and weight change together. Take the bowl from lesson 4, Gradient descent: $L(w) = (w - 3)^2$ with slope $L'(w) = 2(w - 3)$, a start at $w = 0$, $\eta = 0.1$ and $\beta = 0.9$. Each step does three things: compute the gradient at the current $w$, update $v$, then move $w$.
+
+<Steps title="Momentum on the bowl, one line per step">
+<Step title="Step 1">
+
+Gradient $2(0 - 3) = -6$. Velocity $v = 0.9 \cdot 0 + (-6) = -6$. Weight $w = 0 - 0.1 \cdot (-6) = 0.6$. With $v$ starting at 0, the first step is exactly a gradient descent step.
+
+</Step>
+<Step title="Step 2">
+
+Gradient $2(0.6 - 3) = -4.8$. Velocity $v = 0.9 \cdot (-6) + (-4.8) = -10.2$. Weight $w = 0.6 + 1.02 = 1.62$. Gradient descent, with the same gradient, only reaches 1.08.
+
+</Step>
+<Step title="Step 3">
+
+Gradient $2(1.62 - 3) = -2.76$. Velocity $v = 0.9 \cdot (-10.2) + (-2.76) = -11.94$. Weight $w = 1.62 + 1.194 = 2.814$, already close to 3.
+
+</Step>
+<Step title="Step 4">
+
+Gradient $2(2.814 - 3) = -0.372$, almost flat. But the velocity remembers the earlier slopes: $v = 0.9 \cdot (-11.94) + (-0.372) = -11.118$. Weight $w = 2.814 + 1.112 = 3.926$: the ball rolls past the minimum.
+
+</Step>
+</Steps>
+
+| Step | Gradient | Velocity $v$ | $w$, momentum | Loss | $w$, gradient descent | Loss |
+|---|---|---|---|---|---|---|
+| 0 | | 0 | 0 | 9 | 0 | 9 |
+| 1 | −6 | −6 | 0.600 | 5.76 | 0.600 | 5.76 |
+| 2 | −4.8 | −10.2 | 1.620 | 1.90 | 1.080 | 3.69 |
+| 3 | −2.76 | −11.94 | 2.814 | 0.035 | 1.464 | 2.36 |
+| 4 | −0.372 | −11.118 | 3.926 | 0.86 | 1.771 | 1.51 |
+
+After 3 steps momentum has a loss of 0.035 against 2.36 for gradient descent. After step 4 it has overshot. The animation carries on from here: the ball swings out to 5.13, rolls back, and is still swinging after 20 steps, when gradient descent has crept to 2.97.
+
+<MomentumStepsAnimDiagram />
+
+The swinging is the price of the memory. On this round bowl, gradient descent was never in trouble, and $\beta = 0.9$ keeps too much speed. With $\beta = 0.5$ the same start reaches $w = 2.975$ in 5 steps and stays within 0.03 of 3 from step 12 on. Momentum pays off when the loss has a long flat direction, like the valley, where the extra speed is what you need.
+
+<Callout type="tip" title="If momentum oscillates">
+
+A loss curve that keeps swinging up and down after a fast start suggests too much momentum for that learning rate. Lower $\eta$ first; most recipes keep $\beta = 0.9$. With momentum, the effective step in a steady direction is about $\eta / (1 - \beta)$, so $\eta = 0.01$ with $\beta = 0.9$ moves like $\eta = 0.1$ without it.
+
+</Callout>
+
+The cell runs both optimizers for 100 steps on the valley, from the same start point and with the same learning rate.
+
+<CodeCell title="momentum_valley.py">
+
+```python
+import numpy as np
+import matplotlib.pyplot as plt
+
+def loss(x, y):
+    return 0.05 * x ** 2 + 2 * y ** 2
+
+def grad(x, y):
+    return np.array([0.1 * x, 4 * y])
+
+lr = 0.45
+beta = 0.9          # try 0.8, or 0.0 (which is plain gradient descent)
+start = np.array([-10.0, 1.0])
+
+# plain gradient descent
+w = start.copy()
+gd_path = [w.copy()]
+for step in range(100):
+    w = w - lr * grad(*w)
+    gd_path.append(w.copy())
+
+# gradient descent with momentum
+w = start.copy()
+v = np.zeros(2)
+mom_path = [w.copy()]
+for step in range(100):
+    v = beta * v + grad(*w)
+    w = w - lr * v
+    mom_path.append(w.copy())
+
+gd_path = np.array(gd_path)
+mom_path = np.array(mom_path)
+print(f"start loss:                  {loss(*start):.3f}")
+print(f"gradient descent, 100 steps: {loss(*gd_path[-1]):.2e}")
+print(f"momentum, 100 steps:         {loss(*mom_path[-1]):.2e}")
+
+xs = np.linspace(-11, 11, 200)
+ys = np.linspace(-2, 2, 200)
+XX, YY = np.meshgrid(xs, ys)
+plt.figure(figsize=(10, 4))
+plt.contour(XX, YY, loss(XX, YY), levels=20, cmap="viridis")
+plt.plot(gd_path[:, 0], gd_path[:, 1], "o-", markersize=3, label="gradient descent")
+plt.plot(mom_path[:, 0], mom_path[:, 1], "o-", markersize=3, label="momentum")
+plt.plot(0, 0, "k*", markersize=12, label="minimum")
+plt.xlabel("x")
+plt.ylabel("y")
+plt.legend()
+plt.title("100 steps on f(x, y) = 0.05 x² + 2 y²")
+plt.show()
+```
+
+</CodeCell>
+
+Gradient descent zig-zags across the valley in the first steps, then creeps along the $x$ axis and is still far from the minimum after 100 steps. Momentum overshoots and swings around the minimum, but ends with a loss about 10 times lower.
+
+<Exercise id="momentum-step" title="One momentum step">
+
+Complete `momentum_step(w, v, grad, lr, beta)`. It takes the current weights `w`, the current velocity `v`, the gradient `grad`, the learning rate `lr` and `beta`, and returns the tuple `(new_w, new_v)` using the rule from this lesson:
+
+$$
+v_{\text{new}} = \beta\, v + \text{grad}, \qquad w_{\text{new}} = w - \text{lr} \cdot v_{\text{new}}
+$$
+
+Note that the weight update uses the **new** velocity. The function must work for numbers and for numpy arrays.
+
+<Starter>
+
+```python
+import numpy as np
+
+def momentum_step(w, v, grad, lr, beta):
+    # your code here
+    return w, v
+```
+
+</Starter>
+
+<Tests>
+
+```python
+check(lambda: close(momentum_step(1.0, 0.0, 2.0, 0.1, 0.9), (0.8, 2.0)), "first step from v = 0: new_v = 2.0, new_w = 1 - 0.1 * 2 = 0.8")
+check(lambda: close(momentum_step(0.8, 2.0, 1.0, 0.1, 0.9), (0.52, 2.8)), "second step: new_v = 0.9 * 2 + 1 = 2.8, new_w = 0.8 - 0.1 * 2.8 = 0.52")
+check(lambda: close(momentum_step(3.0, 5.0, 2.0, 0.5, 0.0), (2.0, 2.0)), "beta = 0 gives plain gradient descent: new_w = 3 - 0.5 * 2 = 2")
+check(lambda: close(momentum_step(np.array([1.0, -1.0]), np.array([0.5, 0.0]), np.array([1.0, 2.0]), 0.1, 0.5)[0], [0.875, -1.2]), "works on numpy arrays: new_w is [0.875, -1.2]")
+check(lambda: close(momentum_step(np.array([1.0, -1.0]), np.array([0.5, 0.0]), np.array([1.0, 2.0]), 0.1, 0.5)[1], [1.25, 2.0]), "works on numpy arrays: new_v is [1.25, 2.0]")
+```
+
+</Tests>
+
+<Hint>Compute the new velocity first, then use it for the weights.</Hint>
+
+<Hint>`new_v = beta * v + grad`, then `new_w = w - lr * new_v`, then `return new_w, new_v`.</Hint>
+
+<Solution>
+
+```python
+import numpy as np
+
+def momentum_step(w, v, grad, lr, beta):
+    new_v = beta * v + grad
+    new_w = w - lr * new_v
+    return new_w, new_v
+```
+
+</Solution>
+
+</Exercise>
+
+## Adaptive steps: RMSProp and Adam
+
+Momentum still uses one learning rate for every weight. In the valley, the $y$ direction has gradients about 40 times larger than the $x$ direction for the same distance from the minimum. An adaptive optimizer gives each weight its own step size: small where gradients are large, large where gradients are small.
+
+<Columns>
+<Column>
+
+**RMSProp** keeps a running average of the squared gradient of each weight and divides the step by its square root.
+
+<Callout type="math" title="RMSProp">
+
+$$
+s \leftarrow \rho\, s + (1 - \rho)\, g^2, \qquad w \leftarrow w - \eta\, \frac{g}{\sqrt{s} + \epsilon}
+$$
+
+- $g$ is the gradient of one weight and $g^2$ its square; everything is computed separately for each weight;
+- $s$ is a running average of $g^2$, starting at 0. $\rho$ (rho) sets how fast it forgets; a typical value is 0.9;
+- $\sqrt{s}$ is the typical size of recent gradients of this weight. Dividing by it makes the step size roughly $\eta$ for every weight, whether its gradients are large or small;
+- $\epsilon$ (epsilon) is a tiny number, such as $10^{-8}$, that prevents division by 0.
+
+</Callout>
+
+</Column>
+<Column>
+
+<Term id="adam">Adam</Term> combines both ideas: a momentum-like running average of the gradient, $m$, and an RMSProp-like running average of the squared gradient, $v$. It is the default optimizer for most deep learning.
+
+<Steps title="One Adam step for one weight">
+
+<Step title="Count the step">Increase the step counter $t$ by 1. The first step has $t = 1$. The averages $m$ and $v$ start at 0.</Step>
+
+<Step title="Update the averages">$m \leftarrow \beta_1 m + (1 - \beta_1)\, g$ and $v \leftarrow \beta_2 v + (1 - \beta_2)\, g^2$. The defaults are $\beta_1 = 0.9$ and $\beta_2 = 0.999$.</Step>
+
+<Step title="Correct the start-up bias">Because $m$ and $v$ start at 0, they are too small in the first steps. After step 1, $m = 0.1\, g$ instead of $g$. Dividing fixes this: $\hat{m} = \dfrac{m}{1 - \beta_1^t}$ and $\hat{v} = \dfrac{v}{1 - \beta_2^t}$. At $t = 1$, $\hat{m} = 0.1\,g / 0.1 = g$ and $\hat{v} = 0.001\,g^2 / 0.001 = g^2$. As $t$ grows, $\beta_1^t$ and $\beta_2^t$ go to 0 and the correction disappears.</Step>
+
+<Step title="Move the weight">$w \leftarrow w - \eta \, \dfrac{\hat{m}}{\sqrt{\hat{v}} + \epsilon}$, with default $\eta = 0.001$ and $\epsilon = 10^{-8}$.</Step>
+
+</Steps>
+
+</Column>
+</Columns>
+
+<Columns>
+<Column>
+
+On the very first step, $\hat{m} = g$ and $\sqrt{\hat{v}} = |g|$, so the weight moves by $\eta \cdot g / |g|$, which is almost exactly $\eta$ against the sign of the gradient. This holds whether the gradient is 0.001 or 1,000. Adam's step size depends on the learning rate, not on the size of the gradient.
+
+<InShort>Adam moves every weight by roughly the learning rate, in the direction its recent gradients agree on.</InShort>
+
+</Column>
+<Column>
+
+<Quiz
+  id="adam-first-step"
+  question="Adam runs with its default settings (η = 0.001). On the first step, one weight has a gradient of 50. Roughly how far does that weight move?"
+  options={["50 · 0.001 = 0.05", "About 0.001, against the sign of the gradient", "Not at all, because m starts at 0", "0.001 / 50 = 0.00002"]}
+  answer={1}
+  explanation="After bias correction, m̂ = 50 and √v̂ = 50 on the first step, so the step is 0.001 · 50 / 50 = 0.001. Adam's first step has the size of the learning rate whatever the size of the gradient."
+/>
+
+</Column>
+</Columns>
+
+### Why divide by the square root
+
+$v$ averages squared gradients, so it is measured in "gradient squared". Its square root, $\sqrt{v}$, is back in the units of the gradient: it is the typical size of this weight's recent gradients (the root of the mean square). Dividing $\hat{m}$ by it gives a pure number with no units, and the learning rate alone sets how far the weight moves. Two weights with steady gradients show why the root is needed:
+
+| Weight | Gradient every step | $\hat{m}$ | $\hat{v}$ | $\hat{m} / \hat{v}$, no root | $\hat{m} / \sqrt{\hat{v}}$ | Adam step, $\eta = 0.01$ |
+|---|---|---|---|---|---|---|
+| A | 4 | 4 | 16 | 0.25 | 1 | 0.01 |
+| B | 0.1 | 0.1 | 0.01 | 10 | 1 | 0.01 |
+
+Without the root, weight B would step 40 times farther than A, the opposite of the problem we started with. With the root, both step by exactly $\eta$. Plain gradient descent would step $0.01 \cdot 4 = 0.04$ and $0.01 \cdot 0.1 = 0.001$: a factor of 40 between them.
+
+The division also helps where the gradient keeps flipping, as across the valley. Then the signs cancel in $\hat{m}$, but not in $\hat{v}$, because squares are always positive. After 6 steps of $+4, -4, +4, \dots$, $\hat{m} \approx -0.21$ while $\sqrt{\hat{v}} = 4$: the step is only $0.01 \cdot 0.21 / 4 \approx 0.0005$. The figure puts the three cases side by side.
+
+<AdamScaleDiagram />
+
+<Analogy title="Adjusting for each road" icon="🚲" limits="A cyclist sees the road ahead; Adam only knows the gradients it has already met. And Adam's speed is set by η alone: it does not slow down near the minimum unless the gradients start to flip or a schedule lowers η.">A cyclist on a bumpy road and one on a smooth road both aim for the same pace. On the bumpy road a strong push turns into the same speed as a light push on the smooth one. Adam does the same for each weight: it judges each gradient against what is normal for that weight.</Analogy>
+
+<Callout type="warning" title="Adam's learning rate is not SGD's">
+
+With Adam, $\eta$ is roughly the distance each weight moves per step. With SGD, $\eta$ multiplies the gradient. So a good SGD rate such as 0.1 is usually far too large for Adam, and Adam's 0.001 is usually too small for SGD. Retune $\eta$ when you switch optimizer.
+
+</Callout>
+
+The animation computes 30 steps of gradient descent, momentum and Adam on the valley from the start of this lesson, with the same start and learning rate.
+
+<OptimizerRaceAnimDiagram />
+
+The race below runs SGD, momentum, RMSProp and Adam side by side on the same surface.
+
+<OptimizerRace />
+
+<Callout type="exercise" title="Experiments" wide>
+
+1. On the **Long valley** surface, press Play. Which optimizer reaches the minimum first? How does SGD move once it reaches the floor of the valley?
+2. Compare the paths of momentum and Adam. Which one overshoots, and which one heads more directly to the minimum?
+3. Raise the shared learning rate a little at a time and replay. At what point does SGD start to zig-zag across the valley? Which optimizer diverges first?
+4. Switch to **Two minima** and click the map to choose different start points. Which optimizers end in the local minimum?
+5. Switch to the **3D** view to see the shape of the surface that causes the zig-zag.
+
+</Callout>
+
+<Compare title="Four optimizers side by side" options={["SGD", "Momentum", "RMSProp", "Adam"]}
+  rows={[
+    ["What it remembers", "Nothing: only the current gradient", "A running sum of gradients, the velocity", "A running average of squared gradients", "Both averages, with a start-up correction"],
+    ["Step size", "η times the gradient, the same η for every weight", "Grows up to 1 / (1 − β) times in a steady direction", "About η for every weight, whatever its gradient size", "About η for every weight, whatever its gradient size"],
+    ["In a narrow valley", "Zig-zags across, crawls along", "Speeds up along the floor, damps the zig-zag, can overshoot", "Evens out the steep and the flat direction", "Evens them out and keeps momentum"],
+    ["Extra memory per weight", "None", "1 number", "1 number", "2 numbers"],
+    ["Usual settings", "η about 0.01 to 0.1", "η about 0.01 to 0.1, β = 0.9", "η = 0.001, ρ = 0.9", "η = 0.001, β₁ = 0.9, β₂ = 0.999"],
+    ["Where you meet it", "Teaching, and as the base of the others", "Classic image classifiers", "Recurrent networks and reinforcement learning, such as DeepMind's DQN Atari player", "The default for most deep learning, including transformers"]
+  ]}
+  best={[-1, -1, -1, 0, -1, 3]}
+  verdict="Start with Adam at its defaults; SGD with momentum is the common alternative and is still used for many image models." />
+
+<UseCases title="Where these optimizers run" intro="The choices in this lesson (batch size, optimizer, schedule) are set for every model trained in practice.">
+<UseCase sector="Language" icon="💬" title="Large language models" impact="Training runs for a long time, so stable steps matter.">Language models are usually trained with a variant of Adam, a warmup at the start and a learning rate that falls later. A step that diverges can waste a long and costly run.</UseCase>
+<UseCase sector="Media" icon="🖼️" title="Image classifiers" impact="A recipe that many vision models were trained with.">Classic image networks were often trained with mini-batch SGD with momentum 0.9 and a step decay schedule, like the PyTorch example at the end of this lesson.</UseCase>
+<UseCase sector="Phones" icon="📱" title="Training on many phones" impact="Your typing helps improve the model without the text leaving the phone.">Some phone keyboards train on the device: each phone computes an update from a small batch of its own data. A server averages the updates from many phones into one model.</UseCase>
+<UseCase sector="Media" icon="🛒" title="Learning from fresh clicks" realtime impact="Today's trends show up in the suggestions quickly.">Recommendation and ad systems keep training on new mini-batches of clicks as they arrive. Adaptive optimizers help with rare items whose weights get few gradient updates.</UseCase>
+<UseCase sector="Energy" icon="🔌" title="Training cost" impact="Fewer steps means less electricity and lower cost.">Large training runs keep many GPUs at full power. A good optimizer and schedule reach the same loss in fewer steps, which saves energy.</UseCase>
+</UseCases>
+
+<Exercise id="adam-step" title="One Adam step">
+
+Complete `adam_step(w, m, v, grad, t, lr=0.001, b1=0.9, b2=0.999, eps=1e-8)`. It takes the weights `w`, the averages `m` and `v` from the previous step, the gradient `grad` and the step number `t` (the first step has `t = 1`). It returns the tuple `(new_w, new_m, new_v)`:
+
+$$
+m_{\text{new}} = \beta_1 m + (1 - \beta_1)\, g, \qquad v_{\text{new}} = \beta_2 v + (1 - \beta_2)\, g^2
+$$
+
+$$
+\hat{m} = \frac{m_{\text{new}}}{1 - \beta_1^t}, \qquad \hat{v} = \frac{v_{\text{new}}}{1 - \beta_2^t}, \qquad w_{\text{new}} = w - \text{lr} \cdot \frac{\hat{m}}{\sqrt{\hat{v}} + \epsilon}
+$$
+
+Return the new averages $m_{\text{new}}$ and $v_{\text{new}}$, not the bias-corrected ones: the next step needs the uncorrected values. Everything works element by element, so the same code handles numpy arrays.
+
+<Starter>
+
+```python
+import numpy as np
+
+def adam_step(w, m, v, grad, t, lr=0.001, b1=0.9, b2=0.999, eps=1e-8):
+    # your code here
+    return w, m, v
+```
+
+</Starter>
+
+<Tests>
+
+```python
+_w1 = np.array([1.0, -2.0, 0.5])
+_g1 = np.array([3.0, -0.5, 0.001])
+check(lambda: close(adam_step(_w1, np.zeros(3), np.zeros(3), _g1, 1)[0], _w1 - 0.001 * np.sign(_g1)), "the first step moves each weight by about lr = 0.001, against the sign of its gradient")
+check(lambda: close(adam_step(_w1, np.zeros(3), np.zeros(3), _g1, 1)[1], 0.1 * _g1), "after the first step, new_m = 0.1 * grad")
+check(lambda: close(adam_step(_w1, np.zeros(3), np.zeros(3), _g1, 1)[2], 0.001 * _g1 ** 2), "after the first step, new_v = 0.001 * grad ** 2 (not bias-corrected)")
+_w3, _m3, _v3, _g3 = np.array([0.5, -0.3]), np.array([0.1, -0.2]), np.array([0.01, 0.04]), np.array([0.2, 0.1])
+_m3n = 0.9 * _m3 + 0.1 * _g3
+_v3n = 0.999 * _v3 + 0.001 * _g3 ** 2
+_w3n = _w3 - 0.01 * (_m3n / (1 - 0.9 ** 3)) / (np.sqrt(_v3n / (1 - 0.999 ** 3)) + 1e-8)
+check(lambda: close(adam_step(_w3, _m3, _v3, _g3, 3, lr=0.01)[1], _m3n) and close(adam_step(_w3, _m3, _v3, _g3, 3, lr=0.01)[2], _v3n), "step t = 3 with lr = 0.01: new_m and new_v follow the update rules")
+check(lambda: close(adam_step(_w3, _m3, _v3, _g3, 3, lr=0.01)[0], _w3n), "step t = 3 with lr = 0.01: new_w uses the bias-corrected averages")
+```
+
+</Tests>
+
+<Hint>Follow the formulas in order: first `new_m` and `new_v`, then `m_hat` and `v_hat` with `b1 ** t` and `b2 ** t`, then the weights.</Hint>
+
+<Hint>`new_w = w - lr * m_hat / (np.sqrt(v_hat) + eps)`, then `return new_w, new_m, new_v`.</Hint>
+
+<Solution>
+
+```python
+import numpy as np
+
+def adam_step(w, m, v, grad, t, lr=0.001, b1=0.9, b2=0.999, eps=1e-8):
+    new_m = b1 * m + (1 - b1) * grad
+    new_v = b2 * v + (1 - b2) * grad ** 2
+    m_hat = new_m / (1 - b1 ** t)
+    v_hat = new_v / (1 - b2 ** t)
+    new_w = w - lr * m_hat / (np.sqrt(v_hat) + eps)
+    return new_w, new_m, new_v
+```
+
+</Solution>
+
+</Exercise>
+
+## Learning-rate schedules
+
+<Columns>
+<Column>
+
+A large learning rate makes fast progress early on. Near a minimum, the same large steps jump around it, and mini-batch noise adds more jumping. A **learning-rate schedule** changes $\eta$ during training. The box and the plots show two common ones.
+
+<LrScheduleDiagram />
+
+</Column>
+<Column>
+
+<Callout type="math" title="Step decay and warmup">
+
+**Step decay** multiplies the learning rate by a factor $\gamma$ (gamma) every $k$ epochs:
+
+$$
+\eta_e = \eta_0 \cdot \gamma^{\lfloor e / k \rfloor}
+$$
+
+$e$ is the epoch number, $\eta_0$ the starting learning rate, and $\lfloor \cdot \rfloor$ rounds down. With $\eta_0 = 0.1$, $\gamma = 0.1$ and $k = 30$, the learning rate is 0.1 for epochs 0 to 29, 0.01 for epochs 30 to 59, and 0.001 from epoch 60 to 89.
+
+**Warmup** starts small and grows linearly over the first $T$ steps:
+
+$$
+\eta_t = \eta_0 \cdot \frac{t}{T} \quad \text{for } t = 1, \dots, T
+$$
+
+After step $T$, the normal schedule takes over. In the first steps the weights are random and Adam's averages are based on very few gradients, so large steps can push the weights somewhere bad. Warmup is common when training transformers.
+
+</Callout>
+
+</Column>
+</Columns>
+
+### What lowering the rate changes
+
+With mini-batches, every gradient carries some noise, and each step moves the weight by $\eta$ times that noise. Far from the minimum the true slope is large and the noise hardly matters. Near the minimum the true slope is close to 0, so the noise is most of the step, and the weight keeps getting kicked around the bottom. How far it wanders grows with $\eta$.
+
+The figure shows this on the bowl $L(w) = (w - 3)^2$ from $w = 0$, with noise of standard deviation 2 added to every gradient (an example value). The curves are the average squared distance to the minimum over many runs.
+
+<ScheduleNoiseDiagram />
+
+<Cards cols={3}>
+<Card title="η = 0.1 all the time" icon="🐇">Falls from 9 to 0.21 in 10 steps, then stalls at 0.11. The noise keeps the weight about 0.33 away from 3 on average.</Card>
+<Card title="η = 0.01 all the time" icon="🐢">Its floor is 10 times lower, about 0.01, but it needs many steps: it is still at 0.17 after 100 steps.</Card>
+<Card title="0.1, then 0.01" icon="🎯">Fast like the first curve until step 50, then sinks below its floor: 0.024 at step 100 and 0.012 at step 150.</Card>
+</Cards>
+
+That is the job of a schedule: large steps while the slope is large, small steps once the noise dominates. Step decay does it in jumps.
+
+**Cosine decay** does it smoothly and is common in recent training recipes. Over a run of $T$ epochs it follows half a cosine wave from $\eta_0$ down to 0:
+
+$$
+\eta_e = \frac{\eta_0}{2} \left(1 + \cos \frac{\pi e}{T}\right)
+$$
+
+With $\eta_0 = 0.1$ and $T = 90$: 0.1 at epoch 0, 0.075 at epoch 30, 0.05 at epoch 45, 0.025 at epoch 60 and 0 at epoch 90. PyTorch has it as `CosineAnnealingLR(optimizer, T_max=90)` in `torch.optim.lr_scheduler`.
+
+For warmup, the same numbers as in the plot: with $\eta_0 = 0.001$ and $T = 1000$, step 1 uses $0.001 \cdot 1 / 1000 = 0.000001$, step 250 uses $0.00025$ and step 1000 the full $0.001$.
+
+<Quiz
+  id="schedule-floor"
+  question="Training with mini-batches and a constant learning rate, the loss falls quickly and then stays at the same level, jittering up and down. What is most likely to bring it lower?"
+  options={["Raise the learning rate", "Lower the learning rate from this point on", "Switch off shuffling", "Use a batch of 1 example"]}
+  answer={1}
+  explanation="Near the minimum the gradient noise times η sets how far the weights wander. A smaller η shrinks that wandering, as when the rate drops from 0.1 to 0.01 in the plot. A batch of 1 would add noise, not remove it."
+/>
+
+### Recap in numbers: one training run
+
+Here is how the pieces of this lesson fit together in one run, with example values: 50,000 training images, batches of 100, SGD with momentum 0.9, $\eta_0 = 0.1$ and step decay by 10 every 30 epochs.
+
+<Steps title="From data to steps">
+<Step title="Batches">
+
+$50{,}000 / 100 = 500$ steps per epoch. Each step averages the gradients of 100 shuffled images.
+
+</Step>
+<Step title="Run length">
+
+90 epochs give $90 \cdot 500 = 45{,}000$ steps in total.
+
+</Step>
+<Step title="Optimizer">
+
+Each step updates $v \leftarrow 0.9 v + g$ and $w \leftarrow w - \eta v$ for every weight. In a steady direction the step grows up to $1 / (1 - 0.9) = 10$ times $\eta g$.
+
+</Step>
+<Step title="Schedule">
+
+$\eta = 0.1$ for steps 1 to 15,000, $0.01$ for steps 15,001 to 30,000 and $0.001$ for the last 15,000.
+
+</Step>
+</Steps>
+
+In PyTorch, the optimizer and the schedule are two objects. The code below needs PyTorch and a model, so run it in Colab. To use momentum instead of Adam, replace the `optimizer = ...` line with `torch.optim.SGD(model.parameters(), lr=0.01, momentum=0.9)`.
+
+```python
+# Runs in Colab (PyTorch is not available in the browser)
+import torch
+
+optimizer = torch.optim.Adam(model.parameters(), lr=0.001)
+# defaults: betas=(0.9, 0.999), eps=1e-8
+scheduler = torch.optim.lr_scheduler.StepLR(optimizer, step_size=30, gamma=0.1)
+
+for epoch in range(90):
+    for xb, yb in train_loader:     # one mini-batch at a time
+        optimizer.zero_grad()       # clear the old gradients
+        loss = loss_fn(model(xb), yb)
+        loss.backward()             # backpropagation: compute the gradients
+        optimizer.step()            # one Adam step for every weight
+    scheduler.step()                # once per epoch: lr / 10 every 30 epochs
+```
+
+<KeyIdeas>
+
+- Mini-batch gradient descent estimates the gradient from $B$ examples per step. One epoch has $N / B$ steps.
+- In a long narrow valley, plain gradient descent zig-zags across the steep direction and crawls along the flat one.
+- Momentum adds up past gradients, $v \leftarrow \beta v + \nabla L$, $w \leftarrow w - \eta v$: consistent directions speed up and oscillations cancel.
+- RMSProp and Adam divide each weight's step by the size of its recent gradients, the square root of their squared average. Steady gradients of 4 and of 0.1 then both give steps of about $\eta$. Adam adds momentum and a bias correction; its defaults are $\eta = 0.001$, $\beta_1 = 0.9$, $\beta_2 = 0.999$, $\epsilon = 10^{-8}$.
+- Learning-rate schedules such as step decay, cosine decay and warmup change $\eta$ during training: large steps while the slope is large, small steps once gradient noise dominates.
+
+</KeyIdeas>

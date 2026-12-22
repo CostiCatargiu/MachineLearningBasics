@@ -1,0 +1,567 @@
+Before a bank's model can approve a loan, or your phone can sort your photos into "beach" and "food", someone has to turn each application or picture into a row of numbers. Choosing and preparing those numbers often matters more than choosing the model.
+
+A model can only compute with numbers. Before it learns anything, you have to describe each house, email or photo as a list of numbers and store many of them in a table. This lesson builds that table, prepares its columns and splits it for an honest test.
+
+## Examples, features and labels
+
+Say we want to predict the price of a house. Each house we know about is one **example**. For each example we record a few measurable properties, the <Term id="feature">features</Term>: the floor area, the number of rooms, the neighbourhood. The value we want to predict, the price, is the <Term id="label">label</Term>.
+
+<InShort>Features describe an example, the label is the answer you want the model to give.</InShort>
+
+<Columns>
+<Column>
+
+Here is a small, made-up <Term id="dataset">dataset</Term> of 5 houses:
+
+| House | Area (m²) | Rooms | Neighbourhood | Price (thousand €) |
+|---|---|---|---|---|
+| 1 | 50 | 2 | north | 150 |
+| 2 | 80 | 3 | centre | 240 |
+| 3 | 120 | 5 | south | 330 |
+| 4 | 65 | 2 | centre | 200 |
+| 5 | 95 | 4 | north | 270 |
+
+Area, rooms and neighbourhood describe the house. The price is the answer. In <Term id="supervised">supervised learning</Term> the model sees the features and the label of many examples, and learns to predict the label from the features alone.
+
+</Column>
+<Column>
+
+For one example, we write its numeric features as a list called a **feature vector**. House 1 has area 50 and 2 rooms, so its feature vector is $\mathbf{x} = (50, 2)$.
+
+<Callout type="math" title="A feature vector">
+
+An example with $d$ features is a vector
+
+$$
+\mathbf{x} = (x_1, x_2, \dots, x_d)
+$$
+
+- $d$ is the number of features. With area and rooms, $d = 2$.
+- $x_1$ is the first feature (area), $x_2$ the second (rooms), and so on.
+- The bold letter $\mathbf{x}$ means "a whole vector", a plain $x_1$ means "one number".
+- The label of the example is a single number $y$. For house 1, $y = 150$.
+
+</Callout>
+
+</Column>
+</Columns>
+
+<UseCases title="Features in real systems" intro="Every one of these systems starts by turning a thing into a row of numbers.">
+<UseCase sector="Finance" icon="💳" title="Card payments" realtime impact="The row is built and scored while the payment waits.">Each payment becomes features such as the amount, the type of shop, the country and the time since your last payment. The label from past data is "fraud" or "genuine".</UseCase>
+<UseCase sector="Real estate" icon="🏠" title="House price estimates" impact="An instant estimate before anyone visits the house.">Property websites estimate prices from features like yours: area, rooms, location and age of the building. Past sale prices are the labels.</UseCase>
+<UseCase sector="Software" icon="📧" title="Spam filters" realtime impact="Every incoming email becomes a feature vector first.">An email becomes counts of the words it contains, plus facts such as the sender and the number of links. Lesson 5, Classic classifiers, builds this "bag of words".</UseCase>
+<UseCase sector="Phones" icon="📷" title="Photos" impact="A 1000 × 1000 colour photo is 3,000,000 numbers.">Every pixel stores a red, a green and a blue value, and each one is a feature. Image models in lessons 12 to 15 learn their own useful features from them.</UseCase>
+<UseCase sector="Energy" icon="⚡" title="Electricity demand" impact="Helps grid operators plan how much power to produce.">Forecasts use features such as the temperature, the hour, the day of the week and whether it is a public holiday. Past demand is the label.</UseCase>
+</UseCases>
+
+## A dataset is a matrix
+
+Put the feature vectors of all houses on top of each other, one per row, and you get a matrix $X$. Put the labels in a column next to it, and you get a vector $\mathbf{y}$.
+
+<Columns>
+<Column>
+
+<Callout type="math" title="The data matrix and the label vector">
+
+For $n$ examples with $d$ features each:
+
+$$
+X = \begin{pmatrix}
+50 & 2 \\
+80 & 3 \\
+120 & 5 \\
+65 & 2 \\
+95 & 4
+\end{pmatrix}, \qquad
+\mathbf{y} = \begin{pmatrix} 150 \\ 240 \\ 330 \\ 200 \\ 270 \end{pmatrix}
+$$
+
+- $X$ has $n$ rows and $d$ columns. Here $n = 5$ houses and $d = 2$ features, so $X$ is a $5 \times 2$ matrix.
+- **Row** $i$ is example $i$. **Column** $j$ is feature $j$ for every example.
+- $x_{ij}$ is the number in row $i$ and column $j$. For example $x_{31} = 120$: house 3 has an area of 120 m².
+- $\mathbf{y}$ has $n$ entries. $y_i$ is the label of row $i$, so the rows of $X$ and the entries of $\mathbf{y}$ must stay in the same order.
+
+</Callout>
+
+</Column>
+<Column>
+
+<DatasetDiagram />
+
+</Column>
+</Columns>
+
+<Columns>
+<Column>
+
+The demo below uses a different dataset: 40 flowers of three species. Each flower has 3 numeric features, and its species is the label. Here the label is a category, not a number.
+
+Predicting a category is called <Term id="classification">classification</Term>. Each row of the table is one dot in the scatter plot.
+
+</Column>
+<Column>
+
+<Callout type="exercise" title="Experiments">
+
+1. Hover a row of the table and find its dot in the scatter plot.
+2. Plot other pairs of features. Which pair keeps the three species apart best?
+3. Move the train/test split slider and watch the counts. Then press Shuffle. Do the same rows stay in the test set?
+
+</Callout>
+
+</Column>
+</Columns>
+
+<DatasetExplorer />
+
+In Python we store $X$ and $\mathbf{y}$ as numpy arrays. Four operations cover most of what this course needs.
+
+<Columns>
+<Column>
+
+| Code | What it gives |
+|---|---|
+| `X.shape` | The size as `(rows, columns)`, that is `(n, d)`. |
+| `X[i]` | Row `i`, one example. Python counts from 0, so `X[0]` is house 1. |
+| `X[:, j]` | Column `j`, one feature for all examples. The `:` means "all rows". |
+| `X.mean(axis=0)`, `X.std(axis=0)` | The mean and the standard deviation of each column. `axis=0` means "go down the rows", so you get one number per column. |
+
+</Column>
+<Column>
+
+<Quiz
+  id="df-shape"
+  question="A dataset has 200 houses. For each house we record 6 features and its price, which we want to predict. What is the shape of X?"
+  options={["(6, 200)", "(200, 6)", "(200, 7)", "(200,)"]}
+  answer={1}
+  explanation="Rows are examples and columns are features, so X is 200 × 6. The price is the label: it goes into y, which has shape (200,)."
+/>
+
+</Column>
+</Columns>
+
+<CodeCell title="numpy_basics.py">
+
+```python
+import numpy as np
+
+# 5 made-up houses: area in m², number of rooms
+X = np.array([[ 50, 2],
+              [ 80, 3],
+              [120, 5],
+              [ 65, 2],
+              [ 95, 4]], dtype=float)
+# labels: price in thousand euros
+y = np.array([150, 240, 330, 200, 270], dtype=float)
+
+print("X.shape:", X.shape)              # (n, d)
+print("y.shape:", y.shape)              # (n,)
+print("first house X[0]:", X[0])
+print("area column X[:, 0]:", X[:, 0])
+print("rooms of house 3 X[2, 1]:", X[2, 1])
+print("column means:", X.mean(axis=0))
+print("column stds:", X.std(axis=0).round(3))
+print("row means (axis=1):", X.mean(axis=1))   # one number per row; meaningless here
+```
+
+</CodeCell>
+
+The last line is there to show what `axis=1` does: it averages across each row. Averaging an area with a number of rooms makes no sense, so for features we almost always want `axis=0`.
+
+## Numbers and categories
+
+The houses have two kinds of features.
+
+<Cards cols={2}>
+<Card title="Numeric features" icon="🔢">Area and rooms are already numbers, and the numbers have a meaning: 120 m² is more than 80 m².</Card>
+<Card title="Categorical features" icon="🏷️">Neighbourhood takes one of a few names, here north, centre or south. We can't put the word "north" into a matrix.</Card>
+</Cards>
+
+A tempting idea is to write north = 1, centre = 2, south = 3. That tells the model that south is "more" than north, and that centre lies exactly halfway between them. Neither is true; the order came from our choice of numbers.
+
+<Columns align="center">
+<Column>
+
+The usual fix is <Term id="one-hot">one-hot encoding</Term>. Each category gets its own column. A house gets a 1 in the column of its category and 0 in the others.
+
+With one-hot encoding, our dataset has $d = 2 + 3 = 5$ columns: area, rooms, and the three neighbourhood columns. No category is bigger than another, and all three are the same distance apart.
+
+</Column>
+<Column>
+
+| Neighbourhood | north | centre | south |
+|---|---|---|---|
+| north | 1 | 0 | 0 |
+| centre | 0 | 1 | 0 |
+| south | 0 | 0 | 1 |
+
+</Column>
+</Columns>
+
+<OneHotAnimDiagram />
+
+### Why one-hot and not 1, 2, 3
+
+Many models compare examples by their distance, the length of the straight line between two rows. Compare the two encodings on the neighbourhood alone:
+
+| Pair | As 1, 2, 3 | As one-hot |
+|---|---|---|
+| north and centre | $\lvert 1 - 2 \rvert = 1$ | $\sqrt{1^2 + 1^2 + 0^2} \approx 1.41$ |
+| centre and south | $\lvert 2 - 3 \rvert = 1$ | $\approx 1.41$ |
+| north and south | $\lvert 1 - 3 \rvert = 2$ | $\approx 1.41$ |
+
+With 1, 2, 3, north looks twice as far from south as from centre, only because of the order we picked. With one-hot every pair is equally far apart. A linear model also gains something: each neighbourhood column gets its own weight, so the model can learn a separate price effect for each neighbourhood, for example "+20 thousand € in the centre".
+
+<Callout type="warning" title="Fix the list of categories once">
+
+Build the category list from the training data and reuse it for every new row. A new house in a neighbourhood that was never in the training data gets all zeros. If you rebuild the columns for new data, their order can change and the weights end up on the wrong columns.
+
+</Callout>
+
+## Feature scaling
+
+Look at the two numeric columns again. Area goes from 50 to 120, rooms from 2 to 5. The area numbers are about 25 times bigger, only because we chose to measure in m².
+
+<Columns>
+<Column>
+
+That difference in size causes trouble for training. In lesson 4, Gradient descent, you will meet <Term id="gradient-descent">gradient descent</Term>, which adjusts every weight with the same step size, the <Term id="learning-rate">learning rate</Term>.
+
+The <Term id="gradient">gradient</Term> for the weight of a feature grows with the size of that feature's values. Say the model predicts one house of 80 m² and 3 rooms 10 thousand € too low. The change it asks of each weight is proportional to error times feature value: $10 \cdot 80 = 800$ for the area weight, but only $10 \cdot 3 = 30$ for the rooms weight. With area values around 80 and rooms values around 3:
+
+- a learning rate small enough for the area weight moves the rooms weight very slowly;
+- a learning rate that suits the rooms weight makes the area weight overshoot and jump around.
+
+If all features have a similar spread, one learning rate works for all of them, and training needs far fewer steps. The most common way to get there is **standardization**: for each column, subtract its mean and divide by its standard deviation.
+
+A standardized value says how far a house is from the average, measured in standard deviations. A value of 1.5 means "1.5 standard deviations above average" in every column, so area and rooms end up on the same scale.
+
+</Column>
+<Column>
+
+<Callout type="math" title="Standardization, one column at a time">
+
+For column $j$, with $n$ examples:
+
+$$
+\mu_j = \frac{1}{n} \sum_{i=1}^{n} x_{ij}
+$$
+
+$$
+\sigma_j = \sqrt{\frac{1}{n} \sum_{i=1}^{n} \left(x_{ij} - \mu_j\right)^2}
+$$
+
+$$
+z_{ij} = \frac{x_{ij} - \mu_j}{\sigma_j}
+$$
+
+- $\mu_j$ (mu) is the mean of column $j$.
+- $\sigma_j$ (sigma) is its standard deviation: the typical distance of a value from the mean.
+- $z_{ij}$ is the new, standardized value. Every standardized column has mean 0 and standard deviation 1.
+
+For the area column: $\mu_1 = 82$ and $\sigma_1 \approx 24.21$, so house 1 becomes $z_{11} = (50 - 82) / 24.21 \approx -1.32$. It is 1.32 standard deviations below the average area.
+
+</Callout>
+
+</Column>
+</Columns>
+
+<StandardizeAnimDiagram />
+
+<InShort>Standardizing shifts every column to mean 0 and stretches or squeezes it to standard deviation 1.</InShort>
+
+### The standard deviation, by hand
+
+The formula for $\sigma_j$ has several layers. Here it is on the area column, one layer at a time.
+
+<Steps title="The standard deviation of 50, 80, 120, 65 and 95">
+<Step title="Find the mean">
+
+$\mu_1 = (50 + 80 + 120 + 65 + 95) / 5 = 410 / 5 = 82$.
+
+</Step>
+<Step title="Distance of each value from the mean">
+
+$50 - 82 = -32$, $80 - 82 = -2$, $120 - 82 = 38$, $65 - 82 = -17$, $95 - 82 = 13$. These always add up to 0, so their plain average says nothing about the spread.
+
+</Step>
+<Step title="Square the distances">
+
+$1024,\ 4,\ 1444,\ 289,\ 169$. Squares are never negative, so they can't cancel. Their sum is $2930$.
+
+</Step>
+<Step title="Average, then take the square root">
+
+$2930 / 5 = 586$ is the variance, measured in m² squared. The square root brings it back to m²: $\sigma_1 = \sqrt{586} \approx 24.21$. A typical house is about 24 m² away from the average area.
+
+</Step>
+</Steps>
+
+The rooms column works the same way: distances $-1.2, -0.2, 1.8, -1.2, 0.8$, squares adding up to $6.8$, variance $1.36$, and $\sigma_2 = \sqrt{1.36} \approx 1.17$.
+
+### Scaling and distances
+
+Scaling matters even more for models that compare examples by distance, such as k-nearest neighbours in lesson 5, Classic classifiers. These models call two houses similar when the straight-line distance between their rows is small. In raw units, one m² counts as much as one room.
+
+<ScalingDistanceDiagram />
+
+Take a new house with 70 m² and 3 rooms, and two made-up houses: A with 72 m² and 5 rooms, B with 80 m² and 3 rooms.
+
+- **Raw units.** The distance to A is $\sqrt{2^2 + 2^2} \approx 2.83$, to B it is $\sqrt{10^2 + 0^2} = 10$. A looks nearest, although it has two more rooms.
+- **Standardized**, with $\mu$ and $\sigma$ from the 5 houses. 2 m² is $2 / 24.21 \approx 0.08$ standard deviations, but 2 rooms are $2 / 1.17 \approx 1.71$. The distance to A becomes about $1.72$, to B about $0.41$. Now B, with the same number of rooms, is nearest.
+
+<Callout type="tip" title="Which models need scaling?">
+
+Models that use distances (k-NN, SVMs, k-means) or gradient descent (linear models, neural networks) need it. Decision trees and random forests don't: they compare one feature at a time with a threshold.
+
+</Callout>
+
+<Quiz
+  id="df-scale-distance"
+  question="Two features: salary in euros (about 20,000 to 90,000) and age in years (20 to 65). Without scaling, what decides which people count as 'near' each other?"
+  options={["Mostly age", "Mostly salary", "Both equally", "Neither: distance ignores units"]}
+  answer={1}
+  explanation="Salary differences are thousands of euros, age differences at most 45 years. Squared and added, the salary term is far bigger, so the distance is almost all salary. Standardizing makes both count."
+/>
+
+### Min-max scaling, the other common choice
+
+**Min-max scaling** maps each column onto the range 0 to 1: subtract the column's smallest value and divide by its range, $(x - \min) / (\max - \min)$. For the area column, 50 m² becomes 0, 120 m² becomes 1, and 70 m² becomes $20 / 70 \approx 0.29$.
+
+<Compare title="Standardization or min-max scaling?" options={["Standardization", "Min-max scaling"]}
+  rows={[
+    ["Formula", "(x − mean) / standard deviation", "(x − min) / (max − min)"],
+    ["Result", "Mean 0, standard deviation 1; no fixed range", "Every value between 0 and 1 on the training data"],
+    ["One extreme value", "Shifts the mean and spread a little", "Sets the min or max, and squeezes all other values together"],
+    ["New data outside the training range", "Just gets a larger z, such as 3.5", "Falls below 0 or above 1"],
+    ["Typical use", "The default for most models and for gradient descent", "Pixel values (divide by 255), and inputs that need a fixed range"]
+  ]}
+  best={[-1, 1, 0, -1, 0]}
+  verdict="Standardize by default; use min-max when the values have known limits, such as pixels from 0 to 255." />
+
+### A new house becomes a row
+
+A new house arrives that the model has never seen: 70 m², 3 rooms, in the south. Here is how it becomes the row the model reads, using the means and standard deviations of the 5 houses above.
+
+<Steps title="Turning a new house into a feature vector">
+<Step title="Standardize the area">
+
+$z_1 = (70 - 82) / 24.21 \approx -0.50$. The house is half a standard deviation smaller than average.
+
+</Step>
+<Step title="Standardize the rooms">
+
+The rooms column has $\mu_2 = 3.2$ and $\sigma_2 \approx 1.17$, so $z_2 = (3 - 3.2) / 1.17 \approx -0.17$. Three rooms is close to average.
+
+</Step>
+<Step title="One-hot the neighbourhood">
+
+South becomes $(0, 0, 1)$ in the columns north, centre and south.
+
+</Step>
+<Step title="Put it together">
+
+The feature vector is $\mathbf{x} = (-0.50,\ -0.17,\ 0,\ 0,\ 1)$: 5 numbers, the same 5 columns as every training row.
+
+</Step>
+</Steps>
+
+The cell below builds the one-hot columns and standardizes the numeric features. The two plots use the same scale on both axes. Before scaling, the houses lie on a flat line, because the area spread is much wider than the rooms spread. After scaling, both features have the same spread.
+
+<CodeCell title="one_hot_and_scaling.py">
+
+```python
+import numpy as np
+import matplotlib.pyplot as plt
+
+X = np.array([[50, 2], [80, 3], [120, 5], [65, 2], [95, 4]], dtype=float)
+neighbourhood = np.array(["north", "centre", "south", "centre", "north"])
+
+# one-hot: compare every house with every category -> a 5 x 3 table of True/False
+categories = np.array(["north", "centre", "south"])
+one_hot = (neighbourhood[:, None] == categories).astype(float)
+print("one-hot columns (north, centre, south):")
+print(one_hot)
+
+# standardize the numeric columns
+mu = X.mean(axis=0)
+sigma = X.std(axis=0)
+Z = (X - mu) / sigma
+print("standardized features:")
+print(Z.round(3))
+print("new column means:", Z.mean(axis=0).round(6) + 0.0, " new stds:", Z.std(axis=0).round(6))
+
+X_full = np.hstack([Z, one_hot])          # 5 rows, 2 + 3 = 5 columns
+print("full feature matrix shape:", X_full.shape)
+
+fig, axes = plt.subplots(1, 2, figsize=(10, 3.2))
+axes[0].scatter(X[:, 0], X[:, 1])
+axes[0].set_title("raw: area vs rooms")
+axes[1].scatter(Z[:, 0], Z[:, 1], color="crimson")
+axes[1].set_title("standardized")
+for ax in axes:
+    ax.set_aspect("equal", adjustable="datalim")
+    ax.set_xlabel("area"); ax.set_ylabel("rooms")
+plt.tight_layout()
+plt.show()
+```
+
+</CodeCell>
+
+Numpy subtracts `mu` from every row of `X` automatically, because `mu` has one entry per column. This is called broadcasting.
+
+<Exercise id="standardize" title="Standardize the columns of a matrix">
+
+Write `standardize(X)` for a 2D numpy array `X` with $n$ rows and $d$ columns. Return a new array of the same shape where every column $j$ is replaced by $(x_{ij} - \mu_j) / \sigma_j$. Use numpy's default standard deviation, `np.std`, which divides by $n$.
+
+<Starter>
+
+```python
+import numpy as np
+
+def standardize(X):
+    # your code here
+    return X
+```
+
+</Starter>
+
+<Tests>
+
+```python
+A = np.random.default_rng(0).normal(size=(20, 3)) * [1, 100, 0.01] + [5, -50, 0]
+check(lambda: close(standardize(np.array([[1.0, 10.0], [3.0, 30.0]])), [[-1, -1], [1, 1]]), "standardize([[1, 10], [3, 30]]) is [[-1, -1], [1, 1]]")
+check(lambda: standardize(A).shape == (20, 3), "the shape stays (20, 3)")
+check(lambda: close(standardize(A).mean(axis=0), [0, 0, 0]), "every column has mean 0")
+check(lambda: close(standardize(A).std(axis=0), [1, 1, 1]), "every column has standard deviation 1")
+```
+
+</Tests>
+
+<Hint>Compute `X.mean(axis=0)` and `X.std(axis=0)`. Each has one number per column.</Hint>
+
+<Hint>Broadcasting does the rest: `(X - mean) / std` works on every row at once.</Hint>
+
+<Solution>
+
+```python
+import numpy as np
+
+def standardize(X):
+    mu = X.mean(axis=0)
+    sigma = X.std(axis=0)
+    return (X - mu) / sigma
+```
+
+</Solution>
+
+</Exercise>
+
+## Training data and test data
+
+We train a model to predict prices of houses it has never seen. So the honest question is: how well does it do on **new** houses?
+
+Measuring that on the training houses would be like testing someone with the exact quiz questions they practised word for word. Someone who memorized the answers gets full marks and may still not understand anything.
+
+A model can do the same: it can fit its training examples very closely and still predict new ones badly. So before training we split the data in two.
+
+<Cards cols={2}>
+<Card title="Training set" icon="📚">The <Term id="training-set">training set</Term> is what the model learns its weights from. A common choice is 80% of the rows.</Card>
+<Card title="Test set" icon="🔒">The <Term id="test-set">test set</Term> stays hidden until the very end. We use it only to measure the final model. A common choice is 20% of the rows.</Card>
+</Cards>
+
+<Columns>
+<Column>
+
+We **shuffle** the rows before splitting, because data files are often sorted, for example by date or by price. Taking the last rows of a sorted file as test data would give a test set that looks nothing like the training set.
+
+<Callout type="warning" title="Two rules keep the test honest">
+
+1. A row is in the training set or in the test set, never in both.
+2. Anything computed from data, such as the $\mu_j$ and $\sigma_j$ for standardization, comes from the training set only. We then apply the same $\mu_j$ and $\sigma_j$ to the test set.
+
+</Callout>
+
+Rule 2 in numbers: say house 3 (120 m²) is the test house. The other four areas have mean $72.5$ and standard deviation $16.77$, so house 3 becomes $(120 - 72.5) / 16.77 \approx 2.83$. Computed over all 5 houses it would be $1.57$. The 2.83 is honest: it shows that the test house is far larger than anything the model trained on. Using all 5 houses lets the test house shape the scaling, a small form of <Term id="data-leakage">data leakage</Term>.
+
+</Column>
+<Column>
+
+<Quiz
+  id="df-test-set"
+  question="Why do we measure a model on a test set that it never saw during training?"
+  options={["Because the test set is always larger than the training set", "Because a model can score well on its training data by memorizing it and still do badly on new data", "Because training data cannot be standardized", "Because the model needs the test labels to learn"]}
+  answer={1}
+  explanation="We want to know how the model does on new examples. Only data it never trained on can tell us that."
+/>
+
+</Column>
+</Columns>
+
+<Exercise id="split" title="Split a dataset into training and test sets">
+
+Write `split(X, y, test_ratio)` that returns `X_train, X_test, y_train, y_test`, in that order.
+
+First shuffle the row numbers with a fixed seed: `rng = np.random.default_rng(0)`, then `idx = rng.permutation(n)`, where `n` is the number of rows.
+
+The test set gets the first `n_test = int(n * test_ratio)` shuffled rows, and the training set gets the rest. Use the same row numbers for `X` and `y`, so each label stays with its row.
+
+<Starter>
+
+```python
+import numpy as np
+
+def split(X, y, test_ratio):
+    rng = np.random.default_rng(0)
+    # your code here
+    return X, X, y, y
+```
+
+</Starter>
+
+<Tests>
+
+```python
+Xs = np.arange(16).reshape(8, 2)     # row i is [2i, 2i + 1]
+ys = np.arange(8)                    # label i belongs to row i
+rows = lambda M: set(map(tuple, np.asarray(M).tolist()))
+check(lambda: len(split(Xs, ys, 0.25)[0]) == 6 and len(split(Xs, ys, 0.25)[1]) == 2, "with 8 rows and test_ratio 0.25: 6 training rows and 2 test rows")
+check(lambda: not (rows(split(Xs, ys, 0.25)[0]) & rows(split(Xs, ys, 0.25)[1])), "no row is in both sets")
+check(lambda: (rows(split(Xs, ys, 0.25)[0]) | rows(split(Xs, ys, 0.25)[1])) == rows(Xs), "every row is used")
+check(lambda: all(np.array_equal(np.asarray(Xp)[:, 0], 2 * np.asarray(yp)) for Xp, yp in [split(Xs, ys, 0.25)[0::2], split(Xs, ys, 0.25)[1::2]]), "every label stays with its row")
+check(lambda: all(np.array_equal(a, b) for a, b in zip(split(Xs, ys, 0.25), split(Xs, ys, 0.25))), "the split is the same every time (fixed seed)")
+```
+
+</Tests>
+
+<Hint>`idx[:n_test]` are the test row numbers and `idx[n_test:]` the training row numbers.</Hint>
+
+<Hint>Numpy can pick rows with a list of row numbers: `X[idx[:n_test]]` and `y[idx[:n_test]]`.</Hint>
+
+<Solution>
+
+```python
+import numpy as np
+
+def split(X, y, test_ratio):
+    rng = np.random.default_rng(0)
+    n = len(X)
+    idx = rng.permutation(n)
+    n_test = int(n * test_ratio)
+    test, train = idx[:n_test], idx[n_test:]
+    return X[train], X[test], y[train], y[test]
+```
+
+</Solution>
+
+</Exercise>
+
+<KeyIdeas>
+
+- An example is described by a feature vector $\mathbf{x}$ of $d$ numbers. Its label $y$ is the answer we want to predict.
+- A dataset is a matrix $X$ with $n$ rows (examples) and $d$ columns (features), plus a label vector $\mathbf{y}$ with $n$ entries.
+- Categories become numbers with one-hot encoding: one column per category, a single 1 per row.
+- Standardization makes every numeric column have mean 0 and standard deviation 1, so one learning rate suits all weights.
+- Shuffle, then split into a training set and a test set. Learn from the training set, measure on the test set.
+
+</KeyIdeas>

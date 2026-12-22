@@ -1,0 +1,595 @@
+A detector is chosen for a job, not for a leaderboard. A car's emergency-braking camera, a drone over a highway and a hospital scanner all need to find objects, but they differ in how fast the answer must come, how small the objects are and what hardware runs the model. This lesson puts the two families of lessons 17 and 18 side by side, with real numbers, and ends with a guide to pick one.
+
+## Two families in one picture
+
+A <Term id="two-stage-detector">two-stage detector</Term> first asks "where could an object be?" and then looks closely at each candidate. Faster R-CNN, from lesson 17, Two-stage detectors, uses a <Term id="rpn">region proposal network</Term> to keep about 300 proposals, then crops each one from the feature map with <Term id="roi-align">RoIAlign</Term> and classifies it.
+
+A <Term id="one-stage-detector">one-stage detector</Term>, from lesson 18, One-stage detectors, skips the question: every position of the feature map predicts boxes and classes in the same single pass. Both end with <Term id="nms">non-maximum suppression</Term> to remove duplicates.
+
+<TwoVsOneStageAnimDiagram />
+
+<Columns>
+<Column>
+
+The time bars use the numbers measured in the papers. Faster R-CNN with a VGG-16 backbone spends 141 ms computing features, 10 ms proposing regions and 47 ms on the 300 regions: 198 ms per image. The original YOLO runs at 45 frames per second, 22 ms per image.
+
+The second stage is also where two-stage detectors win accuracy. The proposal step throws away most of the background, so the classifier trains on a balanced mix of objects and background. A one-stage detector scores about 100,000 candidate boxes per image, almost all easy background. That imbalance kept one-stage detectors behind until the <Term id="focal-loss">focal loss</Term> of RetinaNet in 2017.
+
+</Column>
+<Column>
+
+<Callout type="math" title="From frames per second to milliseconds">
+
+The time per image is
+
+$$
+t = \frac{1000}{\text{FPS}} \text{ ms}.
+$$
+
+Faster R-CNN with VGG-16: $141 + 10 + 47 = 198$ ms, so $1000 / 198 = 5.1$ FPS. YOLO: $1000 / 45 = 22.2$ ms.
+
+The region part grows with the number of proposals: on average $47 / 300 \approx 0.16$ ms per region. A one-stage head costs the same for an empty street and a crowded one.
+
+</Callout>
+
+</Column>
+</Columns>
+
+### FPS, latency and mAP for a real job
+
+Papers describe a detector with three numbers. Each answers a different question about your job.
+
+<Cards cols={3}>
+<Card title="FPS: how many per second" icon="🎞️">Frames per second the model gets through. It tells you whether the detector keeps up with the camera. 45 FPS means 45 images per second, on the paper's hardware.</Card>
+<Card title="Latency: how long for one" icon="⏱️">Milliseconds from a frame arriving to its boxes being ready. It tells you how old the answer is when you act on it. For a braking car this is the number that counts.</Card>
+<Card title="mAP: how good the boxes are" icon="🎯">The area under the precision-recall curve, averaged over the classes (lesson 20, Evaluating detectors). One number for the whole ranking of boxes, from 0 to 100 %.</Card>
+</Cards>
+
+FPS and milliseconds per frame are the same fact seen from two sides: $t = 1000 / \text{FPS}$. Here are the values you meet most often.
+
+| Frames per second | 5 | 15 | 30 | 45 | 60 | 120 |
+|---|---|---|---|---|---|---|
+| Milliseconds per frame | 200 | 66.7 | 33.3 | 22.2 | 16.7 | 8.3 |
+
+The relation is not a straight line. Going from 5 to 15 FPS saves 133.3 ms per frame; going from 60 to 120 FPS saves only 8.3 ms. Near the top, every millisecond of a stage you add costs many frames per second.
+
+<Callout type="warning" title="mAP is not a percentage of objects found">
+
+A 53.1 % COCO AP does not mean that 53.1 % of the objects are found. AP summarizes precision and recall over all score thresholds, and on COCO also over IoU thresholds from 0.5 to 0.95. For your job, check the recall and precision at the threshold you will actually use.
+
+</Callout>
+
+## Pros and cons
+
+Each family is good at something. The cards sum up what each gives you and what it costs; the table compares them point by point. A third column covers the end-to-end detectors that grew out of DETR, which you met at the end of lesson 18.
+
+<Cards cols={3}>
+<Card title="Two-stage" icon="🔎">
+
+**Good at:** precise boxes, small and crowded objects (with <Term id="fpn">FPN</Term>), extra heads per region such as masks (Mask R-CNN).
+
+**Costs:** time that grows with the number of proposals, many settings, harder export.
+
+</Card>
+<Card title="One-stage" icon="⚡">
+
+**Good at:** speed with a fixed cost per frame, small models for phones and boards, simple export. With focal loss and modern heads, accuracy equal to two-stage.
+
+**Costs:** small objects need care: fine feature levels, larger inputs, tuned label assignment (lesson 22, Small object detection).
+
+</Card>
+<Card title="End-to-end (DETR-style)" icon="🎯">
+
+**Good at:** one box per object without NMS, so the time does not depend on the scene. RT-DETR reaches 53.1% COCO AP at 108 FPS on a T4 GPU.
+
+**Costs:** long training for the first DETR, attention that may be slow on small chips.
+
+</Card>
+</Cards>
+
+<div data-wide className="overflow-x-auto">
+
+| | Two-stage (Faster R-CNN, Mask R-CNN + FPN) | One-stage (YOLO, SSD, RetinaNet, FCOS) | End-to-end (DETR, RT-DETR) |
+|---|---|---|---|
+| Accuracy | High, the reference until 2017 | Equal or higher since RetinaNet: 39.1 against 36.2 COCO AP | High: RT-DETR 53.1 COCO AP |
+| Localization | Precise: a second refinement on aligned features | Good: YOLOv1 was weak, modern heads and losses closed most of the gap | Good: one-to-one matching gives one box per object |
+| Small objects | Strong with FPN | Needs fine levels (P3, P2), larger inputs or a tuned assigner | The first DETR was weak; later versions improved |
+| Speed and latency | Slow: the second stage runs per region; 5 FPS for Faster R-CNN with VGG-16 | Fast, fixed cost per image: 45 to 155 FPS already in 2016, plus NMS | Real time on a GPU, and steady, because there is no NMS |
+| Memory | Large backbone plus features for every region | From small to large: recent nano YOLOs have 2.0 to 2.6 M parameters | Medium to large: attention cost grows with the square of the positions |
+| Training | Several parts: RPN, two IoU rules, region sampling, two NMS steps | One network, one loss; label assignment and augmentation matter | A simple loss with matching, but the first DETR trained slowly |
+| Deployment and export | Harder: RoIAlign, a loop over regions, two NMS steps | Easy: one network, and NMS on the target (or none for YOLOv10 and YOLO26) | One network without NMS; attention may run slowly on some chips |
+| Settings to tune | Many: <Term id="anchor-box">anchor</Term> sizes and ratios, IoU thresholds, number of proposals, NMS thresholds | Fewer: <Term id="anchor-free">anchor-free</Term> heads drop the anchor settings; score and NMS thresholds remain | Fewest: the number of queries; no anchors, no NMS |
+
+</div>
+
+<Quiz id="choose-imbalance" question="Before RetinaNet in 2017, one-stage detectors were less accurate than two-stage ones. What did the RetinaNet authors find was the main reason?" options={["One-stage detectors used smaller backbones", "About 100,000 candidate boxes per image, almost all easy background, swamped the loss", "One-stage detectors could not use anchors", "One-stage detectors did not use NMS"]} answer={1} explanation="A two-stage detector removes most background in its proposal step. A one-stage detector scores every candidate, and the many easy background boxes dominate the loss. The focal loss turns their loss down; RetinaNet then reached 39.1% COCO AP against 36.2% for Faster R-CNN with FPN." />
+
+## Speed against accuracy
+
+The PASCAL VOC 2007 benchmark tells the story in numbers. Hand-made features (DPM) reached 33.7% <Term id="map">mAP</Term>. R-CNN jumped to 58.5% but needed about 13 s per image. Faster R-CNN reached 73.2% at 5 frames per second. Then one-stage detectors crossed into real time without losing accuracy: SSD300 got 74.3% at 46 FPS and YOLOv2 76.8% at 67 FPS.
+
+<SpeedAccuracyExplorer />
+
+Turn the families on and off. The two-stage points climb up and to the right, from 0.08 to 17 FPS, but none reaches the green band. The one-stage points start inside it.
+
+On the COCO tab, the newer detectors use a stricter metric, AP averaged over IoU 0.5 to 0.95, and different splits and hardware, so compare them only within a row of the same setting. The four models timed on the same T4 GPU show the current trade-off: YOLO nano models at under 2 ms and about 41% AP, RT-DETR at 9.3 ms and 53.1%, the largest YOLO26 at 11.8 ms and 57.5%.
+
+<Columns>
+<Column>
+
+<Callout type="math" title="How much faster?">
+
+The speed-up of B over A is the ratio of their times, or of their frame rates:
+
+$$
+\text{speed-up} = \frac{t_A}{t_B} = \frac{\text{FPS}_B}{\text{FPS}_A}.
+$$
+
+R-CNN takes 13 s per image and YOLO 22.2 ms, so YOLO is $13000 / 22.2 \approx 585$ times faster. Faster R-CNN with VGG-16 is $5 \times 13 = 65$ times faster than R-CNN.
+
+</Callout>
+
+</Column>
+<Column>
+
+<Callout type="warning" title="Settings differ">
+
+These numbers come from different papers, with different GPUs, input sizes and training sets. Faster R-CNN with ZF was trained on VOC 2007 only, the others on 2007 + 2012. Use them for trends and orders of magnitude, then measure the candidates yourself.
+
+</Callout>
+
+</Column>
+</Columns>
+
+### How to read a speed-accuracy chart
+
+Every point is one model. Right means faster, up means more accurate, so the best corner is the top right. No model sits there, because more accuracy usually costs more computation.
+
+<ParetoFrontDiagram />
+
+<Columns>
+<Column>
+
+The picture uses made-up points, A to G, to show the reading. Model B is slower **and** less accurate than A: no job would pick B, so B is **dominated**. The same holds for C against D and F against E.
+
+The models that no other model beats on both axes form the **Pareto front**, the violet staircase: A, D, E and G. Every model on the front is the right choice for some job. A is the most accurate; G is the fastest; D and E sit in between.
+
+</Column>
+<Column>
+
+<Steps title="Choosing from the chart">
+<Step title="Draw your limit">
+
+A vertical line at the speed the job needs, here 30 FPS.
+
+</Step>
+<Step title="Keep the points on the right">
+
+Only D, E, F and G are fast enough. A, B and C drop out, however accurate.
+
+</Step>
+<Step title="Take the highest one">
+
+D, with 75 %. Here it is also on the front, because the highest point in a region is never dominated.
+
+</Step>
+</Steps>
+
+</Column>
+</Columns>
+
+On the VOC tab of the explorer above, the same reading works with the published points. Among the models at 30 FPS or more, YOLOv2 is the highest, at 76.8 % and 67 FPS. Fast YOLO is on the front too, as the fastest point, 155 FPS at 52.7 %.
+
+### Why speeds from different papers do not compare
+
+An FPS value is a property of the model **and** the setup it was timed on. Four things change it, often by more than the difference between two models:
+
+- **The GPU.** A newer or larger GPU runs the same network several times faster. The YOLO paper timed on a Titan X; the recent YOLO and RT-DETR values in the COCO tab come from a T4. A model from 2016 timed on a recent GPU would usually run faster than its paper says.
+- **The batch size.** With a batch of 32 images, the GPU works on all 32 at once, and the time **per image** drops. A camera gives you one frame at a time, so for real-time work only batch size 1 tells you the latency.
+- **The input size.** The work of a convolution grows with the number of pixels. A 640 × 640 input has $640^2 / 320^2 = 4$ times the pixels of a 320 × 320 one.
+- **What is timed.** Some papers time only the network, others add resizing and NMS. Some use 16-bit numbers or TensorRT, which can shorten the time a lot on the same GPU.
+
+<Callout type="tip" title="Compare within one setting">
+
+Compare speeds only when the GPU, batch size, input size and timed stages are the same. The four T4 values in the COCO tab are such a group. Between papers, compare orders of magnitude: 13 s against 22 ms is a real gap; 46 against 45 FPS is not.
+
+</Callout>
+
+<CodeCell title="speed_vs_accuracy.py">
+
+```python
+import numpy as np
+
+# Published values on PASCAL VOC 2007 (settings differ between papers)
+names = ["R-CNN", "Fast R-CNN", "Faster R-CNN (VGG-16)", "YOLO", "SSD300", "YOLOv2"]
+fps = np.array([1 / 13, 0.5, 5, 45, 46, 67])
+vmap = np.array([58.5, 70.0, 73.2, 63.4, 74.3, 76.8])
+
+ms = 1000 / fps                       # time per image
+speedup = fps / fps[0]                # relative to R-CNN
+for n, m, t, s, f in zip(names, vmap, ms, speedup, fps):
+    print(f"{n:>22}: {m:4.1f}% mAP, {t:8.1f} ms, {s:5.0f} x R-CNN, real time at 30 FPS: {f >= 30}")
+
+best = np.argmax(np.where(fps >= 30, vmap, -1))   # most accurate among the real-time ones
+print("Most accurate real-time model:", names[best])
+```
+
+</CodeCell>
+
+## Real-time budgets
+
+"Real time" means the detector keeps up with the camera. A camera at 30 frames per second sends a new frame every $1000 / 30 = 33.3$ ms. At 15 FPS you have 66.7 ms, at 60 FPS only 16.7 ms. Everything must fit in that time: reading and resizing the frame, the model, NMS, and whatever uses the boxes, such as tracking or a braking decision.
+
+Two numbers describe a pipeline. **Latency** is the time from the moment a frame is captured to the moment its decision is ready: the sum of all stages. **Throughput** is how many frames per second come out.
+
+Run one frame at a time and the throughput is $1000 / \text{latency}$. Run the stages in parallel on different frames, a pipeline, and the throughput is set by the slowest stage, while the latency stays the sum.
+
+### Splitting the budget, worked out
+
+Take a 30 FPS camera and example stage times: 4 ms to capture and resize, 20 ms for the model, 3 ms for NMS, 2 ms for tracking.
+
+<FrameBudgetAnimDiagram />
+
+<Columns>
+<Column>
+
+<Steps title="One frame, stage by stage">
+<Step title="The budget">
+
+$1000 / 30 = 33.3$ ms per frame.
+
+</Step>
+<Step title="Add the stages">
+
+$4 + 20 + 3 + 2 = 29$ ms. That leaves $33.3 - 29 = 4.3$ ms, so it fits.
+
+</Step>
+<Step title="Check the share of the model">
+
+The model takes $20 / 29 = 69$ % of the time. The other 31 % never appears in a paper's FPS value.
+
+</Step>
+<Step title="Raise the camera to 60 FPS">
+
+The budget falls to 16.7 ms and the same 29 ms is 12.3 ms too long. One frame at a time, the pipeline handles $1000 / 29 = 34.5$ frames per second, so about 25 of every 60 frames are skipped.
+
+</Step>
+</Steps>
+
+</Column>
+<Column>
+
+<Callout type="math" title="How fast must the model be?">
+
+Subtract the other stages from the budget:
+
+$$
+t_\text{model} \le t_\text{budget} - t_\text{capture} - t_\text{NMS} - t_\text{track}.
+$$
+
+At 60 FPS: $16.7 - 4 - 3 - 2 = 7.7$ ms. An 8 ms model misses by 0.3 ms. Without NMS the limit is $16.7 - 4 - 2 = 10.7$ ms, and the 8 ms model fits with 2.7 ms to spare.
+
+</Callout>
+
+<Callout type="warning" title="Leave a margin">
+
+Stage times vary from frame to frame: a busy scene, a background process, a hot chip that slows down. Plan for about 20 % spare time, not a pipeline that fits by 0.3 ms on an average frame.
+
+</Callout>
+
+</Column>
+</Columns>
+
+<Columns>
+<Column>
+
+NMS is the stage that changes with the scene. A one-to-many head gives several boxes per object, and greedy NMS compares up to $n(n-1)/2$ pairs of $n$ boxes. A crowded street can blow the budget although the model takes the same time as always. <Term id="nms-free">NMS-free</Term> heads, in YOLOv10, YOLO26 and RT-DETR, output one box per object, so the time per frame stays steady.
+
+</Column>
+<Column>
+
+<Callout type="math" title="What 100 ms means on the road">
+
+At 50 km/h a car moves $50 / 3.6 = 13.9$ m per second. During a latency of 100 ms it travels
+
+$$
+13.9 \times 0.1 = 1.39 \text{ m}
+$$
+
+before the detector has even answered. With the 198 ms of Faster R-CNN with VGG-16 it would be $13.9 \times 0.198 = 2.75$ m.
+
+</Callout>
+
+</Column>
+</Columns>
+
+<RealTimeBudgetDemo />
+
+Try the example presets at 30 and at 60 FPS. Then raise the number of objects with the one-to-many head: at 20 objects the example NMS takes 2 ms, at 100 objects 50 ms. Switch to the one-to-one head and the NMS bar disappears.
+
+Finally, choose the two-stage example at 30 FPS: only 10 of the 30 frames are processed. A pipeline raises that to 15, not 30, because its model stage alone, 60 ms, is longer than one frame.
+
+<CodeCell title="nms_budget.py">
+
+```python
+budget = 1000 / 30                # ms between frames at 30 FPS
+fixed = 3 + 8 + 4                 # capture, model, tracking in ms (example values)
+
+for objects in [5, 10, 20, 50, 100]:
+    boxes = 5 * objects                          # one-to-many head: about 5 boxes per object (example)
+    nms = boxes * (boxes - 1) / 2 * 0.4e-3       # worst case: every pair, 0.4 microseconds each (example)
+    total = fixed + nms
+    print(f"{objects:3d} objects: NMS {nms:6.2f} ms, total {total:6.2f} ms, fits 30 FPS: {total <= budget}")
+```
+
+</CodeCell>
+
+<Exercise id="fits-real-time" title="Does the pipeline fit the frame budget?">
+
+Write `fits_real_time(stage_ms, fps)`. `stage_ms` is a list or NumPy array with the time of each stage in milliseconds, run one after another; `fps` is the camera's frame rate. Return the tuple `(total_ms, budget_ms, fits)`:
+
+- `total_ms` is the sum of the stages,
+- `budget_ms` is $1000 / \text{fps}$,
+- `fits` is `True` when `total_ms` is at most `budget_ms`.
+
+<Starter>
+
+```python
+import numpy as np
+
+def fits_real_time(stage_ms, fps):
+    # your code here
+    return (0.0, 0.0, False)
+```
+
+</Starter>
+
+<Tests>
+
+```python
+check(lambda: close(fits_real_time([3, 8, 2, 4], 30)[:2], (17, 1000 / 30)) and bool(fits_real_time([3, 8, 2, 4], 30)[2]), "17 ms fits the 33.3 ms of a 30 FPS camera")
+check(lambda: close(fits_real_time([2, 12, 3, 1], 60)[:2], (18, 1000 / 60)) and not bool(fits_real_time([2, 12, 3, 1], 60)[2]), "18 ms does not fit the 16.7 ms of a 60 FPS camera")
+check(lambda: bool(fits_real_time([10, 10], 50)[2]), "exactly on the budget (20 ms at 50 FPS) still fits")
+check(lambda: close(fits_real_time([], 15)[:2], (0, 1000 / 15)) and bool(fits_real_time([], 15)[2]), "no stages: total 0 ms, budget 66.7 ms, fits")
+check(lambda: close(fits_real_time(np.array([141, 10, 47]), 5)[:2], (198, 200)) and bool(fits_real_time(np.array([141, 10, 47]), 5)[2]), "Faster R-CNN's 141 + 10 + 47 = 198 ms fits a 5 FPS stream")
+```
+
+</Tests>
+
+<Hint>The budget is `1000 / fps`. `sum()` works on a list and on an array, and gives 0 for an empty list.</Hint>
+
+<Hint>`total = float(np.sum(stage_ms))`, `budget = 1000 / fps`, and return `(total, budget, total <= budget)`.</Hint>
+
+<Solution>
+
+```python
+import numpy as np
+
+def fits_real_time(stage_ms, fps):
+    total = float(np.sum(stage_ms))
+    budget = 1000 / fps
+    return (total, budget, total <= budget)
+```
+
+</Solution>
+
+</Exercise>
+
+<Quiz id="choose-budget-60" question="A camera runs at 60 FPS. Your pipeline takes 2 ms to resize, 12 ms in the model, 3 ms for NMS and 1 ms for tracking, one frame at a time. What happens?" options={["It fits: 18 ms is less than 33.3 ms", "It drops frames: 18 ms is more than the 16.7 ms between frames", "It fits, because the model alone takes only 12 ms", "You cannot tell without the mAP"]} answer={1} explanation="At 60 FPS a frame arrives every 1000 / 60 = 16.7 ms. The stages add up to 2 + 12 + 3 + 1 = 18 ms, so about every second frame is skipped. A one-to-one head without NMS would bring it to 15 ms and fit." />
+
+## Which one for which job
+
+There is no best detector, only a best detector for a set of constraints. Start from the hard limits: the time budget and the hardware. Then look at the objects: how small, how crowded, boxes or masks. Then at what you have: how many labelled images, and where the model must run.
+
+<DetectorChooser />
+
+<UseCases title="Six jobs, six choices" intro="The family each job usually starts with, and why. Always confirm on your own data.">
+<UseCase sector="Automotive" icon="🚗" title="Driver assistance and emergency braking" realtime impact="At 50 km/h the car moves 1.4 m in 100 ms, so every millisecond counts.">A one-stage model, such as a small YOLO, runs on the car's embedded computer at the camera's frame rate. A fixed, short latency matters more than the last AP point.</UseCase>
+<UseCase sector="Transport" icon="🚁" title="Drones and traffic monitoring" realtime impact="Seen from high up, a car can be only a few pixels wide.">One-stage for the speed, with a larger input, a fine P2 level or tiles of the frame, because the objects are tiny. A tracker links the boxes from frame to frame.</UseCase>
+<UseCase sector="Retail" icon="🛒" title="Shelf monitoring" impact="Finds empty spots and misplaced products in photos taken at regular intervals.">Many small, similar products packed side by side, and no hard time limit. Faster R-CNN with FPN, or a larger YOLO at high resolution, both work; crowded scenes need a careful NMS threshold.</UseCase>
+<UseCase sector="Healthcare" icon="🩺" title="Medical images" impact="A missed lesion costs far more than a few seconds of computing.">Images are read offline, and accuracy and outlines matter more than speed. Two-stage models such as Mask R-CNN give precise boxes and masks; a doctor reviews the result.</UseCase>
+<UseCase sector="Manufacturing" icon="🏭" title="Defects on a conveyor" realtime impact="The part must be rejected before it leaves the camera's view.">Fixed camera, fixed lighting, a steady line speed: a small one-stage model exported to TensorRT or ONNX fits the budget. Defects are rare, so augmentation and careful labelling matter.</UseCase>
+<UseCase sector="Environment" icon="🛰️" title="Satellite and aerial images" impact="Counts ships, cars or buildings over whole regions.">Huge images are cut into tiles and processed offline. Objects are tiny and often rotated, so a two-stage detector with FPN, or a one-stage one with tiling and oriented boxes, is the usual start.</UseCase>
+</UseCases>
+
+### Two jobs, worked out with the lesson's numbers
+
+Use the four models timed on the same T4 GPU, so their times compare: YOLOv12-N (1.64 ms, 40.6 % AP), YOLO26n (1.7 ms, 40.9 %), RT-DETR with ResNet-50 ($1000 / 108 = 9.26$ ms, 53.1 %) and YOLO26x (11.8 ms, 57.5 %). The other stage times are the example values from the section on budgets: 4 ms capture, 2 ms tracking. Assume the job runs on a T4 too.
+
+<Columns>
+<Column>
+
+<Steps title="Job 1: a traffic camera at 60 FPS">
+<Step title="Budget for the model">
+
+$16.7 - 4 - 2 = 10.7$ ms. RT-DETR and YOLO26 need no NMS. YOLOv12-N needs NMS, say 3 ms, so its limit is $10.7 - 3 = 7.7$ ms.
+
+</Step>
+<Step title="Which ones fit">
+
+YOLOv12-N (1.64 ms), YOLO26n (1.7 ms) and RT-DETR (9.26 ms). YOLO26x, at 11.8 ms, is 1.1 ms too slow.
+
+</Step>
+<Step title="Pick the most accurate">
+
+RT-DETR, 53.1 %: 12.2 points above YOLO26n.
+
+</Step>
+<Step title="Check the margin">
+
+With 20 % kept spare, the budget is $0.8 \times 16.7 = 13.3$ ms and the model limit $13.3 - 6 = 7.3$ ms. RT-DETR no longer fits; YOLO26n does. Whether that 12-point loss is acceptable is a decision for the job, measured on its own data.
+
+</Step>
+</Steps>
+
+</Column>
+<Column>
+
+<Steps title="Job 2: checking shelf photos once a minute">
+<Step title="Budget">
+
+One photo per minute gives 60,000 ms per photo. Every model fits by a factor of more than 5,000.
+
+</Step>
+<Step title="Pick the most accurate">
+
+YOLO26x, 57.5 %: 4.4 points above RT-DETR and 16.6 above YOLO26n.
+
+</Step>
+<Step title="Check the cost anyway">
+
+10,000 photos take $10{,}000 \times 11.8$ ms $= 118$ s on the T4. Time is not the limit here; accuracy on small, packed products is. A larger input or a two-stage model with FPN may help more than any row of the table, so test them too.
+
+</Step>
+</Steps>
+
+</Column>
+</Columns>
+
+<InShort>The same four models give two different answers: the time budget picks the candidates, and accuracy on your data picks among them.</InShort>
+
+<Exercise id="pick-by-constraints" title="Pick the most accurate model that fits">
+
+Write `pick_by_constraints(models, max_ms, min_ap)`. `models` is a list of dictionaries with the keys `"name"`, `"ms"` (time per image) and `"ap"`. Return the `"name"` of the model with the highest AP among those with `ms` at most `max_ms` and `ap` at least `min_ap`. If no model qualifies, return `None`.
+
+Tie rule: if two qualifying models have the same AP, return the faster one (smaller `ms`); if they also have the same time, the one that comes first in the list.
+
+The tests use the four models timed on a T4 GPU: YOLOv12-N, YOLO26n, RT-DETR with ResNet-50 and YOLO26x.
+
+<Starter>
+
+```python
+def pick_by_constraints(models, max_ms, min_ap):
+    # your code here
+    return None
+```
+
+</Starter>
+
+<Tests>
+
+```python
+t4 = [
+    {"name": "YOLOv12-N", "ms": 1.64, "ap": 40.6},
+    {"name": "YOLO26n", "ms": 1.7, "ap": 40.9},
+    {"name": "RT-DETR-R50", "ms": 1000 / 108, "ap": 53.1},
+    {"name": "YOLO26x", "ms": 11.8, "ap": 57.5},
+]
+check(lambda: pick_by_constraints(t4, 5, 0) == "YOLO26n", "under 5 ms: YOLO26n (40.9 beats 40.6)")
+check(lambda: pick_by_constraints(t4, 10, 0) == "RT-DETR-R50", "under 10 ms: RT-DETR-R50 (9.26 ms)")
+check(lambda: pick_by_constraints(t4, 20, 0) == "YOLO26x", "under 20 ms: YOLO26x, the most accurate")
+check(lambda: pick_by_constraints(t4, 1, 0) is None and pick_by_constraints(t4, 5, 45) is None, "nothing qualifies: None")
+check(lambda: pick_by_constraints([{"name": "A", "ms": 5, "ap": 40}, {"name": "B", "ms": 3, "ap": 40}, {"name": "C", "ms": 3, "ap": 40}], 10, 0) == "B", "same AP: the faster one, then the first in the list")
+```
+
+</Tests>
+
+<Hint>Keep only the models that meet both limits, then choose the best one. A model is better when its AP is higher, or the AP is equal and its time is smaller.</Hint>
+
+<Hint>Loop over the models and keep the best so far: replace it when `m["ap"] > best["ap"]`, or when the APs are equal and `m["ms"] < best["ms"]`. A strict `<` keeps the first one of a full tie.</Hint>
+
+<Solution>
+
+```python
+def pick_by_constraints(models, max_ms, min_ap):
+    best = None
+    for m in models:
+        if m["ms"] > max_ms or m["ap"] < min_ap:
+            continue
+        if best is None or m["ap"] > best["ap"] or (m["ap"] == best["ap"] and m["ms"] < best["ms"]):
+            best = m
+    return None if best is None else best["name"]
+```
+
+</Solution>
+
+</Exercise>
+
+## Myths and good practice
+
+<Cards cols={2}>
+<Card title="Myth: one-stage is always less accurate" icon="❌">True until 2017. RetinaNet's focal loss gave 39.1% COCO AP against 36.2% for Faster R-CNN with FPN, and on VOC 2007 SSD300 (74.3%) already beat Faster R-CNN (73.2%).</Card>
+<Card title="Myth: newer is always better" icon="❌">In the weapons study of lesson 21, the new YOLO26 reached 0.807 mAP@50, below the older YOLOv12s at 0.812, and well below an adapted YOLOv12s at 0.852.</Card>
+<Card title="Myth: the FPS in the paper is my FPS" icon="❌">Papers time the network on their own GPU, often without reading, resizing or NMS. Your camera, board and code give a different number.</Card>
+<Card title="Myth: a higher COCO AP decides" icon="❌">The small YOLO models released since 2024 are within 2.3 AP points of each other. Runtime support on your hardware and results on your data matter more.</Card>
+</Cards>
+
+Good practice fits in five steps:
+
+<Steps title="Choosing a detector for a product">
+<Step title="Write down the limits first">
+
+The camera's frame rate, the latency you can accept, the hardware, and boxes or masks.
+
+</Step>
+<Step title="Test two or three candidates from different families">
+
+For example a small YOLO, RT-DETR and Faster R-CNN with FPN.
+
+</Step>
+<Step title="Measure accuracy on your own test set">
+
+Use the metrics of lesson 20, Evaluating detectors: mAP, and AP for small objects if they matter. Split video by scene, not by frame, or near-identical frames leak into the test set.
+
+</Step>
+<Step title="Time the whole pipeline on the target hardware">
+
+One frame at a time, from the camera to the decision, with a realistic number of objects.
+
+</Step>
+<Step title="Keep the simplest model that meets the limits">
+
+It is cheaper to run, export and update.
+
+</Step>
+</Steps>
+
+<InShort>Start from the time budget and the hardware, then let measurements on your own data pick the detector.</InShort>
+
+The block below runs in Google Colab, not in this page. It times a two-stage and a one-stage detector from torchvision on the same photo. Both use the same ResNet-50-FPN backbone, so the difference comes from the detection head. Run it on a CPU and on a GPU runtime: the times depend on the hardware, and the ratio between them can change too.
+
+```python
+# Runs in Google Colab: time a two-stage and a one-stage detector on the same photo
+import time, urllib.request
+import torch
+from torchvision.io import read_image
+from torchvision.models.detection import (
+    fasterrcnn_resnet50_fpn, FasterRCNN_ResNet50_FPN_Weights,
+    retinanet_resnet50_fpn, RetinaNet_ResNet50_FPN_Weights,
+)
+
+urllib.request.urlretrieve("https://ultralytics.com/images/bus.jpg", "bus.jpg")
+img = read_image("bus.jpg")                        # uint8 tensor, 3 x H x W
+device = "cuda" if torch.cuda.is_available() else "cpu"
+
+def run(name, builder, weights, runs=10):
+    model = builder(weights=weights).eval().to(device)
+    x = [weights.transforms()(img).to(device)]
+    names = weights.meta["categories"]
+    with torch.no_grad():
+        model(x)                                   # warm-up: the first call is slower
+        if device == "cuda":
+            torch.cuda.synchronize()
+        t0 = time.perf_counter()
+        for _ in range(runs):
+            out = model(x)[0]
+        if device == "cuda":
+            torch.cuda.synchronize()
+    ms = (time.perf_counter() - t0) / runs * 1000
+    keep = out["scores"] >= 0.5
+    found = sorted(names[int(c)] for c in out["labels"][keep])
+    print(f"{name:>12}: {ms:7.1f} ms per image ({1000 / ms:5.1f} FPS) on {device}; found {found}")
+
+run("Faster R-CNN", fasterrcnn_resnet50_fpn, FasterRCNN_ResNet50_FPN_Weights.DEFAULT)
+run("RetinaNet", retinanet_resnet50_fpn, RetinaNet_ResNet50_FPN_Weights.DEFAULT)
+```
+
+<KeyIdeas>
+
+- Two-stage detectors propose about 300 regions and classify each one: precise and good on small objects with FPN, but the time grows with the regions (Faster R-CNN with VGG-16: 141 + 10 + 47 = 198 ms, 5 FPS).
+- One-stage detectors predict everything in one pass with a fixed cost per frame (YOLO: 45 FPS, 22 ms). Since the focal loss they match two-stage accuracy: RetinaNet 39.1 against 36.2 COCO AP.
+- A camera at $f$ frames per second gives a budget of $1000 / f$ ms: 66.7, 33.3 and 16.7 ms at 15, 30 and 60 FPS. Latency is the sum of all stages; NMS grows with the number of boxes, and NMS-free heads keep the time steady.
+- On a speed-accuracy chart, keep the models on the Pareto front, draw your speed limit, and take the highest point that meets it. Compare speeds only when the GPU, batch size and input size are the same.
+- Start from the limits (time, hardware, boxes or masks), test candidates from different families, and measure on your own data and hardware, because newer or higher on COCO is not always better for your job.
+
+</KeyIdeas>

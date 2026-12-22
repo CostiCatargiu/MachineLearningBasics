@@ -1,0 +1,626 @@
+When your photo app files a picture under "dogs", or your keyboard offers three word suggestions, it is reading the top probabilities of a softmax. Training those probabilities to be right is the job of cross-entropy.
+
+Training needs one number that says how wrong the model is: the <Term id="loss">loss</Term>. This lesson covers the loss for predicting categories, cross-entropy, and softmax, the function that turns a network's raw scores into probabilities. Together they are the last layer of almost every classifier, from digit recognition to chatbots.
+
+## Two kinds of prediction
+
+Models answer two kinds of questions, and each kind has its own loss.
+
+<Cards cols={2}>
+<Card title="Regression" icon="📈"><Term id="regression">Regression</Term> predicts a number: the price of a flat, tomorrow's temperature, an exam score. The usual loss is the mean squared error.</Card>
+<Card title="Classification" icon="🏷️"><Term id="classification">Classification</Term> predicts a category: cat or dog, spam or not spam, which digit from 0 to 9. The usual loss is cross-entropy, the topic of this lesson.</Card>
+</Cards>
+
+<Columns align="center">
+<Column>
+
+For regression you already know a good loss, the <Term id="mse">mean squared error</Term> from lesson 3, Linear regression.
+
+For classification the true answer is a category, not a number. Subtracting "cat" from "dog" makes no sense, so we need a different loss.
+
+</Column>
+<Column>
+
+<Callout type="math" title="Mean squared error (recap)">
+
+$$
+L = \frac{1}{N} \sum_{i=1}^{N} \left(\hat{y}_i - y_i\right)^2
+$$
+
+$N$ is the number of examples, $\hat{y}_i$ (read "y hat") is the prediction for example $i$ and $y_i$ is the true value. A prediction that is 2 off costs $2^2 = 4$, one that is 10 off costs 100.
+
+</Callout>
+
+</Column>
+</Columns>
+
+## Why not train on accuracy?
+
+<Columns align="center">
+<Column>
+
+The obvious score for a classifier is its accuracy: the share of examples it gets right. It is the number you report at the end. It is a bad number to train on.
+
+Imagine a neuron that classifies 10 points and gets 8 right. Nudge one weight by 0.001. Almost always, no point changes side, so the accuracy stays at exactly 80%. The slope of accuracy with respect to that weight is 0.
+
+Gradient descent reads the slope to choose a direction, and a slope of 0 says "no direction is better". Only when a point crosses the <Term id="decision-boundary">decision boundary</Term> does the accuracy jump, straight from 80% to 90%. A function made of flat steps and sudden jumps gives no useful <Term id="gradient">gradient</Term>.
+
+We need a loss that changes smoothly. It should also reward the model for being more sure of the right answer: a prediction of 0.51 for the correct class is right, but 0.95 is better.
+
+</Column>
+<Column>
+
+<Analogy title="A staircase in the dark" icon="🪜" limits="A real staircase still tilts a little at each step edge. Accuracy has no slope at all between jumps, and the jumps are where a point crosses the boundary.">On a staircase, the floor of each step is flat. Standing on one, you can't feel which way is down until you step off an edge. Accuracy is the same: flat between jumps, so gradient descent feels no slope.</Analogy>
+
+</Column>
+</Columns>
+
+<Compare title="Accuracy or cross-entropy?" options={["Accuracy", "Cross-entropy"]}
+  rows={[
+    ["Changes when a weight moves by 0.001", "Almost never", "Yes, a little"],
+    ["Slope for gradient descent", "0 almost everywhere", "Useful everywhere"],
+    ["0.51 versus 0.95 for the right class", "Both count as one correct answer", "0.95 gets a lower loss"],
+    ["Easy to read for people", "Yes: 80 % right", "Less: 0.417 means little on its own"],
+    ["Used for", "Reporting the result", "Training"]
+  ]}
+  best={[1, 1, 1, 0, -1]} verdict="Train on cross-entropy, report accuracy." />
+
+## Binary cross-entropy for a sigmoid output
+
+<Columns>
+<Column>
+
+Start with two classes, such as spam (1) and not spam (0). A neuron with a <Term id="sigmoid">sigmoid</Term> output gives a number $p$ between 0 and 1, which we read as "the probability of class 1".
+
+The idea of cross-entropy: look at the probability the model gave to the **true** class, and take minus its logarithm. If that probability is close to 1, the loss is close to 0. If it is close to 0, the loss grows without limit.
+
+<Callout type="math" title="Binary cross-entropy">
+
+$$
+L = -\big[\, y \log p + (1 - y) \log(1 - p) \,\big]
+$$
+
+$y$ is the true label, 0 or 1. $p$ is the model's probability for class 1. $\log$ is the natural logarithm (base $e$).
+
+Only one of the two terms is ever active:
+
+- if $y = 1$, the second term is 0 and $L = -\log p$;
+- if $y = 0$, the first term is 0 and $L = -\log(1 - p)$.
+
+</Callout>
+
+</Column>
+<Column>
+
+Some numbers for an email that really is spam ($y = 1$):
+
+| Model's $p$ | Loss $-\log p$ |
+|---|---|
+| 0.99 | 0.010 |
+| 0.9 | 0.105 |
+| 0.5 | 0.693 |
+| 0.1 | 2.303 |
+| 0.01 | 4.605 |
+
+A confident wrong answer ($p = 0.01$) costs more than 400 times as much as a confident right one ($p = 0.99$). The loss also changes a little for every small change in $p$, so it has a useful gradient everywhere. This is the loss you already used to train the neuron in lesson 4, Gradient descent.
+
+</Column>
+</Columns>
+
+### Why the logarithm, and why the minus sign
+
+<Columns>
+<Column>
+
+The natural logarithm $\log p$ answers "$e$ to which power gives $p$?". Three facts are all you need here:
+
+- $\log 1 = 0$, so a perfect answer costs nothing.
+- For $p$ between 0 and 1, $\log p$ is negative. The minus sign in front turns it into a positive cost.
+- Each time $p$ halves, $\log p$ drops by the same amount, $\log 2 \approx 0.693$. So $p = 0.5$ costs 0.693, $p = 0.25$ costs twice that, and $p = 0.125$ costs three times that, 2.079.
+
+The last fact is the important one. Going from 0.5 to 0.25 to 0.125 is a steady march towards "certainly not the true class", and every halving adds the same penalty. Near $p = 0$ there is no limit: the loss keeps growing.
+
+</Column>
+<Column>
+
+<Callout type="math" title="The other label: y = 0">
+
+When the email is not spam, $y = 0$ and the loss is $L = -\log(1 - p)$: the probability of the true class is now $1 - p$.
+
+Example: the model says $p = 0.8$ for an email that is not spam. The true class gets $1 - 0.8 = 0.2$, so $L = -\log 0.2 \approx 1.609$. Had it said $p = 0.3$, the true class would get 0.7 and $L = -\log 0.7 \approx 0.357$.
+
+</Callout>
+
+</Column>
+</Columns>
+
+The chart draws $-\log p$ for every $p$ from 0 to 1. The right half of the curve is almost flat: answers from 0.5 to 1 cost between 0 and 0.69. The left end rises steeply, which is where training pushes hardest.
+
+<CrossEntropyCurveDiagram />
+
+<Callout type="warning" title="Common mistake: log of 0">
+
+If a model outputs exactly $p = 0$ for the true class, `np.log(0)` gives `-inf` and the loss becomes infinite. Hand-written code often clips the probabilities first, for example with `np.clip(p, 1e-12, 1)`. Library loss functions that take logits avoid the problem altogether.
+
+</Callout>
+
+## Softmax: from scores to probabilities
+
+<Columns>
+<Column>
+
+With more than two classes, the last layer has one output per class. For a photo classifier with the classes cat, dog and bird, the network might output the three numbers $2.0$, $1.0$ and $0.1$.
+
+These raw scores are called <Term id="logit">logits</Term>. A higher logit means "more likely", but logits can be any real number, negative or larger than 1, and they don't sum to 1.
+
+<Term id="softmax">Softmax</Term> turns logits into probabilities in two moves:
+
+1. Raise $e$ to the power of each logit. The result is always positive, and a bigger logit gives a much bigger number.
+2. Divide each result by their sum. Now they add up to 1.
+
+</Column>
+<Column>
+
+<Callout type="math" title="Softmax">
+
+For a vector of $K$ logits $z = (z_1, \dots, z_K)$, the probability of class $i$ is
+
+$$
+p_i = \mathrm{softmax}(z)_i = \frac{e^{z_i}}{\sum_{j=1}^{K} e^{z_j}}
+$$
+
+The sum in the denominator runs over all $K$ classes. Every $p_i$ is positive, because $e$ to any power is positive. The $p_i$ sum to 1, because each numerator is one piece of the shared denominator. Softmax also keeps the order: the class with the largest logit gets the largest probability.
+
+</Callout>
+
+</Column>
+</Columns>
+
+### Why raise e to the power, and not just divide by the sum?
+
+Dividing the logits by their sum seems simpler. It fails as soon as a logit is negative. Take the logits $(2,\ 1,\ -1)$: their sum is 2, so dividing gives $(1,\ 0.5,\ -0.5)$. A probability of $-0.5$ means nothing. With the logits $(1,\ -1)$ the sum is 0, and you can't divide at all.
+
+The exponential solves both problems, because $e^z$ is positive for every $z$. It also turns differences into ratios: each extra 1 on a logit multiplies $e^z$ by $e \approx 2.718$. Cat's logit is 1.0 above dog's, so cat gets 2.718 times dog's probability: $0.659 / 0.242 \approx 2.72$.
+
+<InShort>Only the gaps between logits matter: a gap of 1 means a factor of 2.718 between the probabilities.</InShort>
+
+The animation runs both moves on the cat, dog and bird logits, then takes the loss of the true class, which the next section explains.
+
+<SoftmaxAnimDiagram />
+
+<Columns>
+<Column>
+
+Move the logit sliders below. Watch how the probabilities always stay positive and always add up to 1, and how the cross-entropy changes when you pick a different true class.
+
+The demo has a fourth class, fish, with logit $-1.0$. Fish takes a small share, so the other probabilities are a little lower than in the three-class example further down.
+
+</Column>
+<Column>
+
+<Callout type="exercise" title="Experiments">
+
+1. Set all logits to the same value. What probabilities do you get, and why?
+2. Raise one logit by 1 at a time. By what factor does $e^{z_i}$ grow each time?
+3. Choose a true class and make its logit the smallest. What happens to the cross-entropy?
+4. Change the temperature. Softmax with temperature $T$ uses $z_i / T$ instead of $z_i$. Which values of $T$ make the probabilities flatter, and which make them sharper?
+
+</Callout>
+
+</Column>
+</Columns>
+
+<SoftmaxDemo />
+
+The temperature from experiment 4 is a real setting in chatbots: it decides how adventurous the next word is. Here it is on the cat, dog and bird logits $(2.0,\ 1.0,\ 0.1)$.
+
+| Temperature $T$ | Logits divided by $T$ | Probabilities (cat, dog, bird) |
+|---|---|---|
+| 0.5 | 4.0, 2.0, 0.2 | 0.864, 0.117, 0.019 |
+| 1 | 2.0, 1.0, 0.1 | 0.659, 0.242, 0.099 |
+| 2 | 1.0, 0.5, 0.05 | 0.502, 0.304, 0.194 |
+
+A low temperature makes the top class win more clearly. A high one spreads the probability out, so a chatbot that samples from it picks less likely words more often.
+
+<InShort>Softmax turns any list of scores into probabilities that are positive and add up to 1, and the largest score gets the largest share.</InShort>
+
+<UseCases title="Where softmax picks the answer" intro="Each of these ends in a softmax over its classes and was trained with cross-entropy.">
+<UseCase sector="Phones" icon="⌨️" title="Keyboard suggestions" realtime impact="A new set of suggestions after every letter.">The model gives every word in its vocabulary a probability. The keyboard shows the three most likely ones above the keys.</UseCase>
+<UseCase sector="Language" icon="💬" title="Chatbots" realtime impact="One softmax for every word of the answer.">A language model ends in a softmax over tens of thousands of word pieces. It picks one, adds it to the text and runs again (lessons 26 to 29).</UseCase>
+<UseCase sector="Phones" icon="🖼️" title="Photo search" impact="You can search your own photos for a word like beach without tagging them.">Photo apps run a classifier over each picture and keep the classes with high probability as searchable labels.</UseCase>
+<UseCase sector="Manufacturing" icon="🏭" title="Sorting defects" realtime impact="Decides while the part passes the camera on the belt.">An inspection camera classifies each part as good, scratched or dented. When no class gets a high probability, the part goes to a person for a closer look.</UseCase>
+<UseCase sector="Software" icon="📨" title="Routing support messages" impact="Messages reach the right team faster.">Customer messages are classified into topics such as billing, delivery or a technical problem. The probabilities also show how sure the model is.</UseCase>
+</UseCases>
+
+## Cross-entropy for many classes
+
+<Columns align="center">
+<Column>
+
+With $K$ classes we write the true label as a <Term id="one-hot">one-hot</Term> vector: all zeros, with a single 1 at the position of the true class. For cat, dog, bird and a photo of a cat, the target is $y = (1, 0, 0)$.
+
+Cross-entropy then picks out one probability: the one the model gave to the true class. The figure below shows the whole path from logits to loss for the cat, dog and bird example.
+
+</Column>
+<Column>
+
+<Callout type="math" title="Cross-entropy with a one-hot target">
+
+$$
+L = -\sum_{k=1}^{K} y_k \log p_k
+$$
+
+$y_k$ is entry $k$ of the one-hot target and $p_k$ is the softmax probability of class $k$. Every $y_k$ is 0 except the one for the true class $c$, where $y_c = 1$. So all terms but one vanish:
+
+$$
+L = -\log p_c
+$$
+
+The <Term id="cross-entropy">cross-entropy</Term> is minus the log of the probability the model gave to the true class. With $K = 2$ this is the binary cross-entropy from above.
+
+</Callout>
+
+</Column>
+</Columns>
+
+<Compare title="Which loss for which output?" options={["Mean squared error", "Cross-entropy"]}
+  rows={[
+    ["Task", "Regression: predict a number", "Classification: predict a category"],
+    ["Last layer", "One plain output per number", "A sigmoid (2 classes) or a softmax (K classes)"],
+    ["Formula", "Mean of (ŷ − y)²", "−log of the probability of the true class"],
+    ["Cost of a bad answer", "Grows with the square of the miss: 10 off costs 100", "Grows without limit as the true class's probability goes to 0"],
+    ["Example", "Predicted 230, true 240: loss 100", "p = 0.659 for the true class: loss 0.417"]
+  ]}
+  verdict="Use the mean squared error for numbers and cross-entropy for categories." />
+
+<SoftmaxPipelineDiagram />
+
+Here is the same calculation, one step at a time.
+
+<Steps title="Softmax and cross-entropy by hand">
+
+<Step title="Start from the logits">
+
+The network outputs $z = (2.0,\ 1.0,\ 0.1)$ for (cat, dog, bird). The photo shows a cat, so the true class is $c = 1$, the first entry.
+
+</Step>
+
+<Step title="Exponentiate">
+
+$e^{2.0} \approx 7.389$, $\quad e^{1.0} \approx 2.718$, $\quad e^{0.1} \approx 1.105$. All three are positive.
+
+</Step>
+
+<Step title="Add them up">
+
+$7.389 + 2.718 + 1.105 \approx 11.21$
+
+</Step>
+
+<Step title="Divide by the sum">
+
+$p = (7.389 / 11.21,\ 2.718 / 11.21,\ 1.105 / 11.21) \approx (0.659,\ 0.242,\ 0.099)$. Check: $0.659 + 0.242 + 0.099 = 1.000$.
+
+</Step>
+
+<Step title="Take minus the log of the true class">
+
+$L = -\log 0.659 \approx 0.417$. If the photo had shown a bird instead, the loss would be $-\log 0.099 \approx 2.32$, more than five times higher.
+
+</Step>
+
+</Steps>
+
+The same calculation in numpy. Change the logits or the true class and run it again.
+
+<CodeCell title="softmax_by_hand.py">
+
+```python
+import numpy as np
+
+classes = ["cat", "dog", "bird"]
+z = np.array([2.0, 1.0, 0.1])     # logits from the network
+
+e = np.exp(z)
+p = e / e.sum()                   # softmax
+print("e^z =", e.round(3), " sum =", e.sum().round(3))
+print("p   =", p.round(3), " sum =", p.sum().round(3))
+
+for c, name in enumerate(classes):
+    print(f"if the true class is {name:4s}: loss = {-np.log(p[c]):.3f}")
+```
+
+</CodeCell>
+
+### How training lowers this loss
+
+The loss says how wrong the model is. Training also needs to know which way to move each logit. For softmax followed by cross-entropy, the answer is short: the slope of the loss with respect to logit $z_i$ is the probability minus the target.
+
+<Columns>
+<Column>
+
+<Callout type="math" title="The gradient of softmax plus cross-entropy">
+
+$$
+\frac{\partial L}{\partial z_i} = p_i - y_i
+$$
+
+Why: write the loss of the true class $c$ as $L = -\log p_c = -z_c + \log \sum_j e^{z_j}$. The first term has slope $-1$ for $z_c$ and 0 for the others. The second has slope $e^{z_i} / \sum_j e^{z_j} = p_i$ for every $z_i$. Together: $p_i - 1$ for the true class, $p_i$ for the others.
+
+</Callout>
+
+</Column>
+<Column>
+
+For the cat photo, $p = (0.659,\ 0.242,\ 0.099)$ and $y = (1, 0, 0)$:
+
+| Class | $p_i - y_i$ | Gradient descent moves the logit |
+|---|---|---|
+| cat (true) | $0.659 - 1 = -0.341$ | up by $0.341 \eta$ |
+| dog | $0.242 - 0 = 0.242$ | down by $0.242 \eta$ |
+| bird | $0.099 - 0 = 0.099$ | down by $0.099 \eta$ |
+
+The three gradients add up to 0. The true class is pulled up, and each wrong class is pushed down by exactly as much probability as it took.
+
+</Column>
+</Columns>
+
+The animation takes one step with learning rate $\eta = 1$. The new logits $(2.341,\ 0.758,\ 0.001)$ give cat a probability of 0.768, and the loss falls from 0.417 to 0.264.
+
+<LogitStepAnimDiagram />
+
+This is the same rule you met for one sigmoid neuron in lesson 6, The artificial neuron: the error is "output minus label". Softmax with cross-entropy keeps that simple form for any number of classes, which is one reason the pair is used together almost everywhere. Lesson 9, Backpropagation, carries this gradient further back to the weights.
+
+<CodeCell title="logit_gradient.py">
+
+```python
+import numpy as np
+
+def softmax(z):
+    e = np.exp(z - z.max())
+    return e / e.sum()
+
+def loss(z, c):
+    return -np.log(softmax(z)[c])
+
+z = np.array([2.0, 1.0, 0.1])
+c = 0                                  # the true class: cat
+y = np.eye(3)[c]                       # one-hot target (1, 0, 0)
+
+grad = softmax(z) - y                  # the formula p - y
+eps = 1e-5
+numerical = np.array([(loss(z + eps * np.eye(3)[i], c) - loss(z - eps * np.eye(3)[i], c)) / (2 * eps) for i in range(3)])
+print("p - y     :", grad.round(4))
+print("numerical :", numerical.round(4))
+
+z_new = z - 1.0 * grad                 # one gradient descent step, learning rate 1
+print("new logits:", z_new.round(3))
+print(f"loss {loss(z, c):.3f} -> {loss(z_new, c):.3f}")
+```
+
+</CodeCell>
+
+### Many examples: the average loss
+
+Training uses many examples at once, and the loss of the batch is the mean of their losses. Say three cat photos get $p = 0.9$, $0.6$ and $0.2$ for cat.
+
+| Photo | $p$ for cat | Loss $-\log p$ |
+|---|---|---|
+| 1 | 0.9 | 0.105 |
+| 2 | 0.6 | 0.511 |
+| 3 | 0.2 | 1.609 |
+| Mean | | 0.742 |
+
+Photo 3 alone makes up 72 % of the total. The mean loss is dominated by the examples the model gets most wrong, so those drive the next update. Accuracy at a 0.5 threshold would score this batch 2 out of 3 and say nothing about how far off photo 3 is.
+
+<Callout type="tip" title="A useful first check">
+
+An untrained classifier with $K$ classes gives every class about $1/K$, so its loss starts near $\log K$: 1.099 for 3 classes, 2.303 for 10. If your first loss is far above that, something is wrong before training even starts.
+
+</Callout>
+
+## Numerical stability: subtract the largest logit
+
+<Columns>
+<Column>
+
+Computers store numbers with a limited range. The largest ordinary number in numpy's float64 is about $1.8 \times 10^{308}$. Already $e^{710}$ is bigger than that, so `np.exp(710)` gives `inf` (infinity). Logits of a few hundred are rare but possible, for example early in training or with large weights.
+
+If two logits are 1000 and 1001, the naive softmax computes $\infty / \infty$. That is undefined, and numpy returns `nan` ("not a number"). One `nan` in the loss turns every weight into `nan` after the next update.
+
+The fix uses a property of softmax: adding the same number to every logit changes nothing.
+
+</Column>
+<Column>
+
+<Callout type="math" title="Softmax ignores a shift">
+
+For any number $c$:
+
+$$
+\frac{e^{z_i - c}}{\sum_j e^{z_j - c}} = \frac{e^{-c}\, e^{z_i}}{e^{-c} \sum_j e^{z_j}} = \frac{e^{z_i}}{\sum_j e^{z_j}}
+$$
+
+The factor $e^{-c}$ appears above and below the fraction line, so it cancels. Choose $c = \max_j z_j$, the largest logit. Then the largest exponent is $e^0 = 1$, every other one is between 0 and 1, and nothing can overflow. The sum is at least 1, so we never divide by 0.
+
+</Callout>
+
+</Column>
+</Columns>
+
+<CodeCell title="overflow.py">
+
+```python
+import numpy as np
+
+z = np.array([1000.0, 1001.0, 1002.0])
+
+# The naive formula overflows. errstate hides numpy's warning text.
+with np.errstate(over="ignore", invalid="ignore"):
+    e = np.exp(z)
+    print("np.exp(z)     =", e)
+    print("naive softmax =", e / e.sum())
+
+# The stable formula: subtract the largest logit first.
+shifted = z - z.max()
+print("z - max(z)    =", shifted)
+p = np.exp(shifted) / np.exp(shifted).sum()
+print("stable softmax =", p.round(4))
+print("softmax of [1, 2, 3] for comparison:", (np.exp([1, 2, 3]) / np.exp([1, 2, 3]).sum()).round(4))
+```
+
+</CodeCell>
+
+The logits $(1000, 1001, 1002)$ and $(1, 2, 3)$ differ by the same shift of 999, so they give the same probabilities. Deep learning libraries do this subtraction for you inside their softmax and cross-entropy functions.
+
+<Callout type="warning" title="Common mistake: softmax twice">
+
+PyTorch's `nn.CrossEntropyLoss` takes the logits and applies softmax itself. If the model already ends in a softmax, the probabilities get squashed a second time. Training still runs, but the gradients are smaller and learning is slower. Pass the raw logits to the loss.
+
+</Callout>
+
+### Recap: one example from logits to update
+
+| Step | What happens | Cat photo, logits (2.0, 1.0, 0.1) |
+|---|---|---|
+| Exponentiate | $e^{z_i}$, all positive | 7.389, 2.718, 1.105 |
+| Normalise | divide by the sum 11.21 | $p = (0.659,\ 0.242,\ 0.099)$ |
+| Loss | $-\log$ of the true class | $-\log 0.659 = 0.417$ |
+| Gradient | $p - y$ | $(-0.341,\ 0.242,\ 0.099)$ |
+| Update, $\eta = 1$ | $z - \eta\,(p - y)$ | $(2.341,\ 0.758,\ 0.001)$ |
+| Check | softmax and loss again | cat 0.768, loss 0.264 |
+| Stable code | subtract $\max z$ first | same numbers, no overflow |
+
+<Exercise id="softmax" title="Write a numerically stable softmax">
+
+Complete `softmax(z)`. The input `z` is a 1D numpy array of logits. Return a numpy array of the same length with the softmax probabilities. Subtract the largest logit before you call `np.exp`, so that `softmax(np.array([1000, 1001, 1002]))` works without `nan`.
+
+<Starter>
+
+```python
+import numpy as np
+
+def softmax(z):
+    # your code here
+    return np.zeros(len(z))
+```
+
+</Starter>
+
+<Tests>
+
+```python
+check(lambda: close(softmax(np.array([1.0, 2.0, 3.0])).sum(), 1), "the probabilities sum to 1")
+check(lambda: close(softmax(np.array([1.0, 2.0, 3.0])), [0.09003057, 0.24472847, 0.66524096]), "softmax([1, 2, 3]) is about [0.090, 0.245, 0.665]")
+check(lambda: close(softmax(np.array([5.0, 5.0, 5.0, 5.0])), [0.25, 0.25, 0.25, 0.25]), "equal logits give equal probabilities")
+check(lambda: not np.any(np.isnan(softmax(np.array([1000, 1001, 1002])))) and close(softmax(np.array([1000, 1001, 1002])), [0.09003057, 0.24472847, 0.66524096]), "softmax([1000, 1001, 1002]) has no nan and equals softmax([1, 2, 3])")
+check(lambda: np.array_equal(np.argsort(softmax(np.array([3.0, -1.0, 0.5, 2.0]))), np.argsort(np.array([3.0, -1.0, 0.5, 2.0]))), "a larger logit always gets a larger probability")
+```
+
+</Tests>
+
+<Hint>`np.max(z)` gives the largest logit. Subtract it from the whole array: `z - np.max(z)`.</Hint>
+
+<Hint>Compute `e = np.exp(z - np.max(z))`, then return `e / e.sum()`.</Hint>
+
+<Solution>
+
+```python
+import numpy as np
+
+def softmax(z):
+    e = np.exp(z - np.max(z))
+    return e / e.sum()
+```
+
+</Solution>
+
+</Exercise>
+
+<Exercise id="cross-entropy" title="Compute the cross-entropy loss">
+
+Complete `cross_entropy(probs, label)`. `probs` is a 1D numpy array of probabilities, for example the output of softmax. `label` is the index of the true class, an integer starting at 0. Return the single number $-\log(\text{probs}[\text{label}])$, using the natural logarithm.
+
+<Starter>
+
+```python
+import numpy as np
+
+def cross_entropy(probs, label):
+    # your code here
+    return 0
+```
+
+</Starter>
+
+<Tests>
+
+```python
+check(lambda: close(cross_entropy(np.array([0.7, 0.2, 0.1]), 0), 0.356675), "probability 0.7 for the true class gives about 0.357")
+check(lambda: close(cross_entropy(np.array([0.7, 0.2, 0.1]), 2), 2.302585), "probability 0.1 for the true class gives about 2.303")
+check(lambda: close(cross_entropy(np.array([0.25, 0.25, 0.25, 0.25]), 3), np.log(4)), "four equal probabilities give log(4), about 1.386")
+check(lambda: close(cross_entropy(np.array([0.0, 1.0, 0.0]), 1), 0), "probability 1 for the true class gives a loss of 0")
+check(lambda: np.ndim(cross_entropy(np.array([0.5, 0.5]), 1)) == 0, "returns a single number, not an array")
+```
+
+</Tests>
+
+<Hint>`probs[label]` picks the probability of the true class.</Hint>
+
+<Hint>`np.log` is the natural logarithm. Return `-np.log(probs[label])`.</Hint>
+
+<Solution>
+
+```python
+import numpy as np
+
+def cross_entropy(probs, label):
+    return -np.log(probs[label])
+```
+
+</Solution>
+
+</Exercise>
+
+<Columns>
+<Column>
+
+<Quiz
+  id="softmax-shift"
+  question="The logits (1, 2, 3) are changed to (101, 102, 103). What happens to the softmax probabilities?"
+  options={["They all grow by 100", "They stay exactly the same", "The largest becomes 1 and the others become 0", "They no longer sum to 1"]}
+  answer={1}
+  explanation="Adding the same number c to every logit multiplies every e^z by the same factor e^c. That factor cancels when you divide by the sum. This is why subtracting the largest logit is safe."
+/>
+
+</Column>
+<Column>
+
+<Quiz
+  id="ce-value"
+  question="A model gives the true class a probability of 0.25. What is the cross-entropy loss?"
+  options={["0.25", "About 0.75", "About 1.39", "About 4"]}
+  answer={2}
+  explanation="The loss is −log(0.25) = log(4) ≈ 1.386, using the natural logarithm."
+/>
+
+</Column>
+</Columns>
+
+<Quiz
+  id="logit-gradient"
+  question="Softmax gives p = (0.7, 0.2, 0.1) for (cat, dog, bird), and the photo shows a bird. What is the gradient ∂L/∂z for the bird logit, and which way does gradient descent move it?"
+  options={["0.1, so the bird logit goes down", "−0.9, so the bird logit goes up", "0.9, so the bird logit goes down", "0, because bird is not the largest logit"]}
+  answer={1}
+  explanation="The gradient is p − y = 0.1 − 1 = −0.9. Gradient descent subtracts it, so the bird logit rises by 0.9 η. The cat and dog logits get +0.7 and +0.2 and go down."
+/>
+
+<KeyIdeas>
+
+- Accuracy is flat almost everywhere, so its gradient gives no direction. We train on a smooth loss and report accuracy at the end.
+- Cross-entropy is minus the log of the probability given to the true class. Confident wrong answers cost a lot.
+- Softmax turns logits into probabilities: $e^{z_i}$ makes them positive, dividing by the sum makes them add up to 1.
+- The gradient of softmax plus cross-entropy for each logit is $p_i - y_i$: the true class is pulled up, the others pushed down.
+- Subtract the largest logit before `exp`. The probabilities stay the same and nothing overflows.
+
+</KeyIdeas>

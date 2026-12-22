@@ -1,0 +1,404 @@
+Every model you have used, from photo search to a chatbot, was trained by the loop in this lesson: measure the error, find which way is downhill, take a small step.
+
+Training a model means finding weights that make its loss small. For linear regression a formula gives them (lesson 3, Linear regression), but for most models no such formula exists. Gradient descent finds them by taking many small steps downhill, and it trains almost every network in this course.
+
+## Measuring "how wrong": the loss
+
+To learn, the model needs one number that says how bad its current <Term id="weight">weights</Term> are. For regression we often use the **<Term id="mse">mean squared error</Term>**:
+
+<Callout type="info" title="Same loss as lesson 3">
+
+$N$ is the number of examples, $\hat{y}_i$ the prediction for example $i$ and $y_i$ its true value. The bold $\mathbf{w}$ stands for all the weights together.
+
+</Callout>
+
+$$
+L(\mathbf{w}) = \frac{1}{N} \sum_{i=1}^{N} \left(\hat{y}_i - y_i\right)^2
+$$
+
+Every choice of weights gives one value of $L$. Picture the <Term id="loss">loss</Term> as a landscape: the weights are your position and $L$ is the height. **Training means walking downhill.**
+
+### One weight, one curve
+
+A tiny example makes the landscape concrete. Take three points, $(1, 2)$, $(2, 4)$ and $(3, 6)$, and the model $\hat{y} = w \cdot x$ with a single weight $w$. For each $w$ you can compute the three predictions and the MSE:
+
+| $w$ | Predictions | Errors $\hat{y}_i - y_i$ | $L(w)$ |
+|---|---|---|---|
+| 0 | 0, 0, 0 | −2, −4, −6 | $(4 + 16 + 36) / 3 \approx 18.67$ |
+| 1 | 1, 2, 3 | −1, −2, −3 | $(1 + 4 + 9) / 3 \approx 4.67$ |
+| 2 | 2, 4, 6 | 0, 0, 0 | $0$ |
+| 3 | 3, 6, 9 | 1, 2, 3 | $\approx 4.67$ |
+| 4 | 4, 8, 12 | 2, 4, 6 | $\approx 18.67$ |
+
+Plot $L$ against $w$ and you get a U-shaped curve with its bottom at $w = 2$, the weight that fits the points exactly. With two weights the curve becomes a bowl-shaped surface, as in lesson 3, Linear regression. Gradient descent finds the bottom without computing the whole table.
+
+<Analogy title="Walking downhill in fog" icon="🌫️" limits="A real loss landscape has one direction per weight, often millions, not the two of a hillside. And in fog you can stop when the ground feels flat, but a flat spot may be a small dip, not the lowest valley.">You can't see the valley, but you can feel which way the ground slopes under your feet. So you take a step that way and feel again. The gradient is the slope you feel, and the learning rate is the length of your stride.</Analogy>
+
+## Which way is downhill? The gradient
+
+<Columns>
+<Column>
+
+The derivative $L'(w)$ ("L prime of w") is the slope of the curve at the current position. It says how much $L$ changes for a tiny step to the right, per unit of step. A slope of $-4$ means: step right by $0.01$ and $L$ drops by about $0.04$.
+
+- $L'(w) > 0$: the loss increases to the right, so step **left**;
+- $L'(w) < 0$: the loss increases to the left, so step **right**;
+- $L'(w) = 0$: the ground is flat, you are at the bottom (or on a flat spot).
+
+Either way we move against the slope. With many weights, each weight has its own slope, the partial derivative $\partial L / \partial w_j$ (read "the slope of $L$ in the direction of $w_j$, with the other weights held fixed"). The vector of all of them is the **<Term id="gradient">gradient</Term>** $\nabla L$ ("nabla L"). It points uphill, so we step in the opposite direction.
+
+<Callout type="math" title="The gradient descent update">
+
+$$
+w \leftarrow w - \eta \, \frac{\partial L}{\partial w}
+$$
+
+$\eta$ (eta) is the **<Term id="learning-rate">learning rate</Term>**, the size of each step. Every deep learning framework repeats this one line billions of times.
+
+</Callout>
+
+</Column>
+<Column>
+
+<GradientStepDiagram />
+
+</Column>
+</Columns>
+
+The animation repeats this one step on the same bowl, first with a good learning rate and then with one that is too large.
+
+<DescentAnimDiagram />
+
+### What the slope means at a point
+
+The rest of this section uses the loss $L(w) = (w - 3)^2$, whose minimum is at $w = 3$. Its derivative is $L'(w) = 2(w - 3)$: the power 2 comes down as a factor, and the inside $w - 3$ changes by 1 when $w$ does. The picture shows that slope at three points.
+
+<SlopeMeaningDiagram />
+
+You can check one value with plain arithmetic. At $w = 5$ the slope formula gives $2 \cdot (5 - 3) = 4$. Step a little to the right, to $5.01$: $L$ goes from $4$ to $(2.01)^2 = 4.0401$, a change of $0.0401$ for a step of $0.01$, about 4 per unit. The size of the slope also matters: far from the minimum the curve is steep and the steps are long, near it the curve is flat and the steps are short.
+
+### Three steps by hand
+
+Take the same loss, a start at $w = 0$ and a learning rate $\eta = 0.1$.
+
+| Step | $w$ | Loss $L(w)$ | Slope $L'(w)$ | Update |
+|---|---|---|---|---|
+| 0 | 0 | 9 | −6 | $0 - 0.1 \cdot (-6) = 0.6$ |
+| 1 | 0.6 | 5.76 | −4.8 | $0.6 + 0.48 = 1.08$ |
+| 2 | 1.08 | 3.69 | −3.84 | $1.08 + 0.384 = 1.464$ |
+| 3 | 1.464 | 2.36 | −3.07 | and so on |
+
+The slope is negative, so every step goes right, towards 3. The steps shrink by themselves because the slope gets flatter near the minimum: the distance to 3 is multiplied by 0.8 each time.
+
+<Callout type="warning" title="Minus, not plus">
+
+The most common bug is to add the gradient: $w + \eta \cdot L'(w)$. From $w = 0$ that gives $0 + 0.1 \cdot (-6) = -0.6$, away from 3, and the loss rises from 9 to 12.96. If your loss grows from the very first step, check the sign.
+
+</Callout>
+
+<InShort>The gradient says which way is uphill, and the learning rate says how far to step the other way.</InShort>
+
+### Two weights at once
+
+Real models have more than one weight, and each one takes its own step with its own slope. Here is the line $\hat{y} = w x + b$ on the three points $(1, 2)$, $(2, 3)$ and $(3, 5)$ from lesson 3, Linear regression. The best line there was $w = 1.5$ and $b = \tfrac{1}{3}$. Gradient descent starts from $w = 0$, $b = 0$ with $\eta = 0.1$.
+
+<Callout type="math" title="The two slopes of the MSE for a line">
+
+$$
+\frac{\partial L}{\partial w} = \frac{2}{n} \sum_{i=1}^{n} x_i \, e_i, \qquad \frac{\partial L}{\partial b} = \frac{2}{n} \sum_{i=1}^{n} e_i
+$$
+
+$e_i = \hat{y}_i - y_i$ is the error of point $i$. Lesson 3 derives both slopes in "Where the formula comes from".
+
+</Callout>
+
+<Steps title="The first step on two weights">
+<Step title="Predict and find the errors">
+
+With $w = 0$ and $b = 0$ every prediction is 0. The errors are $e = (0 - 2,\ 0 - 3,\ 0 - 5) = (-2, -3, -5)$, and the loss is $(4 + 9 + 25) / 3 \approx 12.67$.
+
+</Step>
+<Step title="Slope for w">
+
+$\frac{2}{3} \left(1 \cdot (-2) + 2 \cdot (-3) + 3 \cdot (-5)\right) = \frac{2}{3} \cdot (-23) \approx -15.33$.
+
+</Step>
+<Step title="Slope for b">
+
+$\frac{2}{3} \left(-2 - 3 - 5\right) = \frac{2}{3} \cdot (-10) \approx -6.67$.
+
+</Step>
+<Step title="Step both weights">
+
+$w = 0 - 0.1 \cdot (-15.33) \approx 1.53$ and $b = 0 - 0.1 \cdot (-6.67) \approx 0.67$. The loss falls from 12.67 to about 0.22.
+
+</Step>
+</Steps>
+
+Repeating the same four lines gives:
+
+| Steps | $w$ | $b$ | Loss |
+|---|---|---|---|
+| 0 | 0 | 0 | 12.67 |
+| 1 | 1.533 | 0.667 | 0.216 |
+| 2 | 1.369 | 0.587 | 0.067 |
+| 10 | 1.406 | 0.548 | 0.062 |
+| 100 | 1.489 | 0.357 | 0.0556 |
+| 500 | 1.500 | 0.333 | 0.0556 |
+
+After 500 steps the loop has found the same line as the formula in lesson 3, $w = 1.5$ and $b = \tfrac{1}{3}$, with the same MSE of $\tfrac{1}{18} \approx 0.0556$. The first step does most of the work. The last hundreds of steps only fine-tune, because near the bottom the slopes are tiny.
+
+<UseCases title="Where this loop runs" intro="Gradient descent, or a variant from lesson 11, trains each of these. The trained model then answers in milliseconds.">
+<UseCase sector="Language" icon="💬" title="Chatbots" impact="Trained once on a huge amount of text, used by many people at once.">Large language models learn to predict the next word. Training repeats the gradient step an enormous number of times on text from the web and books.</UseCase>
+<UseCase sector="Media" icon="🎬" title="Recommendations" realtime impact="New clicks can change the next suggestion.">Video, music and shopping apps retrain their recommendation models often, and some update them continuously with small gradient steps on fresh clicks.</UseCase>
+<UseCase sector="Finance" icon="💳" title="Fraud detection" impact="Keeps up with new tricks of fraudsters.">Fraud patterns change, so banks retrain their models on recent, labelled payments. The trained model then scores each payment while you wait.</UseCase>
+<UseCase sector="Automotive" icon="🚗" title="Camera perception" impact="Training happens offline. Then the network runs live in the car.">Networks that find lanes and pedestrians are trained by gradient descent on many labelled video frames. In the car they only do the forward pass, frame by frame.</UseCase>
+<UseCase sector="Science" icon="🌦️" title="Weather forecasts" impact="Once training is done, each new forecast is quick to compute.">Recent machine learning weather models learned from decades of past weather data. Gradient descent tuned their weights to predict the next hours from the current state.</UseCase>
+</UseCases>
+
+## Try it
+
+### Too small, good, too large
+
+The learning rate $\eta$ is the one number you choose yourself, and it decides whether training works. The animation runs the same six steps on $L(w) = (w - 3)^2$ from $w = 0$ with three learning rates.
+
+<LearningRateAnimDiagram />
+
+The reason is one line of algebra. The step gives $w - 3 \leftarrow (w - 3) - \eta \cdot 2(w - 3) = (1 - 2\eta)(w - 3)$, so every step multiplies the distance to the minimum by $1 - 2\eta$.
+
+<Cards cols={3}>
+<Card title="η = 0.05: too small" icon="🐢">The factor is 0.9: each step removes only 10 % of the distance. After 6 steps w is 1.41 and the loss is still 2.54.</Card>
+<Card title="η = 0.4: good" icon="🎯">The factor is 0.2: each step removes 80 % of the distance. After 2 steps w is already 2.88.</Card>
+<Card title="η = 1.05: too large" icon="💥">The factor is −1.1: each step jumps to the other side and lands 10 % farther away. The loss grows from 9 to 28.25 in 6 steps.</Card>
+</Cards>
+
+<Callout type="tip" title="Reading a loss curve">
+
+A loss that falls but very slowly suggests a learning rate that is too small. A loss that jumps up and down or grows suggests one that is too large. A common first try is to change $\eta$ by factors of 10 (0.1, 0.01, 0.001) and keep the largest one that still falls steadily.
+
+</Callout>
+
+<Quiz
+  id="gd-factor"
+  question="On L(w) = (w − 3)², each step multiplies the distance to 3 by (1 − 2η). You start at w = 1 with η = 0.25. Where are you after one step?"
+  options={["w = 1.5", "w = 2", "w = 2.5", "w = 3"]}
+  answer={1}
+  explanation="The distance is 2 and the factor is 1 − 0.5 = 0.5, so the new distance is 1 and w = 2. Directly: the slope is 2(1 − 3) = −4, and 1 − 0.25 · (−4) = 2."
+/>
+
+### The demo
+
+The ball below follows the update rule on a loss with one weight. Pick a learning rate, press Play, and watch each step.
+
+<GradientDescent />
+
+<Columns>
+<Column>
+
+<Callout type="exercise" title="Experiments">
+
+1. Set $\eta = 0.05$ and press Play. The ball converges, but slowly.
+2. Set $\eta = 1.0$ on the bowl. It lands on the minimum in a single step. Why?
+3. Set $\eta = 1.9$, then $\eta = 2.1$. What changes?
+4. Switch to **Two valleys** and start at $w_0 = 3$. Does the ball find the lowest valley? Now start at $w_0 = -3$.
+
+</Callout>
+
+Experiment 4 shows a real problem. Gradient descent only sees the slope where it stands, so it can get stuck in a **local minimum**. In deep learning, tricks such as <Term id="momentum">momentum</Term>, the <Term id="adam">Adam</Term> optimizer and random <Term id="batch">mini-batches</Term> help with this.
+
+</Column>
+<Column>
+
+<Callout type="tip" title="Why exactly 2? (for the bowl)">
+
+For $L(w) = \tfrac12 (w-1)^2 + 0.2$ we have $L'(w) = w - 1$, so one step gives
+
+$$
+\begin{aligned}
+w_{t+1} - 1 &= (w_t - 1) - \eta (w_t - 1) \\
+&= (1 - \eta)(w_t - 1).
+\end{aligned}
+$$
+
+The distance to the minimum is multiplied by $(1-\eta)$ at every step. It shrinks only if $|1 - \eta|$ is below 1, that is when $0 \lt \eta \lt 2$. At $\eta = 1$ the factor is 0, so the first step lands exactly on the minimum.
+
+</Callout>
+
+<Quiz
+  question="During training the loss goes up and down wildly and finally becomes 'nan'. What is the most likely cause?"
+  options={["The learning rate is too small", "The learning rate is too large", "There is too much training data", "The model has too few weights"]}
+  answer={1}
+  explanation="Steps that are too large overshoot the minimum, and each overshoot can be bigger than the last, as with η = 2.1 on the bowl. The values grow until they overflow."
+/>
+
+</Column>
+</Columns>
+
+<Exercise id="gd-step" title="One gradient descent step">
+
+Write `gd_step(w, grad, lr)` that returns the new weight after one step of the update rule $w - \eta \cdot \text{grad}$, where `lr` is the learning rate $\eta$. It must also work when `w` and `grad` are numpy arrays of the same shape.
+
+<Starter>
+
+```python
+import numpy as np
+
+def gd_step(w, grad, lr):
+    # your code here
+    return w
+```
+
+</Starter>
+
+<Tests>
+
+```python
+check(lambda: close(gd_step(5.0, 2.0, 0.1), 4.8), "w = 5, grad = 2, lr = 0.1 gives 4.8")
+check(lambda: close(gd_step(0.0, -4.0, 0.25), 1.0), "a negative gradient moves w to the right: 0 becomes 1")
+check(lambda: close(gd_step(1.0, 0.0, 0.5), 1.0), "a zero gradient leaves w unchanged")
+check(lambda: close(gd_step(np.array([1.0, 2.0]), np.array([0.5, -1.0]), 0.1), [0.95, 2.1]), "works on arrays: every weight takes its own step")
+```
+
+</Tests>
+
+<Hint>Step against the gradient: subtract, don't add.</Hint>
+
+<Solution>
+
+```python
+import numpy as np
+
+def gd_step(w, grad, lr):
+    return w - lr * grad
+```
+
+</Solution>
+
+</Exercise>
+
+<Exercise id="minimize" title="Run gradient descent">
+
+Write `minimize(df, w0, lr, steps)` that starts at `w0` and takes `steps` gradient descent steps. `df` is a function that returns the derivative $L'(w)$ at any `w`. Return the final `w`.
+
+For example, $L(w) = (w - 3)^2$ has the derivative $L'(w) = 2(w - 3)$, which you pass as `df = lambda w: 2 * (w - 3)`. Its minimum is at $w = 3$.
+
+<Starter>
+
+```python
+def minimize(df, w0, lr, steps):
+    w = w0
+    # your code here
+    return w
+```
+
+</Starter>
+
+<Tests>
+
+```python
+df = lambda w: 2 * (w - 3)
+check(lambda: close(minimize(df, 0.0, 0.1, 1), 0.6), "one step from 0 with lr = 0.1 gives 0 - 0.1 * (-6) = 0.6")
+check(lambda: close(minimize(df, 0.0, 0.1, 100), 3), "100 steps with lr = 0.1 end close to the minimum w = 3")
+check(lambda: close(minimize(df, 7.0, 0.1, 0), 7), "with steps = 0 it returns w0")
+check(lambda: abs(minimize(df, 0.0, 1.1, 20)) > abs(minimize(df, 0.0, 1.1, 10)) > 10, "with lr = 1.1 it diverges: |w| keeps growing")
+```
+
+</Tests>
+
+<Hint>Use a `for` loop that runs `steps` times.</Hint>
+
+<Hint>Inside the loop: `w = w - lr * df(w)`.</Hint>
+
+<Solution>
+
+```python
+def minimize(df, w0, lr, steps):
+    w = w0
+    for _ in range(steps):
+        w = w - lr * df(w)
+    return w
+```
+
+</Solution>
+
+</Exercise>
+
+## Training a neuron
+
+<Columns>
+<Column>
+
+In lesson 6, The artificial neuron, you will meet the artificial <Term id="neuron">neuron</Term> and set its weights by hand with sliders. Here is a preview where gradient descent finds them.
+
+The neuron uses a <Term id="sigmoid">sigmoid</Term> output and the **<Term id="cross-entropy">cross-entropy</Term> loss**, which lesson 7, Loss functions and softmax, explains. For this pair the gradients have a simple form, shown on the right. The cell below runs 100 steps of gradient descent with them and plots the loss after each step.
+
+The gradients have the same shape as the two slopes of the line above: the error $\hat{y}_i - y_i$ of each example, multiplied by its feature values and averaged. Only the loss is different, not the update rule. The loop in the code is the same four lines: predict, measure, compute the slopes, step.
+
+</Column>
+<Column>
+
+<Callout type="math" title="Gradients of a sigmoid neuron with cross-entropy">
+
+$$
+\frac{\partial L}{\partial \mathbf{w}} = \frac{1}{N} X^\top(\hat{\mathbf{y}} - \mathbf{y})
+$$
+
+$$
+\frac{\partial L}{\partial b} = \frac{1}{N}\sum_i (\hat{y}_i - y_i)
+$$
+
+$X$ holds one example per row, $\hat{\mathbf{y}}$ the neuron's outputs and $\mathbf{y}$ the labels. $X^\top$ is $X$ transposed, so $X^\top(\hat{\mathbf{y}} - \mathbf{y})$ adds up each feature times its error.
+
+</Callout>
+
+</Column>
+</Columns>
+
+<CodeCell title="train_neuron.py">
+
+```python
+import numpy as np
+import matplotlib.pyplot as plt
+
+rng = np.random.default_rng(7)
+# two clouds of points, like in the neuron playground
+X1 = rng.normal([1.2, 1.0], 0.7, size=(25, 2))
+X0 = rng.normal([-1.1, -1.2], 0.7, size=(25, 2))
+X = np.vstack([X1, X0])
+y = np.array([1] * 25 + [0] * 25)
+
+def sigmoid(z):
+    return 1 / (1 + np.exp(-z))
+
+w = np.zeros(2)
+b = 0.0
+lr = 0.5          # try 0.01 or 5 and compare the loss curves
+losses = []
+
+for epoch in range(100):
+    p = sigmoid(X @ w + b)                                   # forward pass
+    loss = -np.mean(y * np.log(p + 1e-9) + (1 - y) * np.log(1 - p + 1e-9))
+    losses.append(loss)
+    grad_w = X.T @ (p - y) / len(y)                          # dL/dw
+    grad_b = np.mean(p - y)                                  # dL/db
+    w -= lr * grad_w                                         # gradient descent step
+    b -= lr * grad_b
+
+acc = np.mean((sigmoid(X @ w + b) > 0.5) == y)
+print(f"w = {w.round(2)}, b = {b:.2f}, accuracy = {acc:.0%}")
+
+plt.plot(losses, linewidth=2)
+plt.xlabel("epoch"); plt.ylabel("loss"); plt.title("Training loss")
+plt.show()
+```
+
+</CodeCell>
+
+<KeyIdeas>
+
+- The loss turns every choice of weights into one number. Training means walking downhill on that landscape.
+- The gradient points uphill, so each step goes the other way: $w \leftarrow w - \eta \, \partial L / \partial w$.
+- The learning rate $\eta$ sets the step size. Too small is slow, too large overshoots and diverges. On the bowl, steps converge only for $0 \lt \eta \lt 2$.
+- Gradient descent only sees the local slope, so on a bumpy loss it can stop in a local minimum.
+
+</KeyIdeas>

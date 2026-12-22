@@ -1,0 +1,772 @@
+A scan of a tissue sample or a satellite photo of a harbour can hold thousands of small objects, and missing one matters far more than waiting a second for the answer. Two-stage detectors are built for exactly that trade.
+
+In lesson 16, Object detection: boxes, IoU and NMS, you saw why trying every window in an image is far too slow. Two-stage detectors answer with a plan in two steps: first find a few hundred places that probably contain *some* object, then look closely at each one. This lesson follows that plan from R-CNN (2014) to Faster R-CNN and Mask R-CNN, the detectors that set the accuracy records for years and are still a standard choice when accuracy matters more than speed.
+
+## Propose, then classify
+
+<Columns>
+<Column>
+
+A <Term id="two-stage-detector">two-stage detector</Term> splits detection into two questions:
+
+1. **Where could an object be?** The first stage outputs **region proposals**: boxes that probably contain an object of any class. It does not say which class. It only has to avoid missing objects, so a few hundred to a few thousand proposals per image is fine.
+2. **What is it, exactly where?** The second stage takes each proposal, gives it a class (or "background") and corrects its box.
+
+</Column>
+<Column>
+
+Why does this give accurate boxes? Three reasons recur in every detector of this lesson:
+
+- **Two chances to fix the box.** A rough box becomes a proposal, and the second stage corrects the proposal again.
+- **A standard view of every object.** Each proposal, small or large, is turned into the same small grid of features, such as 7 × 7, so the second stage sees every object at the same size.
+- **Balanced training.** Each stage trains on a fixed mix of object and background examples, so the thousands of easy background boxes do not dominate.
+
+</Column>
+</Columns>
+
+The diagram shows Faster R-CNN, where the lesson ends up. Come back to it after each section.
+
+<FasterRcnnDiagram />
+
+<InShort>The first stage asks "where?", the second stage asks "what, exactly where?".</InShort>
+
+<UseCases title="Where accuracy beats speed" intro="These images are checked once and carefully, so an extra fraction of a second per image costs little.">
+<UseCase sector="Healthcare" icon="🔬" title="Finding cells in tissue slides" impact="Every cell in the sample is counted, not only a few fields of view.">A scanned tissue slide is a huge image, cut into tiles. A detector marks dividing cells or tumour cells in each tile, and the pathologist checks the marked ones.</UseCase>
+<UseCase sector="Healthcare" icon="🩻" title="Nodules in lung CT" impact="Findings of a few millimetres must not be missed.">A detector draws a box around each possible nodule in the slices of a chest CT. The second stage looks again at each candidate, which cuts down the false alarms the radiologist has to review.</UseCase>
+<UseCase sector="Environment" icon="🛰️" title="Ships and buildings in satellite images" impact="Analysts check the marked spots instead of scanning every square kilometre.">A satellite image covers a large area, and a ship or a house is only a few dozen pixels in it. Feature pyramids and the careful second stage help with these small objects.</UseCase>
+<UseCase sector="Robotics" icon="🤖" title="Picking items from a bin" impact="The robot can take one item out of a jumbled pile.">A Mask R-CNN style model outlines every item in the bin, not just its box. The robot picks the item whose outline is most exposed and plans its grip from the mask.</UseCase>
+<UseCase sector="Manufacturing" icon="🔌" title="Circuit board inspection" impact="Tiny solder faults are found before the board goes into a device.">A high-resolution camera photographs each board. A detector finds missing parts, bridges between solder joints and other small defects; a board every few seconds leaves time for a careful model.</UseCase>
+</UseCases>
+
+## R-CNN and Fast R-CNN
+
+<Columns>
+<Column>
+
+**R-CNN (2014)** was the first detector to use a deep <Term id="cnn">CNN</Term> this way. It works in four steps:
+
+1. **Selective search**, a classic algorithm with no learning, groups pixels of similar colour and texture into about 2,000 proposals per image.
+2. Each proposal is cut out of the image and warped (stretched) to 227 × 227 pixels, the input size of the CNN.
+3. The CNN runs **once per proposal** and turns the crop into a vector of 4,096 numbers.
+4. One linear SVM per class scores the vector, and a separate linear regression corrects the box.
+
+R-CNN was far more accurate than the HOG-based detectors before it. It was also very slow: 2,000 CNN passes per image, and the three learned parts (CNN, SVMs, box regressors) were trained one after the other.
+
+</Column>
+<Column>
+
+**Fast R-CNN (2015)** noticed that the 2,000 crops overlap a lot, so the CNN computes the same features again and again. Its fix:
+
+1. Run the CNN **once** on the whole image and keep its <Term id="feature-map">feature map</Term>.
+2. For each proposal, take the part of the feature map under the box and turn it into a fixed 7 × 7 grid with **RoI pooling** (RoI means region of interest).
+3. One small head of dense layers outputs class probabilities with <Term id="softmax">softmax</Term> (all classes plus "background") and a box correction for each class.
+
+The Fast R-CNN paper reports that it is 213 times faster than R-CNN at test time with the same VGG-16 network. It still used selective search for the proposals, which takes about 2 seconds per image on a CPU: now the proposals were the slow part.
+
+</Column>
+</Columns>
+
+<InShort>R-CNN ran the CNN once per proposal; Fast R-CNN runs it once per image and crops every proposal from the shared feature map.</InShort>
+
+### RoI pooling and the training loss
+
+<Columns>
+<Column>
+
+<Steps title="RoI pooling on one proposal">
+<Step title="Proposal in pixels">
+
+A proposal covers $x$ from 64 to 288 and $y$ from 96 to 320 pixels. The backbone has stride 16: each feature-map cell covers 16 × 16 pixels.
+
+</Step>
+<Step title="Proposal in cells">
+
+Divide by 16: $x$ from 4 to 18 and $y$ from 6 to 20. The region is 14 × 14 cells of the feature map.
+
+</Step>
+<Step title="Bins">
+
+Split the region into a 7 × 7 grid of bins. Each bin is $14 / 7 = 2$ cells wide and 2 cells tall.
+
+</Step>
+<Step title="Max pooling">
+
+Take the largest value in each bin, separately for every channel. With 512 channels (VGG-16) the output is 7 × 7 × 512 numbers, whatever the size of the proposal.
+
+</Step>
+</Steps>
+
+</Column>
+<Column>
+
+<Callout type="math" title="Fast R-CNN's multi-task loss">
+
+For each sampled region with true class $u$ (where $u = 0$ means background) and true box offsets $v$, the head predicts class probabilities $p$ and box offsets $t^u$ for class $u$. The loss adds two parts:
+
+$$
+L = L_{\text{cls}}(p, u) + \lambda \, [u \geq 1] \, L_{\text{loc}}(t^u, v)
+$$
+
+- $L_{\text{cls}} = -\ln p_u$ is the <Term id="cross-entropy">cross-entropy</Term> of lesson 7;
+- $[u \geq 1]$ is 1 for an object and 0 for background, so background regions have no box loss;
+- $L_{\text{loc}}$ is a smooth L1 loss on the four offsets: squared for small errors, linear for large ones;
+- $\lambda = 1$ in the paper.
+
+One network learns both tasks together. Each training image gives 64 regions, a quarter of them with IoU at least 0.5 with an object.
+
+</Callout>
+
+</Column>
+</Columns>
+
+## Faster R-CNN and the region proposal network
+
+This section has four parts: the anchors the RPN starts from, how anchors get their training labels, how the RPN moves an anchor onto an object, and how the anchors become a short list of proposals.
+
+### Anchors
+
+<Columns>
+<Column>
+
+**Faster R-CNN (2015)** replaces selective search with a small network that reads the **same** feature map: the <Term id="rpn">region proposal network</Term> (RPN). The proposals are now almost free and are learned from data.
+
+The RPN is a 3 × 3 convolution followed by two 1 × 1 convolutions. It slides over the feature map. At each position it looks at $k$ fixed <Term id="anchor-box">anchor boxes</Term> centred there. The paper uses $k = 9$:
+
+- 3 sizes, with areas of $128^2$, $256^2$ and $512^2$ pixels (on images resized so the shorter side is 600 pixels);
+- 3 aspect ratios, 1:2, 1:1 and 2:1.
+
+For every anchor it predicts an <Term id="objectness">objectness</Term> score (object or not) and 4 offsets that move and resize the anchor. Per position that is 9 scores and 36 offsets. The paper writes two scores per anchor, object and background, so 18.
+
+</Column>
+<Column>
+
+<Callout type="math" title="Anchor sizes">
+
+In this lesson, as in torchvision, the aspect ratio is $r = h / w$. An anchor of scale $s$ has area $s^2$, so
+
+$$
+w = \frac{s}{\sqrt{r}}, \qquad h = s \sqrt{r}.
+$$
+
+For $s = 256$: $r = 0.5$ gives $362 \times 181$ (wide), $r = 1$ gives $256 \times 256$, and $r = 2$ gives $181 \times 362$ (tall). Each has area $256^2 = 65{,}536$.
+
+On a 1,000 × 600 image with stride 16, the feature map has about $60 \times 40 = 2{,}400$ positions, so there are roughly $2{,}400 \cdot 9 \approx 20{,}000$ anchors.
+
+</Callout>
+
+</Column>
+</Columns>
+
+### Labelling anchors for training
+
+To train the RPN, every anchor needs a target: "object" or "background". The label comes from its IoU with the ground-truth boxes, as in the Faster R-CNN paper:
+
+<Cards cols={3}>
+<Card title="Positive" icon="✅">IoU of 0.7 or more with some ground-truth box. Also, for each ground-truth box, the anchor with the highest IoU, so that every object gets at least one positive anchor. Positive anchors learn objectness 1 and the offsets to their box.</Card>
+<Card title="Negative" icon="⬜">IoU below 0.3 with every ground-truth box. Negative anchors learn objectness 0 and have no box loss.</Card>
+<Card title="Ignored" icon="➖">Everything in between, with IoU from 0.3 to 0.7. These anchors are half on an object, and either label would be misleading, so they do not count in the loss. Anchors that cross the image border are ignored during training too.</Card>
+</Cards>
+
+Each training image then gives a mini-batch of 256 anchors, with up to half of them positive.
+
+### Moving an anchor onto an object
+
+An anchor rarely fits an object exactly, so the RPN also predicts 4 offsets that shift and resize it. The math box on the right defines them. In the demo below, click anywhere in the image to see the 9 anchors at that position, with their best IoU and label. Pick a positive anchor and press "Apply the ideal offsets" to watch it move onto its object.
+
+<AnchorsDemo />
+
+<Columns>
+<Column>
+
+<Callout type="exercise" title="Experiments">
+
+1. The starting anchor is the wide 256² anchor on car 1. What is its IoU, and which offsets bring it onto the car? Is $t_w$ positive or negative, and why?
+2. Click the center of the person. Which of the 9 anchors is positive?
+3. Press "Show all positive anchors", then move the stride from 32 to 64. What happens to the number of positives, and to car 2?
+4. Lower the positive threshold to 0.5. How many anchors become positive now?
+5. Turn on "Ignore anchors that cross the border". What happens to the 512² anchors in this 768 × 448 image?
+
+</Callout>
+
+</Column>
+<Column>
+
+<Callout type="math" title="The box offsets">
+
+An anchor has center $(x_a, y_a)$, width $w_a$ and height $h_a$. A box with center $(x, y)$ and size $w, h$ is described relative to the anchor by
+
+$$
+\begin{aligned}
+t_x &= \frac{x - x_a}{w_a}, & t_y &= \frac{y - y_a}{h_a}, \\
+t_w &= \ln \frac{w}{w_a}, & t_h &= \ln \frac{h}{h_a}.
+\end{aligned}
+$$
+
+Training **encodes** each ground-truth box into these four targets. At test time the network predicts $t_x, t_y, t_w, t_h$ and you **decode** them:
+
+$$
+x = x_a + t_x w_a, \quad y = y_a + t_y h_a, \quad w = w_a e^{t_w}, \quad h = h_a e^{t_h}.
+$$
+
+Shifts are measured in anchor widths, and sizes on a log scale. So the same offsets mean the same relative change for a small and a large anchor, and $t_w = 0$ always keeps the width.
+
+</Callout>
+
+</Column>
+</Columns>
+
+<Steps title="Decoding one prediction">
+<Step title="The anchor and the offsets">
+
+Anchor $(x_a, y_a, w_a, h_a) = (200, 150, 128, 128)$, the square $128^2$ anchor. The RPN predicts $(t_x, t_y, t_w, t_h) = (0.25, -0.1, 0.4, -0.2)$.
+
+</Step>
+<Step title="Move the center">
+
+$x = 200 + 0.25 \cdot 128 = 200 + 32 = 232$ and $y = 150 + (-0.1) \cdot 128 = 150 - 12.8 = 137.2$.
+
+</Step>
+<Step title="Resize">
+
+$w = 128 \cdot e^{0.4} = 128 \cdot 1.4918 \approx 190.95$ and $h = 128 \cdot e^{-0.2} = 128 \cdot 0.8187 \approx 104.80$. The box got about 49 % wider and 18 % shorter.
+
+</Step>
+<Step title="Corners">
+
+$x_1 = 232 - 190.95 / 2 \approx 136.52$, $x_2 \approx 327.48$, $y_1 = 137.2 - 104.80 / 2 \approx 84.80$ and $y_2 \approx 189.60$.
+
+</Step>
+<Step title="Check by encoding">
+
+$t_w = \ln(190.95 / 128) = \ln 1.4918 = 0.4$ and $t_x = (232 - 200) / 128 = 0.25$. Encoding undoes decoding.
+
+</Step>
+</Steps>
+
+<AnchorDecodeAnimDiagram />
+
+### From 20,000 anchors to 300 proposals
+
+<Columns>
+<Column>
+
+After decoding, the RPN has one box per anchor, about 20,000 per image. It keeps the boxes with the highest objectness, runs non-maximum suppression with IoU threshold 0.7 among them, and passes the best ones on as proposals: about 2,000 per image during training and 300 at test time in the paper.
+
+The second stage is the Fast R-CNN head from the previous section, on the same feature map. The whole detector is one network. The paper trained the RPN and the head in alternating steps; today both losses are usually added and trained together.
+
+</Column>
+<Column>
+
+<Callout type="math" title="The RPN loss">
+
+For anchor $i$, $p_i$ is the predicted objectness and $p_i^*$ its label (1 positive, 0 negative):
+
+$$
+L = \frac{1}{N_{\text{cls}}} \sum_i L_{\text{cls}}(p_i, p_i^*) + \lambda \frac{1}{N_{\text{reg}}} \sum_i p_i^* \, L_{\text{reg}}(t_i, t_i^*)
+$$
+
+The sums run over the 256 sampled anchors. The factor $p_i^*$ switches the box loss off for negative anchors. $L_{\text{reg}}$ is the smooth L1 loss on the offsets.
+
+</Callout>
+
+</Column>
+</Columns>
+
+The code builds the 9 anchors at one position, the starting position of the demo, labels them against the three ground-truth boxes of the demo, and then encodes and decodes the offsets of the best anchor.
+
+<CodeCell title="anchors.py">
+
+```python
+import numpy as np
+import matplotlib.pyplot as plt
+from matplotlib.patches import Rectangle
+
+def iou_many(box, boxes):
+    x1 = np.maximum(box[0], boxes[:, 0]); y1 = np.maximum(box[1], boxes[:, 1])
+    x2 = np.minimum(box[2], boxes[:, 2]); y2 = np.minimum(box[3], boxes[:, 3])
+    inter = np.clip(x2 - x1, 0, None) * np.clip(y2 - y1, 0, None)
+    area = lambda b: (b[..., 2] - b[..., 0]) * (b[..., 3] - b[..., 1])
+    return inter / (area(box) + area(boxes) - inter)
+
+# 9 anchors (x1, y1, x2, y2) at one position: 3 scales x 3 ratios (ratio = h / w)
+cx, cy = 208, 304
+anchors = []
+for s in (128, 256, 512):
+    for r in (0.5, 1, 2):
+        w, h = s / np.sqrt(r), s * np.sqrt(r)
+        anchors.append([cx - w / 2, cy - h / 2, cx + w / 2, cy + h / 2])
+anchors = np.array(anchors)
+
+gts = np.array([[40, 230, 380, 400],    # car 1
+                [420, 170, 510, 350],   # person
+                [560, 250, 740, 346]])  # car 2
+
+ious = np.stack([iou_many(g, anchors) for g in gts], axis=1)   # shape (9, 3)
+best = ious.max(axis=1)
+labels = np.where(best >= 0.7, "positive", np.where(best < 0.3, "negative", "ignored"))
+for (s, r), v, lab in zip([(s, r) for s in (128, 256, 512) for r in (0.5, 1, 2)], best, labels):
+    print(f"scale {s:3d}  h/w {r:3}  best IoU {v:.2f}  {lab}")
+
+# encode the best anchor's offsets to car 1, then decode them again
+k = best.argmax()
+a = anchors[k]; g = gts[0]
+xa, ya, wa, ha = (a[0] + a[2]) / 2, (a[1] + a[3]) / 2, a[2] - a[0], a[3] - a[1]
+x, y, w, h = (g[0] + g[2]) / 2, (g[1] + g[3]) / 2, g[2] - g[0], g[3] - g[1]
+t = np.array([(x - xa) / wa, (y - ya) / ha, np.log(w / wa), np.log(h / ha)])
+print("offsets to car 1:", np.round(t, 3))
+back = [xa + t[0] * wa, ya + t[1] * ha, wa * np.exp(t[2]), ha * np.exp(t[3])]
+print("decoded (cx, cy, w, h):", np.round(back, 2), "= car 1:", (x, y, w, h))
+
+fig, ax = plt.subplots(figsize=(7, 4.2))
+ax.set_xlim(-150, 900); ax.set_ylim(700, -250)
+ax.add_patch(Rectangle((0, 0), 768, 448, fill=False, ls=":", color="gray"))
+colors = {"positive": "tab:green", "ignored": "tab:orange", "negative": "lightgray"}
+for b, lab in zip(anchors, labels):
+    ax.add_patch(Rectangle(b[:2], b[2] - b[0], b[3] - b[1], fill=False, color=colors[lab], lw=2))
+for g in gts:
+    ax.add_patch(Rectangle(g[:2], g[2] - g[0], g[3] - g[1], fill=False, color="black", lw=2, ls="--"))
+ax.set_title("9 anchors at (208, 304): green positive, orange ignored, gray negative")
+ax.set_aspect("equal")
+plt.show()
+```
+
+</CodeCell>
+
+<Exercise id="make-anchors" title="Generate the anchors of one position">
+
+Write `make_anchors(cx, cy, scales, ratios)`. It returns a numpy array of shape `(len(scales) * len(ratios), 4)` with one anchor per row as `(x1, y1, x2, y2)`, all centred at `(cx, cy)`.
+
+- The ratio is `r = h / w`. An anchor of scale `s` has area `s * s`, so `w = s / sqrt(r)` and `h = s * sqrt(r)`.
+- Order: loop over the scales on the outside and the ratios on the inside, so the first rows are all the ratios of the first scale.
+
+<Starter>
+
+```python
+import numpy as np
+
+def make_anchors(cx, cy, scales, ratios):
+    anchors = []
+    # your code here
+    return np.array(anchors).reshape(-1, 4)
+```
+
+</Starter>
+
+<Tests>
+
+```python
+check(lambda: make_anchors(0, 0, [2], [1]).shape == (1, 4) and close(make_anchors(0, 0, [2], [1]), np.array([[-1, -1, 1, 1]])), "scale 2, ratio 1 at (0, 0) is one row, the box (-1, -1, 1, 1)")
+check(lambda: make_anchors(100, 100, [128], [1]).shape == (1, 4) and close(make_anchors(100, 100, [128], [1]), np.array([[36, 36, 164, 164]])), "a 128 x 128 anchor at (100, 100) spans 36 to 164")
+check(lambda: make_anchors(0, 0, [8], [4]).shape == (1, 4) and close(make_anchors(0, 0, [8], [4]), np.array([[-2, -8, 2, 8]])), "ratio h/w = 4 with scale 8 gives w = 4 and h = 16: (-2, -8, 2, 8)")
+check(lambda: make_anchors(100, 100, [128, 256, 512], [0.5, 1, 2]).shape == (9, 4), "3 scales and 3 ratios give an array of shape (9, 4)")
+check(lambda: close((lambda a: (a[:, 2] - a[:, 0]) * (a[:, 3] - a[:, 1]))(make_anchors(50, 40, [16, 32], [0.5, 1, 2])), np.array([256, 256, 256, 1024, 1024, 1024])), "areas are scale squared, scales on the outside: 256, 256, 256, 1024, 1024, 1024")
+```
+
+</Tests>
+
+<Hint>Two nested loops: `for s in scales:` and inside it `for r in ratios:`. Compute `w = s / np.sqrt(r)` and `h = s * np.sqrt(r)`.</Hint>
+
+<Hint>Append `[cx - w / 2, cy - h / 2, cx + w / 2, cy + h / 2]` for each pair.</Hint>
+
+<Solution>
+
+```python
+import numpy as np
+
+def make_anchors(cx, cy, scales, ratios):
+    anchors = []
+    for s in scales:
+        for r in ratios:
+            w = s / np.sqrt(r)
+            h = s * np.sqrt(r)
+            anchors.append([cx - w / 2, cy - h / 2, cx + w / 2, cy + h / 2])
+    return np.array(anchors).reshape(-1, 4)
+```
+
+</Solution>
+
+</Exercise>
+
+<Exercise id="decode" title="Decode box offsets">
+
+Write `decode(anchor, deltas)`. The anchor is given as `(cx, cy, w, h)`, the center and size, and `deltas` as `(tx, ty, tw, th)`. Return the decoded box as a numpy array `(cx, cy, w, h)`, using
+
+$x = x_a + t_x w_a$, $y = y_a + t_y h_a$, $w = w_a e^{t_w}$ and $h = h_a e^{t_h}$.
+
+<Starter>
+
+```python
+import numpy as np
+
+def decode(anchor, deltas):
+    # your code here
+    return np.array(anchor, dtype=float)
+```
+
+</Starter>
+
+<Tests>
+
+```python
+check(lambda: close(decode((200, 150, 128, 128), (0, 0, 0, 0)), np.array([200, 150, 128, 128])), "zero offsets give back the anchor")
+check(lambda: close(decode((200, 150, 128, 128), (0.25, -0.1, 0.4, -0.2)), np.array([232, 137.2, 128 * np.exp(0.4), 128 * np.exp(-0.2)]), tol=1e-4), "the worked example gives (232, 137.2, 190.95, 104.80)")
+check(lambda: close(decode((50, 50, 30, 10), (1, -2, 0, 0)), np.array([80, 30, 30, 10])), "tx = 1 moves the center by one anchor width, ty = -2 up by two anchor heights")
+check(lambda: close(decode((0, 0, 10, 20), (0, 0, np.log(2), -np.log(2))), np.array([0, 0, 20, 10])), "tw = ln 2 doubles the width and th = -ln 2 halves the height")
+```
+
+</Tests>
+
+<Hint>Unpack both: `xa, ya, wa, ha = anchor` and `tx, ty, tw, th = deltas`.</Hint>
+
+<Hint>Return `np.array([xa + tx * wa, ya + ty * ha, wa * np.exp(tw), ha * np.exp(th)])`.</Hint>
+
+<Solution>
+
+```python
+import numpy as np
+
+def decode(anchor, deltas):
+    xa, ya, wa, ha = anchor
+    tx, ty, tw, th = deltas
+    return np.array([xa + tx * wa, ya + ty * ha, wa * np.exp(tw), ha * np.exp(th)])
+```
+
+</Solution>
+
+</Exercise>
+
+<Quiz
+  id="anchor-label"
+  question="During RPN training, an anchor has IoU 0.55 with its best ground-truth box, and another anchor has a higher IoU with that same box. How is the first anchor labelled?"
+  options={["Positive, because 0.55 is above 0.5", "Negative, because 0.55 is below 0.7", "Ignored: it does not count in the loss", "It is removed by non-maximum suppression"]}
+  answer={2}
+  explanation="Positive needs IoU of at least 0.7, or being the best anchor for some object. Negative needs IoU below 0.3. An anchor in between, like this one at 0.55, is ignored during training."
+/>
+
+## RoI pooling and RoIAlign
+
+<Columns>
+<Column>
+
+RoI pooling has a hidden flaw: it **rounds twice**. A proposal's corners are real numbers, but RoI pooling first rounds them to whole feature-map cells. Then it splits the region into bins and rounds the bin edges to whole cells too.
+
+One cell at stride 16 is 16 pixels of the image. So rounding a corner can move it by up to 8 pixels, and the features of the second stage come from a slightly different box than the proposal. For a class label this hardly matters. For a precise box, and even more for a pixel mask, it does.
+
+**RoIAlign**, introduced with Mask R-CNN (2017), removes the rounding. The region keeps its exact corners and is split into equal bins with fractional edges. In each bin it reads the feature map at 4 regularly spaced sampling points, 2 × 2, and combines them by average (or max). A point usually falls between cell centers, so its value comes from **bilinear interpolation** of the 4 nearest cells.
+
+</Column>
+<Column>
+
+<Steps title="How far does rounding move a box?">
+<Step title="The proposal">
+
+$x$ from 75 to 203 pixels and $y$ from 42 to 178 pixels. In cells (divide by 16): $x$ from 4.6875 to 12.6875 and $y$ from 2.625 to 11.125.
+
+</Step>
+<Step title="Round the corners">
+
+To the nearest cell: $x$ from 5 to 13 and $y$ from 3 to 11. In pixels: $x$ from 80 to 208 and $y$ from 48 to 176.
+
+</Step>
+<Step title="The error">
+
+The left edge moved by +5 pixels, the right edge by +5, the top edge by +6 and the bottom edge by −2. The IoU of the rounded box with the real one is $15{,}744 / 18{,}048 \approx 0.87$, before the network has made any mistake.
+
+</Step>
+<Step title="The bins">
+
+Rounded, the region is 8 cells wide. Split into 7 bins, each bin would be $8 / 7 \approx 1.14$ cells wide. RoI pooling rounds each bin out to whole cells, here 2 cells, so neighbouring bins overlap.
+
+</Step>
+<Step title="RoIAlign instead">
+
+RoIAlign keeps $x$ from 4.6875 to 12.6875, so each of 7 bins is exactly $8 / 7$ cells wide, and it samples inside each bin at fractional positions.
+
+</Step>
+</Steps>
+
+</Column>
+</Columns>
+
+Drag the region below, or its corners. The left side rounds like RoI pooling and shows in red the area that rounding adds or removes. The right side samples like RoIAlign; hover a dot to see its 4 neighbouring cells and their weights.
+
+<RoiAlignDemo />
+
+<Columns>
+<Column>
+
+<Callout type="exercise" title="Experiments">
+
+1. Press "On the grid". How many pixels does rounding move the edges now?
+2. Drag the region slowly to the right by a few pixels. The RoI pooling output jumps; the RoIAlign output changes smoothly. Why?
+3. Press "Small region". What do all 4 RoI pooling outputs have in common, and why?
+4. Hover a sampling point close to a cell center. Which of its 4 weights is largest?
+
+</Callout>
+
+</Column>
+<Column>
+
+<Callout type="math" title="Bilinear interpolation">
+
+Place each cell's value at its center. A sampling point lies inside a square of 4 cell centers with values $v_{00}$ (top left), $v_{01}$ (top right), $v_{10}$ and $v_{11}$ (bottom). Let $a$ and $b$, both from 0 to 1, be how far the point lies to the right and down. Then
+
+$$
+v = (1-a)(1-b)\, v_{00} + a(1-b)\, v_{01} + (1-a)\, b\, v_{10} + a\, b\, v_{11}.
+$$
+
+The 4 weights add up to 1. For $v_{00} = 2$, $v_{01} = 6$, $v_{10} = 4$, $v_{11} = 8$ and $a = 0.3$, $b = 0.6$: the weights are 0.28, 0.12, 0.42 and 0.18, and $v = 0.56 + 0.72 + 1.68 + 1.44 = 4.4$.
+
+</Callout>
+
+</Column>
+</Columns>
+
+The Mask R-CNN paper reports that this change alone improves mask accuracy by 10 % to 50 % (relative), with larger gains when the evaluation demands tighter boxes. Bilinear interpolation is a weighted sum, so gradients flow back through it into the feature map, and training works as before. The code implements both methods on a small feature map.
+
+<CodeCell title="roi_align.py">
+
+```python
+import numpy as np
+
+rng = np.random.default_rng(0)
+fmap = np.round(rng.uniform(0, 9, size=(16, 16)), 1)   # a 16 x 16 feature map, stride 16
+stride = 16
+
+def roi_pool(fmap, box, k):
+    # box in pixels (x1, y1, x2, y2); round to cells, then max over k x k bins
+    x1, y1, x2, y2 = [int(round(v / stride)) for v in box]
+    out = np.zeros((k, k))
+    for i in range(k):
+        for j in range(k):
+            r0 = y1 + int(np.floor(i * (y2 - y1) / k)); r1 = y1 + int(np.ceil((i + 1) * (y2 - y1) / k))
+            c0 = x1 + int(np.floor(j * (x2 - x1) / k)); c1 = x1 + int(np.ceil((j + 1) * (x2 - x1) / k))
+            out[i, j] = fmap[r0:r1, c0:c1].max()
+    return out
+
+def bilinear(fmap, x, y):
+    # x, y in cells; cell values sit at cell centers
+    u = np.clip(x - 0.5, 0, fmap.shape[1] - 1); w = np.clip(y - 0.5, 0, fmap.shape[0] - 1)
+    c0, r0 = int(u), int(w)
+    c1, r1 = min(c0 + 1, fmap.shape[1] - 1), min(r0 + 1, fmap.shape[0] - 1)
+    a, b = u - c0, w - r0
+    return ((1 - a) * (1 - b) * fmap[r0, c0] + a * (1 - b) * fmap[r0, c1]
+            + (1 - a) * b * fmap[r1, c0] + a * b * fmap[r1, c1])
+
+def roi_align(fmap, box, k, samples=2):
+    x1, y1, x2, y2 = [v / stride for v in box]              # no rounding
+    bw, bh = (x2 - x1) / k, (y2 - y1) / k
+    out = np.zeros((k, k))
+    for i in range(k):
+        for j in range(k):
+            vals = [bilinear(fmap, x1 + (j + (q + 0.5) / samples) * bw, y1 + (i + (p + 0.5) / samples) * bh)
+                    for p in range(samples) for q in range(samples)]
+            out[i, j] = np.mean(vals)
+    return out
+
+box = (75, 42, 203, 178)
+print("RoI pooling, 2 x 2:\n", roi_pool(fmap, box, 2))
+print("RoIAlign, 2 x 2:\n", np.round(roi_align(fmap, box, 2), 2))
+
+# a ramp: every cell holds its column number, so values grow by 1 per cell to the right
+ramp = np.tile(np.arange(16.0), (16, 1))
+# move the box right, 4 pixels at a time: RoI pooling jumps, RoIAlign changes smoothly
+for dx in range(0, 33, 4):
+    b = (box[0] + dx, box[1], box[2] + dx, box[3])
+    print(f"shift {dx:2d} px   RoI pooling {roi_pool(ramp, b, 2)[0, 0]:5.2f}   RoIAlign {roi_align(ramp, b, 2)[0, 0]:5.2f}")
+```
+
+</CodeCell>
+
+On the ramp, the RoI pooling output stays at 8 while the box moves by 0 to 12 pixels, then jumps to 9 and later to 10. The RoIAlign output grows by 0.25 for every 4 pixels, which is exactly the shift measured in cells ($4 / 16$). The second stage can only predict a precise box if its features follow the box this closely.
+
+<InShort>RoI pooling snaps the region to whole cells; RoIAlign keeps the exact region and reads between cells with bilinear interpolation.</InShort>
+
+## Feature pyramids and Mask R-CNN
+
+<Columns>
+<Column>
+
+A single feature map at stride 16 is a compromise. A 20-pixel pedestrian covers barely more than one cell, and its details are lost. A car that fills the image is larger than what one cell's features can see. A <Term id="fpn">feature pyramid network</Term> (FPN, 2017) gives the detector several maps, one per scale.
+
+The backbone already computes maps at strides 4, 8, 16 and 32 (from the early, detailed layers to the late, abstract ones). The FPN adds a **top-down pathway**: it starts from the coarsest map, upsamples it by 2, adds the next finer map (after a 1 × 1 convolution to 256 channels), and repeats. The result, called $P_2$ to $P_5$, has the meaning of the deep layers at every resolution.
+
+Faster R-CNN with FPN puts anchors of one size on each level, with 3 aspect ratios each, so 15 anchor types in all:
+
+</Column>
+<Column>
+
+| Level | Stride | Map for an 800 × 800 image | Anchor size |
+|---|---|---|---|
+| $P_2$ | 4 | 200 × 200 | $32^2$ |
+| $P_3$ | 8 | 100 × 100 | $64^2$ |
+| $P_4$ | 16 | 50 × 50 | $128^2$ |
+| $P_5$ | 32 | 25 × 25 | $256^2$ |
+| $P_6$ | 64 | 13 × 13 | $512^2$ |
+
+Small objects are found on the fine maps, large objects on the coarse ones. ($P_6$ is a subsampled $P_5$, used only by the RPN.) For an 800 × 800 image that is $(40{,}000 + 10{,}000 + 2{,}500 + 625 + 169) \cdot 3 = 159{,}882$ anchors.
+
+</Column>
+</Columns>
+
+<Columns>
+<Column>
+
+<Callout type="math" title="Which level an RoI uses">
+
+In the second stage, a proposal of width $w$ and height $h$ (in pixels of the input image) is cropped from level $P_k$ with
+
+$$
+k = \left\lfloor 4 + \log_2 \frac{\sqrt{w h}}{224} \right\rfloor,
+$$
+
+clamped to the levels that exist, 2 to 5. 224 is the input size of ImageNet classifiers, and a box of that size uses $P_4$.
+
+</Callout>
+
+</Column>
+<Column>
+
+<Steps title="Assigning proposals to levels">
+<Step title="224 × 224">
+
+$\log_2(224/224) = 0$, so $k = 4$: level $P_4$, stride 16.
+
+</Step>
+<Step title="112 × 112">
+
+$\log_2(0.5) = -1$, so $k = 3$: the finer level $P_3$.
+
+</Step>
+<Step title="448 × 448">
+
+$\log_2 2 = 1$, so $k = 5$.
+
+</Step>
+<Step title="50 × 50">
+
+$4 + \log_2(50/224) = 4 - 2.16 = 1.84$, rounded down to 1, then clamped to $P_2$, the finest level.
+
+</Step>
+</Steps>
+
+</Column>
+</Columns>
+
+<Columns>
+<Column>
+
+### Mask R-CNN
+
+**Mask R-CNN (2017)** turns Faster R-CNN (with FPN and RoIAlign) into an **instance segmentation** model: for each detected object, it also outputs a pixel mask that separates the object from the background and from other objects of the same class.
+
+It adds a third output to the second stage, next to the class and the box. A small fully convolutional branch takes the 14 × 14 RoIAlign features of each region and predicts a 28 × 28 mask for every class. Each mask pixel has its own sigmoid, and only the mask of the true class counts in the loss, as the average binary cross-entropy. At test time the mask of the predicted class is resized to the box and pasted into the image.
+
+</Column>
+<Column>
+
+Because the mask is predicted per region, Mask R-CNN keeps the two-stage structure and adds little cost: the paper reports about 5 frames per second. The same paper uses the extra branch to predict human body keypoints as well.
+
+This is a general strength of two-stage detectors: once you have aligned features for each region, you can attach another head that answers another question about that region. Lesson 24, Image segmentation, covers masks in detail.
+
+</Column>
+</Columns>
+
+## Comparing two-stage detectors
+
+Each detector in this lesson kept what worked in the one before it and fixed its slowest part.
+
+<Compare title="From R-CNN to Mask R-CNN" options={["R-CNN (2014)", "Fast R-CNN (2015)", "Faster R-CNN (2015)", "Mask R-CNN (2017)"]}
+  rows={[
+    ["What changed", "A CNN describes each proposal", "One CNN pass per image, shared by all proposals", "The proposals come from a learned RPN", "RoIAlign and a mask branch"],
+    ["Proposals", "Selective search, about 2,000", "Selective search", "RPN with anchors, on the shared feature map", "RPN, usually with FPN"],
+    ["CNN passes per image", "One per proposal", "One", "One", "One"],
+    ["Features per region", "Image crop warped to 227 × 227", "RoI pooling to 7 × 7", "RoI pooling to 7 × 7", "RoIAlign, 7 × 7 for boxes and 14 × 14 for masks"],
+    ["Outputs", "SVM class scores, box correction", "Softmax class, box per class", "Same as Fast R-CNN", "Class, box and mask"],
+    ["Training", "Three separate stages", "One network, multi-task loss", "One network with RPN", "One network"],
+    ["Still slow", "2,000 CNN passes per image", "Selective search, about 2 s per image on a CPU", "The head runs once per proposal: about 5 frames per second with VGG-16", "About 5 frames per second"],
+  ]}
+  best={[-1, -1, -1, 3, 3, -1, -1]}
+  verdict="Fast R-CNN shared the CNN, Faster R-CNN learned the proposals, and Mask R-CNN made the region features exact enough for masks." />
+
+<Cards cols={2}>
+<Card title="Strengths" icon="💪">Accurate boxes, also for small objects when combined with FPN. Each stage trains on a balanced mix of objects and background. Aligned per-region features make it easy to add heads for masks or keypoints. Widely available, for example in torchvision and Detectron2.</Card>
+<Card title="Weaknesses" icon="🐢">Slower than one-stage detectors: the second stage runs once for every proposal, so the time depends on how many proposals you keep. More parts to tune: anchor sizes, two IoU rules, two NMS steps and the sampling of training regions. Hard to run in real time on small hardware.</Card>
+</Cards>
+
+<Columns>
+<Column>
+
+### How the number of proposals sets the speed
+
+Suppose the backbone and the RPN take 40 ms per image and the second stage takes 0.1 ms per proposal. The numbers are only an example, but the pattern holds for every two-stage detector: the backbone cost is fixed, and the head cost grows with each proposal you keep.
+
+</Column>
+<Column>
+
+| Proposals kept | Time per image | Frames per second |
+|---|---|---|
+| 100 | 40 + 10 = 50 ms | 20 |
+| 300 | 40 + 30 = 70 ms | about 14 |
+| 1,000 | 40 + 100 = 140 ms | about 7 |
+
+</Column>
+</Columns>
+
+A one-stage detector has no per-proposal cost, so its time stays the same however many objects there are. Lesson 19, One-stage or two-stage? Choosing a detector, compares the two families and shows how to pick one for a product.
+
+<Columns>
+<Column>
+
+### Try it in Colab
+
+A Faster R-CNN with a ResNet-50 backbone and FPN, trained on the COCO dataset, is in torchvision. PyTorch does not run in the browser, so the code below runs in Colab, not here. Upload a street photo and change the file name.
+
+The last three lines print the parts of this lesson: anchor sizes from 32 to 512, one per FPN level, the ratios $h / w$ of 0.5, 1 and 2, and the RoIAlign layer with a 7 × 7 output and 2 × 2 samples per bin.
+
+</Column>
+<Column>
+
+<Quiz
+  id="fast-rcnn-speed"
+  question="Why is Fast R-CNN so much faster than R-CNN at test time?"
+  options={["It uses far fewer proposals per image", "It runs the CNN once per image and crops each proposal from the shared feature map", "It replaces selective search with a learned region proposal network", "It uses a smaller CNN"]}
+  answer={1}
+  explanation="R-CNN ran the CNN on each of about 2,000 warped crops. Fast R-CNN runs it once and uses RoI pooling to crop every proposal from the same feature map. Replacing selective search with an RPN came later, in Faster R-CNN."
+/>
+
+</Column>
+</Columns>
+
+```python
+# Faster R-CNN, ResNet-50 + FPN, trained on COCO (runs in Colab, not here)
+import torch
+from torchvision.io import read_image
+from torchvision.models.detection import fasterrcnn_resnet50_fpn, FasterRCNN_ResNet50_FPN_Weights
+
+weights = FasterRCNN_ResNet50_FPN_Weights.DEFAULT
+model = fasterrcnn_resnet50_fpn(weights=weights).eval()
+names = weights.meta["categories"]                 # "person", "car", ...
+
+img = read_image("street.jpg")                     # your photo: uint8 tensor, 3 x H x W
+with torch.no_grad():
+    out = model([weights.transforms()(img)])[0]    # one dict per image
+
+for box, label, score in zip(out["boxes"], out["labels"], out["scores"]):
+    if score >= 0.5:                               # boxes are (x1, y1, x2, y2) in pixels
+        print(names[int(label)], round(float(score), 2), [round(float(v)) for v in box])
+
+print(model.rpn.anchor_generator.sizes)            # ((32,), (64,), (128,), (256,), (512,))
+print(model.rpn.anchor_generator.aspect_ratios[0]) # (0.5, 1.0, 2.0)
+print(model.roi_heads.box_roi_pool)                # MultiScaleRoIAlign(output_size=(7, 7), sampling_ratio=2)
+```
+
+<KeyIdeas>
+
+- Two-stage detectors first propose regions that may hold an object, then classify and refine each one. R-CNN ran a CNN per proposal; Fast R-CNN ran it once and cropped each proposal from the shared feature map; Faster R-CNN learned the proposals too.
+- The region proposal network puts $k$ anchors at every feature-map position (9 in the paper: areas $128^2$, $256^2$, $512^2$ times ratios 1:2, 1:1, 2:1) and predicts an objectness score and 4 offsets for each.
+- Anchors are labelled by IoU: positive from 0.7 (or the best anchor for an object), negative below 0.3, ignored in between. Offsets are $t_x = (x - x_a)/w_a$, $t_y = (y - y_a)/h_a$, $t_w = \ln(w/w_a)$, $t_h = \ln(h/h_a)$.
+- RoI pooling rounds the region to whole cells, which moves its edges by up to half a cell (8 pixels at stride 16). RoIAlign keeps exact coordinates and samples with bilinear interpolation.
+- FPN gives maps at several strides, so small objects use fine maps and large objects coarse ones. Mask R-CNN adds a mask branch per region for instance segmentation.
+
+</KeyIdeas>

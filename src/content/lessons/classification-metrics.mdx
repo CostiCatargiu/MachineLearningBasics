@@ -1,0 +1,663 @@
+Every day your email provider decides for each message whether it is spam. If it errs one way, a scam lands in your inbox; if it errs the other way, a real job offer lands in a folder you never open.
+
+A model that is "95% accurate" sounds good until you learn that it misses every sick patient. This lesson shows you how to measure a classifier honestly: count its four kinds of answers, turn the counts into precision, recall and F1, and see how all of them move when you change the decision threshold.
+
+## Why accuracy is not enough
+
+<Columns>
+<Column>
+
+The obvious way to grade a classifier is **accuracy**: the share of images it labels correctly. For many problems it works well. It breaks down when one class is much rarer than the other.
+
+Say a hospital tests a model on 1,000 chest X-rays. 990 are healthy and 10 show pneumonia. A lazy "model" answers "healthy" for every X-ray, without looking at it.
+
+It is right on all 990 healthy X-rays and wrong on the 10 sick ones. Its accuracy is $990 / 1{,}000 = 99\%$. Yet it finds **none** of the patients it was built to find.
+
+</Column>
+<Column>
+
+<Callout type="math" title="Accuracy">
+
+$$
+\text{accuracy} = \frac{\text{number of correct predictions}}{\text{number of predictions}}
+$$
+
+For the lazy model: $\dfrac{990}{1{,}000} = 0.99$.
+
+The 10 sick patients change accuracy by at most 1 percentage point, so accuracy hardly notices whether the model finds them. You need numbers that look at the rare class on its own.
+
+</Callout>
+
+</Column>
+</Columns>
+
+<Callout type="warning" title="The accuracy trap">
+
+When one class makes up 99% of the data, 99% accuracy is the score of a model that has learned nothing. Always compare accuracy with the share of the largest class.
+
+</Callout>
+
+The same trap appears all over computer vision. Most video frames contain no pedestrian, most product photos show no defect, and most medical images are normal. The class you care about is usually the rare one.
+
+## The confusion matrix
+
+For a yes/no question such as "is there a cat in this image?", call "yes" the **positive** class and "no" the **negative** class. Each answer of the model falls into one of four groups, depending on what the model said and what is true. A table of these four counts is the <Term id="confusion-matrix">confusion matrix</Term>.
+
+<ConfusionMatrixDiagram />
+
+<Cards cols={4}>
+<Card title="True positive (TP)" icon="✅">The image shows a cat and the model says "cat". A <Term id="true-positive">true positive</Term> is a correct "yes".</Card>
+<Card title="False positive (FP)" icon="🚨">No cat, but the model says "cat". A false alarm.</Card>
+<Card title="False negative (FN)" icon="🙈">A cat, but the model says "no cat". A miss.</Card>
+<Card title="True negative (TN)" icon="😴">No cat, and the model says "no cat". A correct "no".</Card>
+</Cards>
+
+<Columns>
+<Column>
+
+The names read in two parts. The second word is **what the model said** (positive or negative). The first word says whether that answer was **true** or **false**. So a false negative is a "no" that was wrong: a missed cat.
+
+Here is a worked example. A pneumonia model checks 100 X-rays: 20 sick, 80 healthy. It flags 25 X-rays as "pneumonia". Of those 25, 16 really are sick and 9 are healthy.
+
+The other 4 sick patients were not flagged, and the remaining 71 healthy X-rays were correctly left alone. The four counts add up to $16 + 9 + 4 + 71 = 100$.
+
+</Column>
+<Column>
+
+| | Predicted: pneumonia | Predicted: healthy | Total |
+|---|---|---|---|
+| **Actually sick** | TP = 16 | FN = 4 | 20 |
+| **Actually healthy** | FP = 9 | TN = 71 | 80 |
+| **Total** | 25 | 75 | 100 |
+
+Each row adds up to the true number of sick or healthy X-rays. Each column adds up to how often the model gave that answer. Accuracy is the diagonal divided by everything: $(16 + 71) / 100 = 0.87$.
+
+</Column>
+</Columns>
+
+<Callout type="info" title="Rows or columns?">
+
+Some books and libraries put the predictions in rows and the truth in columns. Always read the axis labels before you read the numbers.
+
+</Callout>
+
+To count the four groups in code, compare the list of true labels with the list of predictions, element by element. You do this in the first exercise.
+
+<Exercise id="confusion-counts" title="Count TP, FP, FN and TN">
+
+Write `confusion_counts(y_true, y_pred)`. Both arguments are lists or numpy arrays of the same length, with values 1 (positive) and 0 (negative). Return a tuple `(tp, fp, fn, tn)` of four whole numbers.
+
+<Starter>
+
+```python
+import numpy as np
+
+def confusion_counts(y_true, y_pred):
+    # your code here
+    return (0, 0, 0, 0)
+```
+
+</Starter>
+
+<Tests>
+
+```python
+check(lambda: tuple(int(v) for v in confusion_counts([1, 0, 1, 0], [1, 1, 0, 0])) == (1, 1, 1, 1), "one of each: (1, 1, 1, 1)")
+check(lambda: tuple(int(v) for v in confusion_counts([1, 1, 0], [1, 1, 0])) == (2, 0, 0, 1), "a perfect model: (2, 0, 0, 1)")
+check(lambda: tuple(int(v) for v in confusion_counts(np.array([1, 1, 1, 0, 0]), np.array([1, 0, 1, 1, 0]))) == (2, 1, 1, 1), "works with numpy arrays: (2, 1, 1, 1)")
+check(lambda: tuple(int(v) for v in confusion_counts([1] * 20 + [0] * 80, [1] * 16 + [0] * 4 + [1] * 9 + [0] * 71)) == (16, 9, 4, 71), "the X-ray example gives (16, 9, 4, 71)")
+check(lambda: tuple(int(v) for v in confusion_counts([0] * 5, [0] * 5)) == (0, 0, 0, 5), "no positives at all: (0, 0, 0, 5)")
+```
+
+</Tests>
+
+<Hint>Turn both inputs into numpy arrays with `np.asarray`. Then `(y_true == 1) & (y_pred == 1)` is True exactly at the true positives.</Hint>
+
+<Hint>`np.sum` of a boolean array counts the True values. Wrap each count in `int(...)` so you return plain numbers.</Hint>
+
+<Solution>
+
+```python
+import numpy as np
+
+def confusion_counts(y_true, y_pred):
+    t = np.asarray(y_true)
+    p = np.asarray(y_pred)
+    tp = int(np.sum((t == 1) & (p == 1)))
+    fp = int(np.sum((t == 0) & (p == 1)))
+    fn = int(np.sum((t == 1) & (p == 0)))
+    tn = int(np.sum((t == 0) & (p == 0)))
+    return (tp, fp, fn, tn)
+```
+
+</Solution>
+
+</Exercise>
+
+## Precision, recall, specificity and F1
+
+Accuracy mixes all four cells into one number. The metrics below each look at one row or one column of the matrix, so each answers one clear question.
+
+<Columns>
+<Column>
+
+- <Term id="precision">**Precision**</Term> looks at the "predicted positive" column. Of everything the model flagged, how much was right? A model with high precision rarely raises a false alarm.
+- <Term id="recall">**Recall**</Term> looks at the "actually positive" row. Of all the real positives, how many did the model find? Doctors call it **sensitivity**. A model with high recall rarely misses.
+- **Specificity** looks at the "actually negative" row. Of all the real negatives, how many did the model correctly leave alone?
+- <Term id="f1">**F1**</Term> combines precision and recall into one number, high only when both are high.
+
+<Analogy title="Fishing with a net" icon="🎣" limits="A fisher can count the fish left in the lake only in a story. In real data you know the false negatives only on a labelled test set, which is why you measure recall there.">You want to catch the trout in a lake. Recall is the share of all the trout that end up in your net. Precision is the share of trout among everything in your net, including the boots and the carp. A wider net catches more trout (recall up) and more junk (precision down).</Analogy>
+
+</Column>
+<Column>
+
+<Callout type="math" title="The four metrics">
+
+$$
+\text{precision} = \frac{\text{TP}}{\text{TP} + \text{FP}} \qquad \text{recall} = \frac{\text{TP}}{\text{TP} + \text{FN}}
+$$
+
+$$
+\text{specificity} = \frac{\text{TN}}{\text{TN} + \text{FP}} \qquad F_1 = \frac{2 \cdot P \cdot R}{P + R}
+$$
+
+$P$ is precision and $R$ is recall. When a denominator is 0, the metric is undefined. A model that flags nothing has $\text{TP} + \text{FP} = 0$. Most libraries then report precision as 0, and so does this course.
+
+</Callout>
+
+</Column>
+</Columns>
+
+<Steps title="All metrics for the X-ray example (TP = 16, FP = 9, FN = 4, TN = 71)">
+<Step title="Precision">
+
+$\dfrac{16}{16 + 9} = \dfrac{16}{25} = 0.64$. When the model says "pneumonia", it is right 64% of the time.
+
+</Step>
+<Step title="Recall">
+
+$\dfrac{16}{16 + 4} = \dfrac{16}{20} = 0.8$. The model finds 80% of the sick patients.
+
+</Step>
+<Step title="Specificity">
+
+$\dfrac{71}{71 + 9} = \dfrac{71}{80} = 0.8875$. It correctly clears about 89% of the healthy patients.
+
+</Step>
+<Step title="F1">
+
+$\dfrac{2 \cdot 0.64 \cdot 0.8}{0.64 + 0.8} = \dfrac{1.024}{1.44} \approx 0.711$.
+
+</Step>
+<Step title="Accuracy, for comparison">
+
+$\dfrac{16 + 71}{100} = 0.87$. Accuracy is higher than F1 because the 71 easy healthy cases count in it.
+
+</Step>
+</Steps>
+
+<Columns>
+<Column>
+
+### Why F1 uses the harmonic mean
+
+Why not just average precision and recall? Go back to the 1,000 X-rays with 10 sick patients. A very careful model flags a single X-ray, and that patient really is sick.
+
+Its precision is $1 / 1 = 1$, and its recall is $1 / 10 = 0.1$. The ordinary average is $(1 + 0.1) / 2 = 0.55$, which sounds like a passing grade for a model that misses 9 of 10 patients.
+
+F1 gives $2 \cdot 1 \cdot 0.1 / 1.1 \approx 0.18$. The harmonic mean is pulled towards the smaller of the two numbers, so you cannot hide a terrible recall behind a perfect precision.
+
+</Column>
+<Column>
+
+<Callout type="math" title="The harmonic mean">
+
+F1 is the harmonic mean of $P$ and $R$: the inverse of the average of the inverses.
+
+$$
+F_1 = \frac{2}{\frac{1}{P} + \frac{1}{R}} = \frac{2PR}{P + R}
+$$
+
+If either number is close to 0, its inverse is huge and F1 drops close to 0. F1 equals 1 only when $P = R = 1$.
+
+When recall matters more than precision, some people use $F_\beta$, which weighs recall $\beta$ times as much: $F_\beta = \dfrac{(1 + \beta^2) P R}{\beta^2 P + R}$. $F_1$ is the case $\beta = 1$.
+
+</Callout>
+
+</Column>
+</Columns>
+
+### Which metric matters when
+
+A false positive and a false negative have different costs in different applications. The cost decides which metric you watch.
+
+<Cards cols={2}>
+<Card title="Spam filter: precision" icon="📧">A false positive sends a real email, maybe a job offer, to the spam folder where nobody reads it. A missed spam email costs one click. You want very high precision and accept a lower recall.</Card>
+<Card title="Cancer screening: recall" icon="🩺">A false negative sends a sick patient home. A false positive leads to a second, more careful test. Screening aims for very high recall and accepts many false alarms.</Card>
+<Card title="Pedestrian detection in a car: both" icon="🚶">A missed pedestrian (FN) can kill. A phantom pedestrian (FP) can make the car brake hard for nothing, which is also dangerous. Engineers set the highest false-alarm rate they can accept and then push recall as high as possible.</Card>
+<Card title="Photo search: precision at the top" icon="🔎">When you search your photos for "cat", you look at the first 20 results. Those must be cats. Whether a few cat photos are missing far down the list matters much less.</Card>
+</Cards>
+
+Now write these formulas in code, with exactly the convention from the math callout above for a denominator of 0.
+
+<Exercise id="precision-recall-f1" title="Compute precision, recall and F1">
+
+Write `precision_recall_f1(tp, fp, fn)`. Return a tuple `(precision, recall, f1)` of floats:
+
+- precision is `tp / (tp + fp)`, and **0 when `tp + fp` is 0**;
+- recall is `tp / (tp + fn)`, and **0 when `tp + fn` is 0**;
+- F1 is `2 * precision * recall / (precision + recall)`, and **0 when `precision + recall` is 0**.
+
+<Starter>
+
+```python
+def precision_recall_f1(tp, fp, fn):
+    # your code here
+    return (0.0, 0.0, 0.0)
+```
+
+</Starter>
+
+<Tests>
+
+```python
+check(lambda: close(list(precision_recall_f1(16, 9, 4)), [0.64, 0.8, 1.024 / 1.44]), "the X-ray example: (0.64, 0.8, 0.711...)")
+check(lambda: close(list(precision_recall_f1(3, 1, 1)), [0.75, 0.75, 0.75]), "3 TP, 1 FP, 1 FN: (0.75, 0.75, 0.75)")
+check(lambda: close(list(precision_recall_f1(10, 0, 0)), [1.0, 1.0, 1.0]), "a perfect model: (1, 1, 1)")
+check(lambda: close(list(precision_recall_f1(0, 0, 10)), [0.0, 0.0, 0.0]), "a model that flags nothing: precision is 0 by definition, recall 0, F1 0")
+check(lambda: close(list(precision_recall_f1(0, 5, 0)), [0.0, 0.0, 0.0]), "no real positives and no true positives: all three are 0")
+```
+
+</Tests>
+
+<Hint>Compute each denominator first, then use `x / d if d > 0 else 0.0`.</Hint>
+
+<Hint>Compute F1 from the precision and recall you already have, and check `precision + recall` before dividing.</Hint>
+
+<Solution>
+
+```python
+def precision_recall_f1(tp, fp, fn):
+    precision = tp / (tp + fp) if tp + fp > 0 else 0.0
+    recall = tp / (tp + fn) if tp + fn > 0 else 0.0
+    if precision + recall > 0:
+        f1 = 2 * precision * recall / (precision + recall)
+    else:
+        f1 = 0.0
+    return (precision, recall, f1)
+```
+
+</Solution>
+
+</Exercise>
+
+## The decision threshold
+
+<Columns>
+<Column>
+
+A classifier does not output "cat" or "no cat" directly. Its last layer, a <Term id="sigmoid">sigmoid</Term> (lesson 6, The artificial neuron) or a <Term id="softmax">softmax</Term> (lesson 7, Loss functions and softmax), gives a **score** between 0 and 1. You turn the score into an answer with a <Term id="threshold">decision threshold</Term> $t$: "cat" if the score is at least $t$, otherwise "no cat".
+
+The value 0.5 is only a habit. Move $t$ up and the model says "cat" less often: fewer false alarms, more misses. Move it down and the opposite happens. The confusion matrix, and every metric built on it, changes with $t$.
+
+The image table lists 10 test images, sorted by the model's cat score. A threshold is a line between two rows: everything above it is flagged. Here are the counts at three thresholds:
+
+| Threshold | TP | FP | FN | TN | Precision | Recall |
+|---|---|---|---|---|---|---|
+| 0.8 | 2 | 0 | 2 | 6 | 1.00 | 0.50 |
+| 0.5 | 3 | 1 | 1 | 5 | 0.75 | 0.75 |
+| 0.3 | 4 | 3 | 0 | 3 | 0.57 | 1.00 |
+
+At $t = 0.8$ only the two most confident cats are flagged: perfect precision, half the cats missed. At $t = 0.3$ every cat is found, but 3 of the 7 flagged images are not cats. No threshold gives both, because the cat with score 0.35 scores lower than the fox with 0.45 and the dog with 0.70.
+
+</Column>
+<Column>
+
+| Image | Cat? | Score |
+|---|---|---|
+| 🐱 | yes | 0.95 |
+| 🐱 | yes | 0.85 |
+| 🐶 | no | 0.70 |
+| 🐱 | yes | 0.60 |
+| 🦊 | no | 0.45 |
+| 🐱 | yes | 0.35 |
+| 🐶 | no | 0.30 |
+| 🐰 | no | 0.20 |
+| 🐶 | no | 0.15 |
+| 🦊 | no | 0.05 |
+
+</Column>
+</Columns>
+
+<ThresholdSweepAnimDiagram />
+
+Try it on 40 images. Drag the violet threshold line, hover the cells of the matrix, and switch to rare positives.
+
+<ConfusionMatrixDemo />
+
+<Columns>
+<Column>
+
+<Callout type="exercise" title="Experiments">
+
+1. Drag the threshold from left to right. Watch precision rise and recall fall. Where is F1 highest?
+2. Switch to "Rare positives: 4 of 40" and press "Always say no". What is the accuracy? What is the recall?
+3. In rare mode, set the threshold so that all 4 cats are found. How many false alarms do you get, and what is the precision?
+4. Switch to the weaker model. What happens to the two curves and to their areas?
+
+</Callout>
+
+</Column>
+<Column>
+
+<Quiz
+  id="accuracy-trap"
+  question="1,000 photos are tested; 20 of them show a cat. A model always answers 'no cat'. What are its accuracy and its recall?"
+  options={["Accuracy 98%, recall 0", "Accuracy 2%, recall 0", "Accuracy 98%, recall 98%", "Accuracy 50%, recall 0"]}
+  answer={0}
+  explanation="The model is right on the 980 photos without a cat, so accuracy is 980 / 1,000 = 98%. It finds none of the 20 cats, so recall is 0 / 20 = 0. Its precision is 0 / 0, which we count as 0."
+/>
+
+</Column>
+</Columns>
+
+The code below computes the matrix and the metrics of the 10 images for several thresholds, with numpy only.
+
+<CodeCell title="metrics_at_threshold.py">
+
+```python
+import numpy as np
+
+y_true = np.array([1, 1, 1, 1, 0, 0, 0, 0, 0, 0])   # 1 = cat
+y_score = np.array([0.95, 0.85, 0.60, 0.35, 0.70, 0.45, 0.30, 0.20, 0.15, 0.05])
+
+def metrics_at(threshold):
+    y_pred = (y_score >= threshold).astype(int)
+    tp = int(np.sum((y_pred == 1) & (y_true == 1)))
+    fp = int(np.sum((y_pred == 1) & (y_true == 0)))
+    fn = int(np.sum((y_pred == 0) & (y_true == 1)))
+    tn = int(np.sum((y_pred == 0) & (y_true == 0)))
+    precision = tp / (tp + fp) if tp + fp else 0.0
+    recall = tp / (tp + fn) if tp + fn else 0.0
+    f1 = 2 * precision * recall / (precision + recall) if precision + recall else 0.0
+    accuracy = (tp + tn) / len(y_true)
+    return tp, fp, fn, tn, accuracy, precision, recall, f1
+
+print("    t  TP FP FN TN   acc  prec   rec    F1")
+for t in [0.9, 0.8, 0.5, 0.4, 0.35, 0.3, 0.1]:
+    tp, fp, fn, tn, acc, p, r, f1 = metrics_at(t)
+    print(f"{t:5.2f} {tp:3d}{fp:3d}{fn:3d}{tn:3d}  {acc:.2f}  {p:.2f}  {r:.2f}  {f1:.2f}")
+```
+
+</CodeCell>
+
+F1 is highest at $t = 0.35$, with 0.80: all four cats are found with only two false alarms. Accuracy is 0.8 at three thresholds, 0.8, 0.5 and 0.35, each with a very different precision and recall. One number never tells the whole story.
+
+<InShort>The threshold is a dial, and the cost of each kind of mistake decides where you set it.</InShort>
+
+<UseCases title="Where the threshold is set by the cost of errors" intro="The model gives a score; people choose the threshold from what a false alarm and a miss cost.">
+<UseCase sector="Healthcare" icon="🩺" title="Screening for cancer" impact="A missed cancer costs far more than an extra check.">A screening model scores each mammogram or skin photo. The threshold is set low, for very high recall, and every flagged image goes to a specialist. A lower threshold finds more cancers but calls more healthy people back for tests.</UseCase>
+<UseCase sector="Software" icon="📧" title="Spam filters" realtime impact="Real email in the spam folder is rare; a few spam messages still get through.">Each incoming email gets a spam score while it arrives. The filter moves it only above a high threshold, because a lost real email costs more than a deleted scam.</UseCase>
+<UseCase sector="Finance" icon="💳" title="Card fraud checks" realtime impact="Too low a threshold blocks honest customers at the till.">When you pay, a model scores the payment while the terminal waits. Banks can use two thresholds: block the payment above the high one, and ask you to confirm it in the app between the two.</UseCase>
+<UseCase sector="Manufacturing" icon="🏭" title="Quality control" realtime impact="Precision and recall turn directly into scrap and into faulty parts that reach customers.">A camera model gives each part a defect score on the belt. For a safety part such as a brake disc the threshold is low, so almost no defect slips through, even if some good parts are scrapped.</UseCase>
+<UseCase sector="Phones" icon="🔓" title="Face unlock" realtime impact="Apple states a chance of about 1 in 1,000,000 that a random person unlocks Face ID.">The phone compares your face with the stored one and unlocks if the match score passes a threshold. The threshold is set so that a stranger almost never gets in, at the cost of sometimes asking for your code.</UseCase>
+</UseCases>
+
+## Precision-recall and ROC curves
+
+Instead of picking one threshold, you can try every threshold and draw the result. Two curves are common.
+
+<Columns>
+<Column>
+
+### The precision-recall curve
+
+Sort the images by score. Put the threshold just below the highest score, then below the second highest, and so on. At each step compute precision and recall, and plot precision (up) against recall (across). This is the <Term id="pr-curve">precision-recall curve</Term>, or PR curve.
+
+A perfect model stays at precision 1 all the way to recall 1. A model that guesses at random stays at a precision equal to the share of positives. With 4 cats in 40 images, that is 0.1.
+
+The area under the PR curve is called <Term id="average-precision">average precision</Term> (AP). Lesson 20, Evaluating detectors, computes it step by step, because it is the main score of object detectors.
+
+</Column>
+<Column>
+
+### The ROC curve
+
+The <Term id="roc-curve">ROC curve</Term> (receiver operating characteristic, a name from radar engineering) plots recall, here called the **true-positive rate**, against the **false-positive rate**: the share of real negatives that the model flags.
+
+Its area, the **AUC** (area under the curve), has a plain meaning. Pick one random positive and one random negative. AUC is the probability that the model gives the positive the higher score. Random guessing gives 0.5, a perfect ranking gives 1.
+
+</Column>
+</Columns>
+
+<Columns>
+<Column>
+
+<Callout type="math" title="Rates on the ROC curve">
+
+$$
+\text{TPR} = \frac{\text{TP}}{\text{TP} + \text{FN}} = \text{recall} \qquad \text{FPR} = \frac{\text{FP}}{\text{FP} + \text{TN}} = 1 - \text{specificity}
+$$
+
+Each threshold gives one point $(\text{FPR}, \text{TPR})$. The threshold above every score gives $(0, 0)$; a threshold of 0 gives $(1, 1)$.
+
+</Callout>
+
+</Column>
+<Column>
+
+<Callout type="math" title="AUC as counting pairs">
+
+The 10 images have 4 cats and 6 other animals, so $4 \cdot 6 = 24$ cat and non-cat pairs. The cat wins (scores higher) in 21 of them. It loses 3: the cat at 0.60 against the dog at 0.70, and the cat at 0.35 against the dog at 0.70 and the fox at 0.45. So
+
+$$
+\text{AUC} = \frac{21}{24} = 0.875.
+$$
+
+</Callout>
+
+</Column>
+</Columns>
+
+<RocBuildAnimDiagram />
+
+### When the PR curve is the better choice
+
+The ROC curve divides false positives by the number of real negatives. When negatives are very common, even many false alarms make only a small false-positive rate, and the ROC curve still looks good. Precision divides false positives by the number of **flagged** images, so it shows the false alarms the user actually sees.
+
+<Steps title="Worked example: a good test for a rare disease">
+<Step title="The setting">
+
+A clinic screens 10,000 people for a disease that 1% of them have: 100 sick, 9,900 healthy. The test finds 90% of the sick (recall 0.9) and wrongly flags 5% of the healthy (false-positive rate 0.05).
+
+</Step>
+<Step title="The four counts">
+
+TP = $0.9 \cdot 100 = 90$ and FN = 10. FP = $0.05 \cdot 9{,}900 = 495$ and TN = $9{,}405$.
+
+</Step>
+<Step title="What the ROC view says">
+
+True-positive rate 0.9 at a false-positive rate of only 0.05: a point close to the top-left corner. Accuracy is $(90 + 9{,}405) / 10{,}000 \approx 0.95$.
+
+</Step>
+<Step title="What a patient sees">
+
+Precision is $90 / (90 + 495) \approx 0.15$. Of the people told "you may be sick", only about 15 in 100 really are. The PR view shows this at once; the ROC view hides it.
+
+</Step>
+</Steps>
+
+<Compare title="PR curve or ROC curve?" options={["PR curve", "ROC curve"]}
+  rows={[
+    ["Axes", "Precision against recall", "True-positive rate (recall) against false-positive rate"],
+    ["Random model", "Flat line at the share of positives", "The diagonal, AUC 0.5"],
+    ["Uses true negatives?", "No", "Yes, in the false-positive rate"],
+    ["More negatives, same model", "The curve drops", "The curve stays the same"],
+    ["Best for", "Rare positives, detection", "Balanced classes, comparing rankings"],
+  ]}
+  verdict="When positives are rare or true negatives cannot be counted, read the PR curve." />
+
+The metrics of this lesson each answer a different question. This table puts them side by side:
+
+<Compare title="Which number answers which question?" options={["Precision", "Recall", "F1", "ROC AUC", "PR AUC (AP)"]}
+  rows={[
+    ["Question it answers", "Of what I flagged, how much was right?", "Of all real positives, how many did I find?", "Are precision and recall both high?", "Does a random positive score above a random negative?", "How high does precision stay as recall grows?"],
+    ["Needs a threshold?", "Yes", "Yes", "Yes", "No, all thresholds", "No, all thresholds"],
+    ["Trust it when", "False alarms are costly (spam filter)", "Misses are costly (screening)", "Both errors matter and you need one number", "Classes are roughly balanced", "Positives are rare, or in detection"],
+    ["Can mislead when", "The model flags very little: 1 right out of 1 gives 1.0", "The model flags everything: recall 1.0", "The two errors have very different costs", "Negatives dominate: the rare-disease test looks good with precision 0.15", "You need a single operating point"],
+  ]}
+  verdict="Pick the metric from what each kind of error costs, then pick the threshold from that metric." />
+
+Object detection has no true negatives at all: there is no sensible count of "empty boxes correctly not drawn". This is why detectors are scored with the PR curve. The code below shows the effect. It scores the same model on a balanced test set and on one with 20 times more negatives.
+
+<CodeCell title="pr_and_roc.py">
+
+```python
+import numpy as np
+import matplotlib.pyplot as plt
+
+rng = np.random.default_rng(0)
+
+def sweep(y_true, y_score):
+    order = np.argsort(-y_score)              # highest score first
+    y = y_true[order]
+    tp = np.cumsum(y)                         # threshold just below each score
+    fp = np.cumsum(1 - y)
+    precision = tp / (tp + fp)
+    recall = tp / y.sum()
+    fpr = fp / (1 - y).sum()
+    return precision, recall, fpr
+
+def areas(precision, recall, fpr):
+    ap = np.sum(np.diff(np.concatenate([[0], recall])) * precision)
+    x = np.concatenate([[0], fpr])
+    y = np.concatenate([[0], recall])
+    auc = np.sum(np.diff(x) * (y[1:] + y[:-1]) / 2)   # trapezoids
+    return ap, auc
+
+pos = np.clip(rng.normal(0.65, 0.15, 50), 0, 1)        # 50 cats
+neg_all = np.clip(rng.normal(0.35, 0.15, 1000), 0, 1)  # up to 1000 other images
+
+fig, axes = plt.subplots(1, 2, figsize=(10, 4))
+for n_neg, color in [(50, "tab:blue"), (1000, "tab:red")]:
+    y_true = np.concatenate([np.ones(50), np.zeros(n_neg)])
+    y_score = np.concatenate([pos, neg_all[:n_neg]])
+    p, r, fpr = sweep(y_true, y_score)
+    ap, auc = areas(p, r, fpr)
+    label = f"50 cats, {n_neg} others"
+    print(f"{label:22s} AP = {ap:.3f}   ROC AUC = {auc:.3f}")
+    axes[0].plot(r, p, color=color, label=f"{label}, AP {ap:.2f}")
+    axes[1].plot(np.concatenate([[0], fpr]), np.concatenate([[0], r]), color=color, label=f"{label}, AUC {auc:.2f}")
+
+axes[0].set(xlabel="recall", ylabel="precision", title="Precision-recall", ylim=(0, 1.05))
+axes[1].plot([0, 1], [0, 1], "k--", lw=1)
+axes[1].set(xlabel="false-positive rate", ylabel="true-positive rate", title="ROC")
+for ax in axes:
+    ax.legend(fontsize=8)
+plt.show()
+```
+
+</CodeCell>
+
+The two ROC curves almost coincide, because the model ranks cats above other images just as well in both test sets. The PR curve of the larger test set is much lower: at the same recall, 20 times more negatives produce about 20 times more false alarms.
+
+<Columns>
+<Column>
+
+<Quiz
+  id="raise-threshold"
+  question="You raise the decision threshold from 0.5 to 0.8. What usually happens?"
+  options={["Precision goes up and recall goes down", "Precision and recall both go up", "Precision goes down and recall goes up", "Nothing changes, because the scores stay the same"]}
+  answer={0}
+  explanation="A higher threshold flags fewer images. The ones still flagged are the most confident, so fewer are false alarms (precision up), but more real positives fall below the threshold (recall down). For the 10 images: precision 0.75 to 1.00, recall 0.75 to 0.50."
+/>
+
+</Column>
+<Column>
+
+<Callout type="tip" title="Choosing the threshold">
+
+Pick the threshold on a validation set, never on the <Term id="test-set">test set</Term>. Choose it from the cost of each error: for example, the highest threshold that still gives 95% recall.
+
+</Callout>
+
+</Column>
+</Columns>
+
+## More than two classes
+
+<Columns>
+<Column>
+
+With $K$ classes the confusion matrix has $K \times K$ cells. Row $i$, column $j$ counts the images of class $i$ that the model labelled $j$. The diagonal holds the correct answers.
+
+Here is an animal classifier tested on 100 images:
+
+| Actual ↓, predicted → | cat | dog | fox | Total |
+|---|---|---|---|---|
+| **cat** | **40** | 8 | 2 | 50 |
+| **dog** | 6 | **30** | 4 | 40 |
+| **fox** | 1 | 3 | **6** | 10 |
+| **Total** | 47 | 41 | 12 | 100 |
+
+Accuracy is $(40 + 30 + 6) / 100 = 0.76$. The off-diagonal cells show which mistakes happen: 8 cats were called dogs, more than any other confusion.
+
+</Column>
+<Column>
+
+Each class gets its own precision and recall, by treating it as "positive" and the other two as "negative". For "fox": TP = 6, the fox column gives FP = 2 + 4 = 6, the fox row gives FN = 1 + 3 = 4.
+
+| Class | Precision | Recall | F1 |
+|---|---|---|---|
+| cat | 40 / 47 = 0.851 | 40 / 50 = 0.800 | 0.825 |
+| dog | 30 / 41 = 0.732 | 30 / 40 = 0.750 | 0.741 |
+| fox | 6 / 12 = 0.500 | 6 / 10 = 0.600 | 0.545 |
+| **macro average** | **0.694** | **0.717** | **0.704** |
+
+The table shows what accuracy hides: the model is weak on the rare class, foxes.
+
+</Column>
+</Columns>
+
+### Macro and micro averages
+
+<Columns>
+<Column>
+
+To summarize the classes in one number, there are two ways to average:
+
+- **Macro average**: compute the metric for each class, then take the plain mean. Every class counts the same, so a bad rare class pulls the score down.
+- **Micro average**: add up TP, FP and FN over all classes first, then compute the metric once. Every image counts the same, so large classes dominate.
+
+When each image has exactly one label, every wrong answer is a false positive for one class and a false negative for another. Micro precision and micro recall then both equal accuracy, here 0.76.
+
+</Column>
+<Column>
+
+<Callout type="math" title="Macro and micro averages">
+
+For classes $k = 1, \dots, K$ with counts $\text{TP}_k$, $\text{FP}_k$, $\text{FN}_k$ and precision $P_k$:
+
+$$
+P_{\text{macro}} = \frac{1}{K} \sum_{k=1}^{K} P_k \qquad P_{\text{micro}} = \frac{\sum_k \text{TP}_k}{\sum_k (\text{TP}_k + \text{FP}_k)}
+$$
+
+For the animals: $P_{\text{macro}} = (0.851 + 0.732 + 0.500) / 3 \approx 0.694$, and $P_{\text{micro}} = 76 / (76 + 24) = 0.76$.
+
+</Callout>
+
+</Column>
+</Columns>
+
+Detection uses the macro idea. Lesson 20, Evaluating detectors, computes one average precision per class and takes their plain mean: the <Term id="map">mean average precision</Term>, or mAP.
+
+<KeyIdeas>
+
+- Accuracy can mislead when one class is rare: answering "no" every time scores 99% on 990 healthy and 10 sick patients and finds nobody.
+- The confusion matrix counts true positives, false positives, false negatives and true negatives. Every metric in this lesson is a ratio of these four counts.
+- Precision = TP / (TP + FP) asks how many flagged items are right. Recall = TP / (TP + FN) asks how many real positives were found. F1, their harmonic mean, is high only when both are high.
+- The decision threshold trades precision against recall. The PR curve and the ROC curve show every threshold at once. AUC is the chance that a random positive scores above a random negative.
+- With rare positives, and in object detection, use the PR curve. With several classes, compute per-class metrics and average them, macro or micro.
+
+</KeyIdeas>

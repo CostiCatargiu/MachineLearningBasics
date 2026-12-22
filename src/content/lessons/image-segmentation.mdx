@@ -1,0 +1,538 @@
+Your phone's portrait mode keeps the person sharp and blurs everything behind them. A box around the person is not enough for that: the blur must stop exactly at the hair and the shoulders. The phone needs to know, for every pixel, whether it belongs to the person. That job is called <Term id="segmentation">image segmentation</Term>, and this lesson shows how networks do it, how to measure the result and how to get a mask with a single click.
+
+## From boxes to pixels
+
+Take one street photo and ask three questions. Classification asks "what is in the image?" and answers "a street". Detection, from lesson 16, Object detection, asks "where are the objects?" and answers with boxes. Segmentation asks "which object does each pixel belong to?" and answers with a <Term id="mask">mask</Term>: a grid the size of the image that holds a label for every pixel.
+
+There are three kinds of segmentation: <Term id="semantic-segmentation">semantic segmentation</Term>, <Term id="instance-segmentation">instance segmentation</Term> and <Term id="panoptic-segmentation">panoptic segmentation</Term>. They differ in what they store for each pixel. Countable objects such as cars and people are called "things"; regions such as road and sky are called "stuff".
+
+<Compare title="Three kinds of segmentation" options={["Semantic", "Instance", "Panoptic"]}
+  rows={[["Each pixel gets", "A class: road, sky, car, person", "An object mask, for things only: car 1, car 2, person 1", "A class, plus an object id for things"], ["Two touching cars", "One \"car\" region", "Two separate masks", "Two separate masks"], ["Road and sky", "Labelled", "Nothing", "Labelled"], ["Can you count the cars?", "No", "Yes", "Yes"], ["Models in this lesson", "FCN, U-Net", "Mask R-CNN, YOLO-seg", "Not covered here"]]}
+  verdict="Semantic answers 'what is this pixel?', instance answers 'which object is it?', and panoptic answers both." />
+
+Switch between them on the same scene below and hover the picture to read the label of each region.
+
+<SegmentationTypesDemo />
+
+Look at the two cars that overlap. In the semantic view they melt into one blue area, and you cannot count them. In the instance view each car has its own colour, but the road and the sky are empty. Only the panoptic view answers both "what is this pixel?" and "which object is it?".
+
+A box is enough when you only need to count or follow objects. You need a mask when the shape or the area matters:
+
+- A doctor wants the area or volume of a tumour, not the box around it.
+- A robot arm needs the outline of a part to pick it up without hitting its neighbour.
+- Background removal and portrait blur must follow the edge of the hair.
+- A farmer wants the area of a field, or of the weeds in it, from a drone image.
+
+<UseCases title="Where pixel masks matter" intro="In each case the shape or the area of the region is the answer, so a box would be wrong.">
+<UseCase sector="Phones" icon="📱" title="Portrait mode and call backgrounds" realtime impact="The mask must be ready for every frame of the video.">The camera app predicts a person mask for each frame, then blurs or replaces every pixel outside it.</UseCase>
+<UseCase sector="Healthcare" icon="🩺" title="Organs and tumours in scans" impact="Measures sizes that are slow to outline by hand.">A segmentation model outlines an organ or a tumour in CT or MRI slices. A doctor checks and corrects the outline, and the software computes its volume.</UseCase>
+<UseCase sector="Automotive" icon="🚗" title="Drivable area and lanes" realtime impact="The car plans its path on the pixels marked as road.">Driver-assistance cameras label which pixels are road, lane marking, kerb or obstacle, frame after frame.</UseCase>
+<UseCase sector="Agriculture" icon="🌱" title="Weeds and crop area" impact="Sprays only where weeds grow, and measures fields.">Drone or tractor cameras separate crop, weed and soil pixels, so a sprayer can target the weeds and the farmer can measure the planted area.</UseCase>
+<UseCase sector="Environment" icon="🛰️" title="Buildings and floods from satellites" impact="Maps large areas without walking them.">Models mark building footprints, water and burned land in satellite images, for maps and for disaster response.</UseCase>
+</UseCases>
+
+## A label for every pixel
+
+The simplest idea: treat segmentation as classification, once per pixel. The network outputs a score for every class at every pixel, so for an image of height $H$ and width $W$ with $C$ classes the output has shape $H \times W \times C$. A <Term id="softmax">softmax</Term> over the $C$ scores gives the probabilities of each pixel, and the training loss is the <Term id="cross-entropy">cross-entropy</Term> averaged over all pixels.
+
+The problem is resolution. The CNNs of lesson 14, CNN architectures, shrink the image on purpose: every <Term id="stride">stride</Term> of 2 and every 2 × 2 <Term id="pooling">pooling</Term> halves the height and the width (lesson 12, Convolutions). After five halvings a 224 × 224 image is a 7 × 7 map. Each of those 49 cells knows a lot about "what", but almost nothing about the exact edge.
+
+So a segmentation network needs a way back up: <Term id="upsampling">upsampling</Term>. The three common ways, on a 2 × 2 map that becomes 4 × 4:
+
+<UpsampleAnimDiagram />
+
+<Columns>
+<Column>
+
+**Nearest neighbour** copies each value into a 2 × 2 block. It is fast and keeps class labels as they are, but the result looks blocky.
+
+**Bilinear** gives each new pixel a weighted average of the four nearest old pixels, so values change smoothly. The numbers on the right follow the usual convention (PyTorch's default, `align_corners=False`).
+
+**Transposed convolution** learns how to upsample. Each input value multiplies a small kernel, and the result is written into the output. With a 2 × 2 kernel and stride 2 the blocks do not overlap. A kernel of all 1s gives exactly nearest neighbour; training finds better kernels.
+
+</Column>
+<Column>
+
+<Callout type="math" title="Example: the input [[1, 3], [5, 7]]">
+
+Nearest: each value fills a 2 × 2 block.
+
+Bilinear: new pixels sit at positions $0,\ 0.25,\ 0.75,\ 1$ between the old ones, so the first row is $1,\ 1.5,\ 2.5,\ 3$, and the whole map is
+
+$$
+\begin{bmatrix} 1 & 1.5 & 2.5 & 3 \\ 2 & 2.5 & 3.5 & 4 \\ 4 & 4.5 & 5.5 & 6 \\ 5 & 5.5 & 6.5 & 7 \end{bmatrix}
+$$
+
+For example $1.5 = 0.75 \cdot 1 + 0.25 \cdot 3$.
+
+Transposed convolution with the example kernel $\begin{bmatrix} 1 & 0.5 \\ 0.5 & 0.25 \end{bmatrix}$: the value 3 writes $3,\ 1.5,\ 1.5,\ 0.75$ into its block. The output size is
+
+$$
+(n - 1) \cdot s + k = (2 - 1) \cdot 2 + 2 = 4.
+$$
+
+</Callout>
+
+</Column>
+</Columns>
+
+The fully convolutional network (FCN, Long, Shelhamer and Darrell, 2015) put these pieces together. It replaced the fully connected layers of a classifier with convolutions, so the network outputs a coarse map of class scores, and then upsampled that map back to the size of the image.
+
+<CodeCell title="upsample_by_hand.py">
+
+```python
+import numpy as np
+
+x = np.array([[1, 3], [5, 7]], dtype=float)
+
+# Nearest neighbour: repeat each value twice along both axes
+nearest = x.repeat(2, axis=0).repeat(2, axis=1)
+print("nearest:\n", nearest)
+
+# Bilinear (align_corners=False): where each new pixel sits between the old ones
+pos = np.clip((np.arange(4) + 0.5) / 2 - 0.5, 0, 1)   # [0, 0.25, 0.75, 1]
+rows = np.outer(1 - pos, x[0]) + np.outer(pos, x[1])  # mix the two rows
+bilinear = rows[:, [0]] * (1 - pos) + rows[:, [1]] * pos  # then the two columns
+print("bilinear:\n", bilinear)
+
+# Transposed convolution, 2 x 2 kernel, stride 2: each value stamps a scaled kernel
+k = np.array([[1, 0.5], [0.5, 0.25]])
+transposed = np.kron(x, k)
+print("transposed conv:\n", transposed)
+```
+
+</CodeCell>
+
+Try a kernel of all 1s in the last block: the result matches `nearest`.
+
+## U-Net
+
+<Term id="u-net">U-Net</Term> (Ronneberger, Fischer and Brox, 2015) was built to segment cells in microscope images, and U-Net style networks are still widely used for medical images. Its picture looks like a U. The left side, the encoder, shrinks the image step by step and learns "what" is there. The bottom, the bottleneck, is the smallest and deepest map. The right side, the decoder, grows the map back to full size.
+
+The trick is the skip connections. Before each shrink, the encoder keeps a copy of its feature map. At the same size on the way up, the decoder joins that copy to its own channels. The coarse map knows what the object is; the copy from the encoder knows where its edges are. Together they give sharp masks.
+
+<UNetAnimDiagram />
+
+<Columns>
+<Column>
+
+The shapes for a 128 × 128 grey image with 4 levels, using the channel counts of the original U-Net (64 at the top, doubled at each level) and padded 3 × 3 convolutions so the size only changes at the pooling and upsampling steps:
+
+| Stage | Size | Channels |
+|---|---|---|
+| Input | 128 × 128 | 1 |
+| Encoder level 1 | 128 × 128 | 64 |
+| Encoder level 2 | 64 × 64 | 128 |
+| Encoder level 3 | 32 × 32 | 256 |
+| Encoder level 4 | 16 × 16 | 512 |
+| Bottleneck | 8 × 8 | 1024 |
+| Decoder level 4 | 16 × 16 | 512 |
+| Decoder level 3 | 32 × 32 | 256 |
+| Decoder level 2 | 64 × 64 | 128 |
+| Decoder level 1 | 128 × 128 | 64 |
+| Output (1 × 1 conv) | 128 × 128 | C classes |
+
+</Column>
+<Column>
+
+<Callout type="math" title="What a skip connection adds">
+
+At decoder level 4, upsampling the 8 × 8 × 1024 bottleneck gives 16 × 16 × 512. The skip connection brings the 16 × 16 × 512 copy from encoder level 4. Joined along the channels, that is
+
+$$
+512 + 512 = 1024 \text{ channels},
+$$
+
+which two 3 × 3 convolutions bring back down to 512.
+
+The map at the bottom has $8 \times 8 = 64$ cells for $128 \times 128 = 16{,}384$ pixels, one cell for every 256 pixels. The skips hand the decoder the detail that this small map lost.
+
+</Callout>
+
+</Column>
+</Columns>
+
+The original paper used no padding, so its output was smaller than its input: a 572 × 572 tile gave a 388 × 388 mask. Most code today pads, as in the table, so the mask has the size of the image.
+
+U-Net works with few labelled images, which matters in medicine, where an expert must draw every mask. The paper trained on 30 labelled microscope images of 512 × 512 pixels. Three things help:
+
+- Every pixel is a training example, so one image gives thousands of labels.
+- Heavy data augmentation, especially elastic warping, makes new images from old ones.
+- The network is small enough to train from scratch. Today you often start from a pretrained encoder instead (<Term id="transfer-learning">transfer learning</Term>).
+
+<Callout type="tip" title="Dice loss">
+
+When the object covers only a few percent of the image, plain cross-entropy is dominated by background pixels. Medical U-Nets often add a Dice loss, $1 - \text{Dice}$, which only looks at the overlap with the object. Section 24.5 defines the <Term id="dice">Dice score</Term>.
+
+</Callout>
+
+<Quiz id="seg-instance-vs-semantic" question="A warehouse robot must pick one box at a time from a pile of identical boxes that touch each other. Which output does it need?" options={["Semantic segmentation: a 'box' label for every pixel", "Instance segmentation: a separate mask for each box", "Classification: 'boxes' for the whole image", "Upsampling of the input image"]} answer={1} explanation="Semantic segmentation would mark all touching boxes as one 'box' region, so the robot could not tell where one box ends. Instance segmentation gives each box its own mask, so the robot can pick one." />
+
+## Masks for each object
+
+U-Net labels pixels by class, which is semantic segmentation. To separate two touching cars you need instance segmentation, and the usual way is to start from a detector and add a mask to each box. You met the first such model in lesson 17, Two-stage detectors.
+
+<Columns>
+<Column>
+
+**Mask R-CNN (2017)** adds a mask branch to Faster R-CNN with <Term id="fpn">FPN</Term>. For each region, <Term id="roi-align">RoIAlign</Term> cuts out aligned features, and a small convolutional branch predicts a 28 × 28 mask. At test time that mask is resized to the size of the box, thresholded at 0.5 and pasted into the image.
+
+The mask only has to separate one object from its background inside its box, so the branch can be small. Lesson 17 has the details.
+
+</Column>
+<Column>
+
+**YOLO-seg** keeps the one-stage design of lesson 21, The YOLO family. The network predicts a set of prototype masks for the whole image, 32 of them in YOLOv8's segmentation head, and every detected object also gets 32 coefficients.
+
+The object's mask is the weighted sum of the prototypes with its coefficients, passed through a <Term id="sigmoid">sigmoid</Term> and cropped to its box. The prototypes are computed once per image, so a mask costs little more than a box.
+
+</Column>
+</Columns>
+
+<Callout type="math" title="A YOLO-seg mask, as numbers">
+
+With $P_1, \dots, P_{32}$ the prototype masks and $c_1, \dots, c_{32}$ the coefficients of one object, its mask is
+
+$$
+M = \sigma\left( c_1 P_1 + c_2 P_2 + \dots + c_{32} P_{32} \right),
+$$
+
+set to 0 outside the box, and a pixel belongs to the object where $M \gt 0.5$. For a 640 × 640 input, YOLOv8 predicts the prototypes at 160 × 160, a quarter of the input size, and scales the mask up.
+
+</Callout>
+
+<ProtoMaskDiagram />
+
+Which one to choose follows lesson 19, Choosing a detector. Mask R-CNN runs at about 5 frames per second in its paper and gives careful masks for offline work, such as labelling or measuring parts in a factory image. YOLO-seg runs in real time on a GPU and is the usual pick for video, robots and phones.
+
+Both models give one mask per object of a fixed set of classes; for semantic labels of every pixel, use a U-Net style network instead. Section 24.7 compares all the models of this lesson side by side.
+
+## Measuring masks
+
+A predicted mask and the true mask can be compared pixel by pixel. A pixel in both is a true positive (TP), a pixel only in the prediction is a false positive (FP), and a pixel only in the truth is a false negative (FN). Every other pixel is a true negative (TN): background in both.
+
+<Columns>
+<Column>
+
+**Mask <Term id="iou">IoU</Term>** is the same intersection over union as for boxes, counted in pixels:
+
+$$
+\text{IoU} = \frac{TP}{TP + FP + FN}.
+$$
+
+**The Dice score** counts the overlap twice and divides by the two sizes:
+
+$$
+\text{Dice} = \frac{2\,TP}{2\,TP + FP + FN}.
+$$
+
+**Pixel accuracy** is the share of all pixels that are right:
+
+$$
+\text{accuracy} = \frac{TP + TN}{\text{all pixels}}.
+$$
+
+</Column>
+<Column>
+
+<Callout type="math" title="Example: a 4 × 4 square shifted by one pixel">
+
+On a 6 × 6 grid the true mask is a 4 × 4 square of 16 pixels. The prediction is the same square moved one column to the right.
+
+The two overlap in $4 \times 3 = 12$ pixels, so $TP = 12$, $FP = 4$, $FN = 4$, and $TN = 36 - 20 = 16$.
+
+$$
+\text{IoU} = \frac{12}{20} = 0.6, \quad \text{Dice} = \frac{24}{32} = 0.75
+$$
+
+Pixel accuracy: $28 / 36 \approx 0.78$.
+
+</Callout>
+
+</Column>
+</Columns>
+
+<Steps title="Dice from IoU">
+<Step title="Name the union">Write $U = TP + FP + FN$, the union. Then $\text{IoU} = TP / U$.</Step>
+<Step title="Rewrite the Dice denominator">$2\,TP + FP + FN = U + TP$, so $\text{Dice} = \dfrac{2\,TP}{U + TP}$.</Step>
+<Step title="Divide by U">Divide top and bottom by $U$: $\text{Dice} = \dfrac{2\,\text{IoU}}{1 + \text{IoU}}$. Check: $2 \cdot 0.6 / 1.6 = 0.75$.</Step>
+</Steps>
+
+So Dice and IoU always rank two predictions the same way, and Dice is never below IoU. Medical papers usually report Dice; detection benchmarks report IoU.
+
+Pixel accuracy is the trap. Suppose the object covers 20 pixels of a 20 × 20 image, which is 5 %, and the model predicts no object at all. It is right on the 380 background pixels, so its pixel accuracy is $380 / 400 = 95\,\%$.
+
+Its IoU and Dice are both 0, which is the honest answer. Try the "small object missed" preset below.
+
+<MaskMetricsDemo />
+
+For instance segmentation, COCO reports mask AP. It is computed exactly like the box AP of lesson 20, Evaluating detectors, but a prediction matches a true object when their mask IoU, not their box IoU, is above the threshold. The main number averages AP over IoU thresholds from 0.50 to 0.95 in steps of 0.05, so a mask must follow the outline closely to score well.
+
+<Quiz id="seg-dice-iou" question="A predicted mask has IoU 0.5 with the true mask. What is its Dice score?" options={["0.25", "0.5", "about 0.67", "1.0"]} answer={2} explanation="Dice = 2 × IoU / (1 + IoU) = 2 × 0.5 / 1.5 = 0.667. Dice is always at least as large as IoU, and both are 1 only for a perfect mask." />
+
+<CodeCell title="iou_and_dice.py">
+
+```python
+import numpy as np
+
+gt = np.zeros((6, 6), dtype=bool)
+gt[1:5, 1:5] = True                 # 4 x 4 true square
+pred = np.zeros_like(gt)
+pred[1:5, 2:6] = True               # the same square, one column to the right
+
+tp = np.sum(pred & gt)
+fp = np.sum(pred & ~gt)
+fn = np.sum(~pred & gt)
+tn = np.sum(~pred & ~gt)
+iou = tp / (tp + fp + fn)
+dice = 2 * tp / (2 * tp + fp + fn)
+acc = (tp + tn) / gt.size
+print(f"TP={tp} FP={fp} FN={fn} TN={tn}")
+print(f"IoU={iou:.3f}  Dice={dice:.3f}  pixel accuracy={acc:.3f}")
+print("2*IoU/(1+IoU) =", round(2 * iou / (1 + iou), 3))
+```
+
+</CodeCell>
+
+## Promptable segmentation with SAM
+
+The models so far learn a fixed list of classes. The Segment Anything Model, <Term id="sam">SAM</Term> (Kirillov and colleagues, Meta AI, 2023), works differently: you give it a <Term id="prompt">prompt</Term>, a click on the object or a box around it, and it returns the mask of whatever is there, with no class name. It was trained on SA-1B, a dataset of about 11 million images and over 1 billion masks, so it outlines objects in images it has never seen.
+
+<Cards cols={3}>
+<Card title="Image encoder, once" icon="🖼️">A large vision transformer (lesson 27, Attention and transformers) turns the image, resized so its longer side is 1024 pixels, into a 64 × 64 grid of features. This is the slow part, and it runs once per image.</Card>
+<Card title="Prompt encoder, per click" icon="👆">Turns the points (each marked as "object" or "not object") and the box into a few vectors.</Card>
+<Card title="Mask decoder, per click" icon="✂️">A light decoder combines the prompt with the image features and outputs the masks. The paper reports about 50 ms for this part in a web browser, so new clicks feel instant.</Card>
+</Cards>
+
+One click can be ambiguous. A click on a shirt could mean the shirt or the whole person. SAM therefore returns three candidate masks for a single click, each with a score that predicts its own IoU, and you keep the best one or add more clicks. A click marked "not object" removes a region you do not want.
+
+The demo below imitates this interaction. Click to add points, switch to negative points to remove a region, or drag a box. It shows three candidates of growing size, each with its area and a score.
+
+<PromptSegmentDemo />
+
+The demo grows the region from your clicks over pixels of similar colour, so it fails on objects that change colour, where SAM, a large trained network, still works. SAM 2 (2024) extends the same idea to video: you click the object in one frame and it follows the mask through the next frames.
+
+SAM has no idea what the object is called. Pair it with a detector that reads text, such as Grounding DINO from lesson 25, Zero-shot detection, and you get the idea behind Grounded SAM: the text "dog" finds a box, and SAM turns the box into an outline.
+
+## Using it in practice
+
+The pick depends on the job:
+
+<Compare title="Four segmentation models" options={["U-Net", "Mask R-CNN", "YOLO-seg", "SAM"]}
+  rows={[["You need", "A class for every pixel, including road and sky", "A careful mask for each counted object, offline", "A mask for each counted object, in video", "A mask of any object on demand, without training"], ["Output", "Semantic: a class per pixel", "Instance: a 28 × 28 mask per box, resized", "Instance: prototypes mixed by 32 coefficients per object", "Three candidate masks per prompt, no class name"], ["Classes", "A fixed list", "A fixed list", "A fixed list", "Any object; no names"], ["Labels to collect", "One full mask per image, every pixel labelled", "A polygon per object", "A polygon per object", "None to start"], ["Speed", "Real time is possible with a small network", "About 5 frames per second in its paper", "Real time on a GPU", "The image encoder is slow; each click is fast"]]}
+  best={[-1, -1, -1, 3, 2]} verdict="Pick by the output you need first, then by speed: YOLO-seg for live instance masks, SAM to get masks without training." />
+
+For a mask of an object named in text, combine a text detector with SAM (Grounded SAM). That means two large models, not for small devices.
+
+Masks are slow to draw by hand, so labelling is often the largest cost. A common workflow uses SAM to propose masks that a person accepts or corrects, then trains a smaller model such as YOLO-seg or a U-Net on them, with <Term id="fine-tuning">fine-tuning</Term> from pretrained weights. That small model then runs in real time where SAM would be too slow.
+
+Before any network, try the simplest method. When the object is clearly brighter than the background, a threshold already gives a mask, as in lesson 32, Image processing with OpenCV. This cell builds a synthetic image, thresholds it and scores the result against the true mask.
+
+<CodeCell title="threshold_segmentation.py">
+
+```python
+import numpy as np
+import matplotlib.pyplot as plt
+
+rng = np.random.default_rng(0)
+H, W = 64, 64
+yy, xx = np.mgrid[0:H, 0:W]
+truth = (yy - 30) ** 2 + (xx - 34) ** 2 < 14 ** 2       # a disc is the object
+image = 0.3 + 0.4 * truth + rng.normal(0, 0.12, (H, W))  # brighter object, noisy
+
+pred = image > 0.5                                       # threshold halfway
+tp = np.sum(pred & truth)
+iou = tp / np.sum(pred | truth)
+dice = 2 * tp / (pred.sum() + truth.sum())
+print(f"object pixels: {truth.sum()}  IoU: {iou:.3f}  Dice: {dice:.3f}")
+
+fig, ax = plt.subplots(1, 3, figsize=(9, 3))
+for a, img, t in zip(ax, [image, truth, pred], ["image", "true mask", "threshold > 0.5"]):
+    a.imshow(img, cmap="gray")
+    a.set_title(t)
+    a.axis("off")
+plt.show()
+```
+
+</CodeCell>
+
+Change the noise from 0.12 to 0.25 and run it again: the IoU drops, because noisy background pixels cross the threshold. Real photos are far harder, which is why trained networks do the work.
+
+The next two blocks need PyTorch, so they run in Google Colab, not in this page. Open the lesson's notebook with the Colab button. The first runs YOLO segmentation on a photo and reads the masks.
+
+```python
+!pip install -q ultralytics
+```
+
+```python
+from ultralytics import YOLO
+import matplotlib.pyplot as plt
+
+model = YOLO("yolo11n-seg.pt")                 # nano segmentation model, 80 COCO classes
+results = model("https://ultralytics.com/images/bus.jpg")
+r = results[0]                                 # on your own computer, r.show() opens the picture
+
+masks = r.masks.data                           # one 0/1 mask per object: (objects, height, width)
+print("mask tensor shape:", tuple(masks.shape))
+for cls, m in zip(r.boxes.cls.tolist(), masks):
+    print(f"{r.names[int(cls)]:>10}  {int(m.sum())} mask pixels")
+print("outline of the first object, in image pixels:", r.masks.xy[0][:3], "...")
+
+plt.imshow(r.plot()[:, :, ::-1])               # boxes and coloured masks; plot() returns BGR, so flip to RGB
+plt.axis("off")
+plt.show()
+```
+
+The second prompts SAM with one click through Hugging Face `transformers`. It prints the score of each of the three candidate masks and shows them.
+
+```python
+# Runs in Google Colab: SAM with one positive click
+import torch, requests
+import matplotlib.pyplot as plt
+from PIL import Image
+from transformers import SamModel, SamProcessor
+
+processor = SamProcessor.from_pretrained("facebook/sam-vit-base")
+model = SamModel.from_pretrained("facebook/sam-vit-base")
+
+url = "https://huggingface.co/ybelkada/segment-anything/resolve/main/assets/car.png"
+image = Image.open(requests.get(url, stream=True).raw).convert("RGB")
+input_points = [[[450, 600]]]                  # one click (x, y) on the car
+
+inputs = processor(image, input_points=input_points, return_tensors="pt")
+with torch.no_grad():
+    outputs = model(**inputs)
+
+masks = processor.image_processor.post_process_masks(
+    outputs.pred_masks.cpu(), inputs["original_sizes"].cpu(), inputs["reshaped_input_sizes"].cpu()
+)
+scores = outputs.iou_scores[0, 0]               # three candidates, each with a predicted IoU
+print("predicted IoU of each candidate:", scores.tolist())
+
+fig, ax = plt.subplots(1, 3, figsize=(15, 5))
+for i in range(3):
+    ax[i].imshow(image)
+    ax[i].imshow(masks[0][0, i].numpy(), alpha=0.5)
+    ax[i].set_title(f"candidate {i + 1}: {scores[i]:.2f}")
+    ax[i].axis("off")
+plt.show()
+```
+
+<UseCases title="Masks at work" intro="Instance masks and promptable models outside the lab.">
+<UseCase sector="Media" icon="🖌️" title="Select subject in photo editors" impact="One click instead of tracing an outline.">Photo editors and phone gallery apps offer to select or cut out the main subject. A segmentation model predicts the mask, and you refine it with a few clicks.</UseCase>
+<UseCase sector="Robotics" icon="🦾" title="Grasping objects" realtime impact="The arm picks one item from a cluttered bin.">An instance model gives each item its own mask, so the robot can choose a grasp point on one item and avoid the others.</UseCase>
+<UseCase sector="Software" icon="🏷️" title="Faster labelling" impact="Turns outlining into clicking.">Annotation tools use SAM to propose a mask from a click or a box. The person only accepts or fixes it, then trains a smaller model on the result.</UseCase>
+<UseCase sector="Manufacturing" icon="🏭" title="Measuring defects" impact="Gives the area of a scratch or stain, not only its position.">A segmentation model outlines defects on a part. The area in pixels, scaled to millimetres, decides whether the part passes.</UseCase>
+</UseCases>
+
+<Exercise id="seg-upsample-nearest" title="Nearest-neighbour upsampling">
+
+Write `upsample_nearest(x, k)` for a 2D array `x` and a whole number `k` of at least 1. It must return an array `k` times taller and `k` times wider, where each value of `x` fills a `k` × `k` block. For example, `[[1, 2]]` with `k = 2` gives `[[1, 1, 2, 2], [1, 1, 2, 2]]`.
+
+<Starter>
+
+```python
+import numpy as np
+
+def upsample_nearest(x, k):
+    x = np.asarray(x)
+    # your code here
+    return x
+```
+
+</Starter>
+
+<Tests>
+
+```python
+check(lambda: np.array_equal(upsample_nearest(np.array([[1, 2]]), 2), np.array([[1, 1, 2, 2], [1, 1, 2, 2]])), "[[1, 2]] with k = 2 gives [[1, 1, 2, 2], [1, 1, 2, 2]]")
+check(lambda: upsample_nearest(np.zeros((2, 3)), 3).shape == (6, 9), "a 2 x 3 array with k = 3 becomes 6 x 9")
+check(lambda: np.array_equal(upsample_nearest(np.array([[1, 3], [5, 7]]), 1), np.array([[1, 3], [5, 7]])), "k = 1 returns the same values")
+check(lambda: np.array_equal(upsample_nearest(np.array([[1, 3], [5, 7]]), 2)[2:4, 0:2], np.full((2, 2), 5)), "with k = 2 the value 5 fills rows 2 to 3, columns 0 to 1")
+```
+
+</Tests>
+
+<Hint>`np.repeat(x, k, axis=0)` repeats every row `k` times.</Hint>
+
+<Hint>Repeat along axis 0, then repeat the result along axis 1.</Hint>
+
+<Solution>
+
+```python
+import numpy as np
+
+def upsample_nearest(x, k):
+    x = np.asarray(x)
+    return np.repeat(np.repeat(x, k, axis=0), k, axis=1)
+```
+
+</Solution>
+
+</Exercise>
+
+<Exercise id="seg-mask-iou-dice" title="IoU and Dice of two masks">
+
+Write `mask_iou_dice(pred, gt)` for two arrays of the same shape that hold 0 and 1 (or False and True). Return a tuple `(iou, dice)` of two floats, with $\text{IoU} = TP / (TP + FP + FN)$ and $\text{Dice} = 2\,TP / (2\,TP + FP + FN)$. If both masks are empty, the prediction is perfect: return `(1.0, 1.0)`.
+
+<Starter>
+
+```python
+import numpy as np
+
+def mask_iou_dice(pred, gt):
+    pred = np.asarray(pred).astype(bool)
+    gt = np.asarray(gt).astype(bool)
+    # your code here
+    return (0.0, 0.0)
+```
+
+</Starter>
+
+<Tests>
+
+```python
+a = np.zeros((6, 6), dtype=int); a[1:5, 1:5] = 1
+b = np.zeros((6, 6), dtype=int); b[1:5, 2:6] = 1
+check(lambda: close(mask_iou_dice(b, a), (0.6, 0.75)), "a 4 x 4 square shifted by one column gives IoU 0.6 and Dice 0.75")
+check(lambda: close(mask_iou_dice(a, a), (1.0, 1.0)), "identical masks give (1.0, 1.0)")
+check(lambda: close(mask_iou_dice(np.zeros((3, 3)), np.zeros((3, 3))), (1.0, 1.0)), "two empty masks give (1.0, 1.0)")
+check(lambda: close(mask_iou_dice(np.zeros((6, 6)), a), (0.0, 0.0)), "an empty prediction of a real object gives (0.0, 0.0)")
+check(lambda: close(mask_iou_dice(np.array([[1, 1, 1, 1]]), np.array([[1, 1, 0, 0]])), (0.5, 2 / 3)), "[1, 1, 1, 1] against [1, 1, 0, 0] gives IoU 0.5 and Dice 2/3")
+```
+
+</Tests>
+
+<Hint>With boolean arrays, `pred & gt` is the overlap and `pred | gt` is the union. `np.sum` counts the True values.</Hint>
+
+<Hint>Compute `tp`, `fp = np.sum(pred & ~gt)` and `fn = np.sum(~pred & gt)`. Check `tp + fp + fn == 0` first, for two empty masks.</Hint>
+
+<Solution>
+
+```python
+import numpy as np
+
+def mask_iou_dice(pred, gt):
+    pred = np.asarray(pred).astype(bool)
+    gt = np.asarray(gt).astype(bool)
+    tp = np.sum(pred & gt)
+    fp = np.sum(pred & ~gt)
+    fn = np.sum(~pred & gt)
+    if tp + fp + fn == 0:
+        return (1.0, 1.0)
+    return (float(tp / (tp + fp + fn)), float(2 * tp / (2 * tp + fp + fn)))
+```
+
+</Solution>
+
+</Exercise>
+
+<KeyIdeas>
+
+- Semantic segmentation labels every pixel with a class, instance segmentation gives each object its own mask, and panoptic segmentation does both.
+- Classifier CNNs shrink the image; segmentation networks grow it back with nearest, bilinear or learned (transposed convolution) upsampling.
+- U-Net's skip connections bring the encoder's fine detail to the decoder, and it trains well on few labelled images.
+- Mask R-CNN predicts a 28 × 28 mask per box; YOLO-seg mixes shared prototype masks with per-object coefficients, fast enough for video.
+- Measure masks with IoU or Dice, where Dice = 2·IoU / (1 + IoU), not with pixel accuracy. SAM turns a click or a box into candidate masks for any object.
+
+</KeyIdeas>

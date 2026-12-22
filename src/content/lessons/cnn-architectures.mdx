@@ -1,0 +1,699 @@
+Type "dog" into the search box of the photo gallery on your phone, and it finds your dog photos, although you never labelled one. A convolutional network looked at every photo and named what is in it.
+
+In lesson 12, Convolutions, one kernel slid over a grayscale image and produced one feature map. Real networks work on colour images, use dozens of kernels per layer and stack many layers. This lesson shows how channels, pooling and the layer stack fit together in a <Term id="cnn">convolutional neural network</Term>, from LeNet to ResNet.
+
+## Channels and many filters
+
+A grayscale image is one grid of numbers. A colour image is three grids of the same size: one for red, one for green and one for blue. Each grid is a **channel**. A 32 × 32 colour image is therefore a block of numbers of shape 32 × 32 × 3: height, width and channels.
+
+<Callout type="info" title="Order of the dimensions">
+
+This lesson writes shapes as height × width × channels. PyTorch puts the channels first, so the same image is a tensor of shape 3 × 32 × 32 there.
+
+</Callout>
+
+A <Term id="kernel">filter</Term> in a convolutional layer always covers **all** input channels. On a colour image a 3 × 3 filter is really a 3 × 3 × 3 block of weights. At each position it multiplies 27 pixel values by 27 weights and adds them up, plus one bias. The result is still a single number per position, so one filter gives one <Term id="feature-map">feature map</Term>.
+
+One filter finds one kind of pattern, for example a vertical edge. A layer therefore has many filters, for example 16, and each one learns a different pattern. Their 16 feature maps are stacked, so the output has **depth 16**.
+
+<ChannelsFilterDiagram />
+
+The output of this layer is the input of the next one: a block with 16 channels. A filter in the next layer then spans all 16 of them.
+
+<Columns>
+<Column>
+
+<Callout type="math" title="A convolutional layer with channels">
+
+The input $I$ has $C_{\text{in}}$ channels. Filter number $f$ has weights $K_f$ of shape $k \times k \times C_{\text{in}}$ and one bias $b_f$. Its feature map is
+
+$$
+S_f[i, j] = b_f + \sum_{c=1}^{C_{\text{in}}} \sum_{u=0}^{k-1} \sum_{v=0}^{k-1} I[i + u,\, j + v,\, c] \cdot K_f[u, v, c]
+$$
+
+- $i, j$: the position in the output map;
+- $u, v$: the position inside the filter;
+- $c$: the channel.
+
+A layer with $C_{\text{out}}$ filters outputs $C_{\text{out}}$ feature maps. Its number of learned parameters is
+
+$$
+P = k \cdot k \cdot C_{\text{in}} \cdot C_{\text{out}} + C_{\text{out}}
+$$
+
+The first term counts the weights of all filters. The second counts one bias per filter. The image size does not appear: the same filters slide over an image of any size.
+
+</Callout>
+
+</Column>
+<Column>
+
+<Steps title="Counting parameters: 16 filters of size 3 × 3 on a 32 × 32 colour image">
+<Step title="One filter">
+
+It spans 3 × 3 pixels and all 3 channels: $3 \cdot 3 \cdot 3 = 27$ weights.
+
+</Step>
+<Step title="Add the bias">
+
+Each filter has one bias: $27 + 1 = 28$ parameters.
+
+</Step>
+<Step title="All filters">
+
+There are 16 filters: $16 \cdot 28 = 448$ parameters. This matches $P = 3 \cdot 3 \cdot 3 \cdot 16 + 16 = 448$.
+
+</Step>
+<Step title="Compare with a dense layer">
+
+With padding, the layer outputs $32 \cdot 32 \cdot 16 = 16{,}384$ numbers from $32 \cdot 32 \cdot 3 = 3{,}072$ inputs. A dense layer with the same inputs and outputs connects every input to every output: $3{,}072 \cdot 16{,}384 = 50{,}331{,}648$ weights, plus $16{,}384$ biases, so $50{,}348{,}032$ parameters. That is more than 100,000 times as many as the convolutional layer.
+
+</Step>
+</Steps>
+
+</Column>
+</Columns>
+
+### A deeper layer, counted the same way
+
+Deep in a network the filters are still 3 × 3, but the input has many channels. Take a layer that reads 64 channels and has 128 filters:
+
+| Piece | Count | Value |
+|---|---|---|
+| Weights of one filter | $3 \cdot 3 \cdot 64$ | 576 |
+| Plus its bias | $576 + 1$ | 577 |
+| All 128 filters | $128 \cdot 577$ | 73,856 |
+
+That one layer has 73,856 parameters, 165 times as many as the first layer above, although the filter is the same 3 × 3. The number of channels in and out drives the count, not the kernel size. The same layer has 73,856 parameters on a 56 × 56 map and on a 224 × 224 map; only the computation grows with the map.
+
+<Callout type="warning" title="Forgetting the input channels">
+
+The most common counting slip is $k \cdot k \cdot C_{\text{out}}$, as if each filter saw only one channel. For the layer above that gives $9 \cdot 128 = 1{,}152$ instead of 73,728 weights. Each filter is a $k \times k \times C_{\text{in}}$ block.
+
+</Callout>
+
+<Exercise id="conv-params" title="Count the parameters of a convolutional layer">
+
+Write `conv_params(k, c_in, c_out)` that returns the number of learned parameters of a convolutional layer with `c_out` filters of size `k` × `k` on an input with `c_in` channels. Count the weights and the biases, as in $P = k \cdot k \cdot C_{\text{in}} \cdot C_{\text{out}} + C_{\text{out}}$.
+
+<Starter>
+
+```python
+def conv_params(k, c_in, c_out):
+    # your code here
+    return 0
+```
+
+</Starter>
+
+<Tests>
+
+```python
+check(lambda: conv_params(3, 3, 16) == 448, "16 filters of 3x3 on an RGB image have 448 parameters")
+check(lambda: conv_params(5, 1, 8) == 208, "8 filters of 5x5 on a grayscale image have 208 parameters")
+check(lambda: conv_params(3, 64, 128) == 73856, "128 filters of 3x3 on 64 channels have 73,856 parameters")
+check(lambda: conv_params(1, 1, 1) == 2, "one 1x1 filter on one channel has 1 weight and 1 bias")
+```
+
+</Tests>
+
+<Hint>Each filter has `k * k * c_in` weights and one bias.</Hint>
+
+<Hint>Multiply the parameters of one filter, `k * k * c_in + 1`, by the number of filters.</Hint>
+
+<Solution>
+
+```python
+def conv_params(k, c_in, c_out):
+    return k * k * c_in * c_out + c_out
+```
+
+</Solution>
+
+</Exercise>
+
+## Pooling
+
+<Columns>
+<Column>
+
+After a convolution, a feature map says where a pattern appears. Often the exact pixel does not matter. "There is an edge somewhere in this corner" is enough. **<Term id="pooling">Pooling</Term>** keeps that information and throws away the fine position.
+
+Max pooling cuts the map into small blocks, usually 2 × 2, and keeps the largest value of each block. Average pooling keeps the mean instead.
+
+With 2 × 2 blocks and a <Term id="stride">stride</Term> of 2, the blocks do not overlap and each side of the map is halved. A 32 × 32 map becomes 16 × 16. Pooling works on each channel separately, so the number of channels stays the same. It has no weights to learn.
+
+</Column>
+<Column>
+
+<Callout type="math" title="Max pooling">
+
+With a $k \times k$ window and stride $k$, output cell $(i, j)$ keeps the largest value of one block of the input $X$:
+
+$$
+Y[i, j] = \max_{0 \le u, v \lt k} X[k i + u,\; k j + v]
+$$
+
+An input of size $n$ gives an output of size $\lfloor n / k \rfloor$. The brackets $\lfloor \cdot \rfloor$ mean "round down": an incomplete block at the edge is dropped. A 5 × 5 map with $k = 2$ gives a 2 × 2 output.
+
+For example, 2 × 2 max pooling of
+
+$$
+X = \begin{pmatrix} 1 & 3 & 2 & 0 \\ 4 & 6 & 1 & 1 \\ 0 & 2 & 5 & 7 \\ 1 & 1 & 3 & 8 \end{pmatrix}
+\quad\text{gives}\quad
+Y = \begin{pmatrix} 6 & 2 \\ 2 & 8 \end{pmatrix}.
+$$
+
+Average pooling of the same $X$ gives $\begin{pmatrix} 3.5 & 1 \\ 1 & 5.75 \end{pmatrix}$.
+
+</Callout>
+
+</Column>
+</Columns>
+
+Pooling has two effects:
+
+<Cards cols={2}>
+<Card title="Smaller maps" icon="📉">Each later layer has a quarter of the positions to process, so the network needs less computation and memory.</Card>
+<Card title="Tolerance to small shifts" icon="↔️">If a strong value moves by one pixel but stays inside the same 2 × 2 block, the maximum of that block does not change.</Card>
+</Cards>
+
+<PoolingDemo />
+
+<Columns>
+<Column>
+
+<Callout type="exercise" title="Experiments">
+
+1. Choose max pooling with a 2 × 2 window and stride 2. Pick one output cell and find the four input cells it comes from.
+2. Switch to average pooling. Which output values change the most, and why?
+3. Click a cell that is not the largest in its window and change its value a little. Does the max pooling output change?
+4. Set the window to 3 × 3 and the stride to 1. What happens to the output size, and why do the windows now overlap?
+
+</Callout>
+
+</Column>
+<Column>
+
+<Quiz
+  id="pool-shape"
+  question="A layer outputs 16 feature maps of size 32×32. What is the shape after 2×2 max pooling with stride 2?"
+  options={["32×32×16", "16×16×16", "16×16×8", "31×31×16"]}
+  answer={1}
+  explanation="Pooling halves the height and the width, 32 / 2 = 16. It works on each channel separately, so there are still 16 maps."
+/>
+
+</Column>
+</Columns>
+
+The code below computes the example above in two ways, with loops and with a numpy reshape. Then it moves a single bright pixel to the right and pools it after each move.
+
+<CodeCell title="max_pool.py">
+
+```python
+import numpy as np
+
+x = np.array([[1, 3, 2, 0],
+              [4, 6, 1, 1],
+              [0, 2, 5, 7],
+              [1, 1, 3, 8]])
+
+# loops: visit each 2x2 block and keep its maximum
+out = np.zeros((2, 2))
+for i in range(2):
+    for j in range(2):
+        block = x[2*i:2*i+2, 2*j:2*j+2]
+        out[i, j] = block.max()
+print("max pooling:\n", out)
+
+# the same with reshape: axis 1 and 3 run inside each block
+blocks = x.reshape(2, 2, 2, 2)
+print("max pooling with reshape:\n", blocks.max(axis=(1, 3)))
+print("average pooling:\n", blocks.mean(axis=(1, 3)))
+
+# tolerance to small shifts: move one bright pixel to the right
+for col in [2, 3, 4]:
+    img = np.zeros((6, 6))
+    img[2, col] = 1.0
+    pooled = img.reshape(3, 2, 3, 2).max(axis=(1, 3))
+    print(f"pixel in column {col} -> pooled:\n{pooled}")
+```
+
+</CodeCell>
+
+The pixel in column 2 and the pixel in column 3 give the same pooled output, because both are in the same 2 × 2 block. In column 4 it crosses into the next block, and the output changes. Pooling gives tolerance to shifts of a pixel or two, not to any shift.
+
+<Exercise id="max-pool" title="Max pooling for any window size">
+
+Write `max_pool2d(x, k=2)` for a 2D numpy array `x`. Use a $k \times k$ window with stride $k$ and return a float array of shape `(H // k, W // k)`, where `H, W = x.shape`. Drop rows and columns at the edge that do not fill a whole window.
+
+<Starter>
+
+```python
+import numpy as np
+
+def max_pool2d(x, k=2):
+    # your code here
+    return x
+```
+
+</Starter>
+
+<Tests>
+
+```python
+x4 = np.array([[1, 3, 2, 0], [4, 6, 1, 1], [0, 2, 5, 7], [1, 1, 3, 8]])
+check(lambda: close(max_pool2d(x4, 2), [[6, 2], [2, 8]]), "2x2 pooling of the 4x4 example gives [[6, 2], [2, 8]]")
+check(lambda: max_pool2d(np.arange(25).reshape(5, 5), 2).shape == (2, 2), "a 5x5 input with k=2 gives a 2x2 output (the last row and column are dropped)")
+check(lambda: close(max_pool2d(np.arange(25).reshape(5, 5), 2), [[6, 8], [16, 18]]), "the 5x5 example gives [[6, 8], [16, 18]]")
+check(lambda: close(max_pool2d(x4, 1), x4), "k=1 returns the input unchanged")
+check(lambda: close(max_pool2d(np.arange(36).reshape(6, 6), 3), [[14, 17], [32, 35]]), "3x3 pooling of a 6x6 array gives a 2x2 output")
+```
+
+</Tests>
+
+<Hint>The output has `x.shape[0] // k` rows and `x.shape[1] // k` columns. Make an array of zeros of that shape first.</Hint>
+
+<Hint>Output cell `(i, j)` is the maximum of `x[i*k:(i+1)*k, j*k:(j+1)*k]`. Fill it with two nested loops.</Hint>
+
+<Solution>
+
+```python
+import numpy as np
+
+def max_pool2d(x, k=2):
+    rows, cols = x.shape[0] // k, x.shape[1] // k
+    out = np.zeros((rows, cols))
+    for i in range(rows):
+        for j in range(cols):
+            out[i, j] = x[i*k:(i+1)*k, j*k:(j+1)*k].max()
+    return out
+```
+
+</Solution>
+
+</Exercise>
+
+## Stacking layers into a CNN
+
+A typical CNN repeats one pattern a few times: a convolution, then a <Term id="relu">ReLU</Term>, then pooling. Each round makes the maps smaller and, usually, adds more channels. At the end the last block of numbers is flattened into one long vector. One or more dense layers turn it into one score per class, and <Term id="softmax">softmax</Term> turns the scores into probabilities.
+
+The demo below uses a small CNN trained on MNIST, a <Term id="dataset">dataset</Term> of 70,000 handwritten digits of 28 × 28 pixels. The convolutions use no padding, so each one shrinks the map by 4 pixels in each direction. The network has three parts:
+
+<Cards cols={3}>
+<Card title="Block 1" icon="🔍">A convolution with 8 filters of 5 × 5, then ReLU: 28 × 28 × 1 becomes 24 × 24 × 8. Then 2 × 2 max pooling: 12 × 12 × 8.</Card>
+<Card title="Block 2" icon="🧩">A convolution with 16 filters of 5 × 5, then ReLU: 8 × 8 × 16. Then 2 × 2 max pooling: 4 × 4 × 16.</Card>
+<Card title="Classifier" icon="🔟">The $4 \cdot 4 \cdot 16 = 256$ numbers are flattened. A dense layer turns them into 10 scores, one per digit, followed by softmax.</Card>
+</Cards>
+
+<CnnPipelineDiagram />
+
+The parameters are $5 \cdot 5 \cdot 1 \cdot 8 + 8 = 208$ for the first convolution, $5 \cdot 5 \cdot 8 \cdot 16 + 16 = 3{,}216$ for the second and $256 \cdot 10 + 10 = 2{,}570$ for the dense layer: 5,994 in total.
+
+### The shape after every layer
+
+The table follows one image through the network. Each convolution uses $n_{\text{out}} = n - k + 1$ from lesson 12, Convolutions (no padding, stride 1), each 2 × 2 pooling halves the side, and "numbers out" is height times width times channels.
+
+| Layer | Rule | Shape out | Numbers out | Parameters |
+|---|---|---|---|---|
+| Input | | 28 × 28 × 1 | 784 | 0 |
+| Conv 5 × 5, 8 filters, ReLU | $28 - 5 + 1 = 24$ | 24 × 24 × 8 | 4,608 | 208 |
+| Max pool 2 × 2 | $24 / 2 = 12$ | 12 × 12 × 8 | 1,152 | 0 |
+| Conv 5 × 5, 16 filters, ReLU | $12 - 5 + 1 = 8$ | 8 × 8 × 16 | 1,024 | 3,216 |
+| Max pool 2 × 2 | $8 / 2 = 4$ | 4 × 4 × 16 | 256 | 0 |
+| Flatten | $4 \cdot 4 \cdot 16$ | 256 | 256 | 0 |
+| Dense, softmax | | 10 | 10 | 2,570 |
+
+Two patterns show up in every CNN. The side shrinks (28, 24, 12, 8, 4) while the channels grow (1, 8, 16): the network trades "where" for "what". And the numbers to store peak early, while the parameters sit in the later layers: the first convolution outputs 4,608 numbers with only 208 parameters.
+
+<CnnShapeStepsAnimDiagram />
+
+<Callout type="tip" title="Check shapes before training">
+
+Most errors when you build a CNN are shape mismatches, often at the first dense layer. Run one fake image through the network and print the shape after each layer, as the PyTorch example below does with `torch.randn(1, 1, 28, 28)`. For the dense layer you need the flattened size, here $4 \cdot 4 \cdot 16 = 256$.
+
+</Callout>
+
+<DigitClassifier />
+
+<Columns>
+<Column>
+
+<Callout type="exercise" title="Experiments">
+
+1. Draw a 1 and a 7. Which first-layer feature maps light up for the vertical stroke? Which ones react to the horizontal bar of the 7?
+2. Draw a digit small in one corner, then the same digit large in the middle. Does the prediction change?
+3. Draw a 4 and slowly close its top until it looks like a 9. When does the prediction switch?
+
+</Callout>
+
+</Column>
+<Column>
+
+<Quiz
+  id="output-depth"
+  question="A convolutional layer gets an RGB image (3 channels) and has 10 filters of size 5×5. How many feature maps does it output?"
+  options={["3", "5", "10", "30"]}
+  answer={2}
+  explanation="Each filter spans all 3 input channels and gives one feature map, so 10 filters give 10 maps. The 3 input channels only change the size of each filter: 5 × 5 × 3 weights."
+/>
+
+</Column>
+</Columns>
+
+### Why depth helps
+
+<Columns>
+<Column>
+
+Look at what one output value can "see". A value of the first 3 × 3 convolution depends on a 3 × 3 patch of the image. A value of a second 3 × 3 convolution depends on 3 × 3 values of the first map, and together those cover a 5 × 5 patch of the image.
+
+The patch of the input that one value depends on is its **receptive field**. It grows with every layer. Early layers see small patches and find edges. Later layers see large patches and combine edges into shapes, parts and whole objects.
+
+</Column>
+<Column>
+
+<Callout type="math" title="Receptive field">
+
+For $L$ convolutions with a $k \times k$ kernel and stride 1, stacked without pooling, one output value sees a patch of size
+
+$$
+r = 1 + L \cdot (k - 1)
+$$
+
+For $k = 3$: $r = 3$ after one layer, $5$ after two and $7$ after three.
+
+Pooling makes the field grow faster. After a 2 × 2 pooling, neighbouring values are 2 input pixels apart, so each step of the next kernel covers 2 pixels instead of 1. In the digit classifier above, one value of the first convolution sees 5 × 5 pixels.
+
+After pooling it sees 6 × 6. One value of the second convolution sees 14 × 14 pixels, half the width of the 28 × 28 image.
+
+</Callout>
+
+</Column>
+</Columns>
+
+The animation follows one value through the digit classifier, layer by layer, and marks the pixels it depends on.
+
+<ReceptiveFieldAnimDiagram />
+
+Here is a network of the same shape as LeNet-5, written in PyTorch. PyTorch does not run in the browser, so copy it into a Colab notebook to try it. `nn.Conv2d(1, 6, kernel_size=5)` means 1 input channel, 6 filters and 5 × 5 kernels.
+
+```python
+# LeNet-style CNN in PyTorch (run it in Colab)
+import torch
+import torch.nn as nn
+
+model = nn.Sequential(
+    # 28x28x1 -> conv -> 28x28x6 -> pool -> 14x14x6
+    nn.Conv2d(1, 6, kernel_size=5, padding=2), nn.ReLU(), nn.MaxPool2d(2),
+    # 14x14x6 -> conv -> 10x10x16 -> pool -> 5x5x16
+    nn.Conv2d(6, 16, kernel_size=5), nn.ReLU(), nn.MaxPool2d(2),
+    # 5*5*16 = 400 numbers in one vector
+    nn.Flatten(),
+    nn.Linear(400, 120), nn.ReLU(),
+    nn.Linear(120, 84), nn.ReLU(),
+    # one score per digit
+    nn.Linear(84, 10),
+)
+
+x = torch.randn(1, 1, 28, 28)        # a batch with one 28x28 grayscale image
+print(model(x).shape)                # torch.Size([1, 10])
+print(sum(p.numel() for p in model.parameters()))   # 61706
+```
+
+The original LeNet-5 differed in details. It used tanh-like activations instead of ReLU and an averaging step instead of max pooling. The sizes of the feature maps are the same.
+
+## From LeNet to ResNet
+
+The ideas in this lesson were developed over many years. Five networks show the main steps; each kept the convolution, ReLU and pooling pattern and changed one thing. ([LeNet](https://en.wikipedia.org/wiki/LeNet), [AlexNet](https://en.wikipedia.org/wiki/AlexNet) and [ResNet](https://en.wikipedia.org/wiki/Residual_neural_network) have Wikipedia pages with more detail.)
+
+<Compare title="Five landmark CNNs" options={["LeNet-5 (1998)", "AlexNet (2012)", "VGG (2014)", "ResNet (2015)", "MobileNet (2017)"]}
+  rows={[
+    ["Task", "Handwritten digits", "ImageNet: about 1.2 million photos in 1,000 classes", "ImageNet", "ImageNet", "Phones and embedded devices"],
+    ["What it changed", "A small CNN trained with backpropagation: convolution layers with pooling, then dense layers", "Much larger, trained on GPUs, with ReLU and dropout", "Only 3 × 3 convolutions, stacked deep", "Skip connections: each block learns a correction to its input", "Depthwise separable convolutions"],
+    ["Depth", "2 convolution and 3 dense layers in the version above", "5 convolution and 3 dense layers", "16 or 19 layers", "Up to 152 layers", "Built from cheap separable layers"],
+    ["Size and cost", "Small", "About 60 million parameters", "138 million parameters: heavy", "The identity skip connections add no weights", "About 8 to 9 times fewer multiplications per 3 × 3 layer"],
+  ]}
+  best={[-1, -1, 3, 4]}
+  verdict="Depth helps if gradients can flow (ResNet); cost per layer matters on small hardware (MobileNet)." />
+
+Two more networks appear below: GoogLeNet (2014) with its Inception modules, 22 layers deep with about 12 times fewer parameters than AlexNet, and EfficientNet (2019), which scales depth, width and image resolution together.
+
+### The ImageNet challenge, year by year
+
+The top-5 error counts the test photos whose correct class is not among the network's 5 best guesses.
+
+| Year | Winner | Top-5 error | Key idea |
+|---|---|---|---|
+| 2010 | Not a CNN | 28.2% | Handcrafted features and a classifier |
+| 2011 | Not a CNN | 25.8% | Handcrafted features and a classifier |
+| 2012 | AlexNet | 15.3% (16.4% without extra training data), against 26.2% for the best handcrafted entry | Deep CNN on GPUs, ReLU, dropout, data augmentation |
+| 2014 | GoogLeNet | 6.7% | Inception modules, 1 × 1 reductions |
+| 2015 | ResNet | 3.57% | Skip connections, 152 layers |
+
+In 2015 the winner beat the error of about 5.1% measured for a trained human annotator. From 2011 to 2015 the error fell by a factor of about seven.
+
+Three ideas from these networks deserve a closer look.
+
+### Small kernels, stacked (VGG)
+
+Two 3 × 3 convolutions have a 5 × 5 receptive field, like one 5 × 5 convolution. With $C$ channels in and out, the pair has $2 \cdot 9 C^2 = 18 C^2$ weights instead of $25 C^2$, 28% fewer. It also applies two ReLUs instead of one, so the network can learn more complex functions.
+
+VGG used this trick everywhere. Its simple, uniform design made it a popular base for other networks, although its 138 million parameters make it heavy.
+
+### Parallel branches (GoogLeNet)
+
+An object can be small or large in the photo. The <Term id="inception-module">Inception module</Term> lets one layer look at several scales at once: it runs 1 × 1, 3 × 3 and 5 × 5 convolutions and a pooling step side by side, and stacks their outputs. 1 × 1 convolutions in front of the larger kernels first shrink the number of channels, which makes the module cheap. GoogLeNet won ImageNet in 2014 with a top-5 error of 6.7%.
+
+<InceptionAnimDiagram />
+
+### Skip connections (ResNet)
+
+<Columns>
+<Column>
+
+Before ResNet, adding more layers to a plain CNN beyond some depth made even the training error worse. A residual block adds its input to its output, so the block only has to learn a correction.
+
+</Column>
+<Column>
+
+<Callout type="math" title="A residual block">
+
+$$
+\mathbf{y} = F(\mathbf{x}) + \mathbf{x}
+$$
+
+- $\mathbf{x}$: the input of the block;
+- $F$: a few convolution layers with ReLU;
+- $\mathbf{y}$: the output.
+
+If the extra layers are not useful, the block can learn $F(\mathbf{x}) \approx 0$ and pass $\mathbf{x}$ on unchanged. In <Term id="backpropagation">backpropagation</Term>, the gradient also flows back through the "$+\,\mathbf{x}$" path directly, so it reaches the early layers of a deep network without shrinking at every layer.
+
+</Callout>
+
+</Column>
+</Columns>
+
+#### The gradient path, with numbers
+
+In lesson 9, Backpropagation, slopes along a chain multiply: the gradient at layer 1 is the product of the slopes of every layer after it. Take one number per block and call the slope of block $F$ simply $F'$.
+
+- **Plain block**, $y = F(x)$: the slope is $F'$. If each of 8 blocks has a slope of size 0.2, the gradient that reaches the first block is $0.2^8 \approx 0.0000026$ of what left the loss. Its weights barely move.
+- **Residual block**, $y = F(x) + x$: the slope is $F' + 1$, because the "$+\,x$" has slope 1. With the same slopes of $\pm 0.2$, each block multiplies the gradient by 1.2 or 0.8, and after 8 blocks $(1.2 \cdot 0.8)^4 \approx 0.85$ is left.
+
+The 1 from the skip path keeps each factor near 1, so the product neither fades nor explodes as long as $F'$ stays small. The animation runs both chains.
+
+<ResidualGradientAnimDiagram />
+
+<Analogy title="A message passed along a line of people" icon="📣" limits="A real network has many numbers per layer, so the slopes are matrices, not single numbers. And the skip path does not guarantee good training: the blocks still need sensible weights, and ResNet also uses batch normalization.">In a plain network each person whispers only their own version of the message, and after 50 people little of the original is left. In a residual network everyone also passes on the original note and adds a short comment. The note reaches the end of the line intact.</Analogy>
+
+In ResNet the skip path is a plain addition, so it has no weights. Where a block changes the number of channels or halves the size, the shapes of $F(\mathbf{x})$ and $\mathbf{x}$ no longer match, and a 1 × 1 convolution with stride 2 on the skip path makes them match. A block from 64 to 128 channels needs $1 \cdot 1 \cdot 64 \cdot 128 = 8{,}192$ extra weights for it.
+
+<Quiz
+  id="residual-gradient"
+  question="Ten blocks each have a slope of 0.5. Roughly what share of the gradient reaches the first block in a plain stack, and in a residual stack where each block computes y = F(x) + x?"
+  options={["0.5 and 0.5", "About 0.001 and about 58", "About 0.001 and about 1", "5 and 15"]}
+  answer={1}
+  explanation="Plain: 0.5¹⁰ ≈ 0.001. Residual: each block multiplies by 1 + 0.5 = 1.5, and 1.5¹⁰ ≈ 58, so the gradient grows instead. Skip connections keep the factors near 1 only when the slopes of F stay small, which is one reason ResNet also uses batch normalization."
+/>
+
+## Networks for phones
+
+A VGG network with 138 million parameters is too heavy for a phone or a small embedded board. Most of the work of a CNN is in its convolution layers, so efficient networks change how a convolution is computed.
+
+### Depthwise separable convolutions (MobileNet)
+
+<Columns>
+<Column>
+
+A standard convolution does two jobs at once: it looks at a $k \times k$ neighbourhood, and it mixes all $C$ input channels into each of its $K$ outputs. MobileNet splits these jobs into two cheaper steps. This is a <Term id="depthwise-separable">depthwise separable convolution</Term>:
+
+1. **Depthwise:** one $k \times k$ filter per input channel, applied to that channel only. The output still has $C$ channels.
+2. **Pointwise:** $K$ filters of size $1 \times 1 \times C$ mix the channels at each pixel.
+
+The idea is the same as the separable Gaussian of lesson 13, Filters and features, where a 2D kernel became a column pass and a row pass.
+
+</Column>
+<Column>
+
+<Callout type="math" title="How much cheaper">
+
+On an $H \times W$ feature map, a standard convolution needs
+
+$$
+k^2 \cdot C \cdot K \cdot H \cdot W
+$$
+
+multiplications. The depthwise step needs $k^2 \cdot C \cdot H \cdot W$ and the pointwise step $C \cdot K \cdot H \cdot W$. The ratio is
+
+$$
+\frac{k^2 C H W + C K H W}{k^2 C K H W} = \frac{1}{K} + \frac{1}{k^2}
+$$
+
+For $k = 3$ and $K = 64$: $\frac{1}{64} + \frac{1}{9} \approx 0.0156 + 0.1111 = 0.1267$, so about 7.9 times fewer multiplications. With more output channels the ratio approaches $\frac{1}{9}$: for 3 × 3 kernels, the saving is about 8 to 9 times, with only a small loss of accuracy.
+
+</Callout>
+
+</Column>
+</Columns>
+
+The comparison below uses one example layer: 3 × 3 kernels, $C = 64$ input channels, $K = 128$ output channels, on a 56 × 56 feature map, without biases.
+
+<Compare title="Standard or depthwise separable convolution?" options={["Standard 3 × 3 convolution", "Depthwise separable"]}
+  rows={[
+    ["What one step does", "Looks at a 3 × 3 neighbourhood and mixes all 64 channels at once", "Depthwise: 64 filters of 3 × 3, one per channel; then pointwise: 128 filters of 1 × 1 × 64"],
+    ["Weights", "3 · 3 · 64 · 128 = 73,728", "3 · 3 · 64 + 64 · 128 = 8,768"],
+    ["Multiplications", "231,211,008", "27,496,448, about 8.4 times fewer"],
+    ["Cost ratio", "1", "1/K + 1/k² = 1/128 + 1/9 ≈ 0.119"],
+    ["Accuracy", "The reference", "Slightly lower for the same layer count"],
+  ]}
+  best={[-1, 1, 1, 1, 0]}
+  verdict="On phones and small boards, the 8 to 9 times saving is usually worth the small loss of accuracy." />
+
+<SeparableConvDemo />
+
+### Scaling and reusing networks
+
+**Scaling a network (EfficientNet).** To make a network more accurate, you can make it deeper (more layers), wider (more channels) or feed it larger images. EfficientNet (2019) showed that these three should grow together, with a fixed ratio between them. This compound scaling gave better accuracy than earlier networks with far fewer parameters.
+
+**Reusing a trained network.** You rarely train such a network from scratch. In <Term id="transfer-learning">transfer learning</Term>, you take a network trained on ImageNet, keep its convolution layers and replace only the last classifier with one for your own classes; with a few hundred or a few thousand images, that is often enough. Lesson 33, The computer vision toolkit, shows where to get these pretrained networks.
+
+<UseCases title="Where CNN classifiers are used" intro="Most of these systems start from a network pretrained on ImageNet and are fine-tuned on their own photos.">
+<UseCase sector="Phones" icon="📱" title="Searching your photo gallery" impact="Small networks such as MobileNet let this run on the phone itself.">Gallery apps run a CNN over every photo and store labels such as beach, dog or food. When you type a word, the app searches these labels instead of the pixels.</UseCase>
+<UseCase sector="Healthcare" icon="👁️" title="Screening retina photos" impact="Patients can be screened where no eye specialist is available.">A CNN classifies photos of the back of the eye as showing signs of diabetic eye disease or not. People with a positive result are sent to a specialist.</UseCase>
+<UseCase sector="Manufacturing" icon="🏭" title="Good part or defective part" realtime impact="Each part is judged in the time it passes under the camera.">A pretrained network, fine-tuned on a few hundred photos of good and defective parts, gives each part on the belt one of two classes. A defective part is pushed off the belt.</UseCase>
+<UseCase sector="Agriculture" icon="🌱" title="Naming a plant disease" impact="A farmer gets a first answer in the field, from one photo.">You photograph a sick leaf with a phone app. A CNN trained with transfer learning on labelled leaf photos names the most likely disease.</UseCase>
+<UseCase sector="Environment" icon="🦌" title="Sorting camera-trap photos" impact="Researchers skip the empty frames and count animals much faster.">Motion-triggered cameras in forests take large numbers of photos, many of them showing only grass moving in the wind. A classifier sorts out the empty frames and names the species in the rest.</UseCase>
+</UseCases>
+
+<Exercise id="separable-cost" title="Count the multiplications">
+
+Write `separable_cost(k, C, K, H, W)`. It returns a tuple `(standard, separable)`:
+
+- `standard`: the multiplications of a standard $k \times k$ convolution with $C$ input channels and $K$ output channels on an $H \times W$ feature map, $k^2 \cdot C \cdot K \cdot H \cdot W$;
+- `separable`: the multiplications of the depthwise step plus the pointwise step, $k^2 \cdot C \cdot H \cdot W + C \cdot K \cdot H \cdot W$.
+
+Ignore biases and the border: the output has the same $H \times W$ size as the input.
+
+<Starter>
+
+```python
+def separable_cost(k, C, K, H, W):
+    standard = 0
+    separable = 0
+    # your code here
+    return standard, separable
+```
+
+</Starter>
+
+<Tests>
+
+```python
+check(lambda: separable_cost(3, 1, 1, 1, 1) == (9, 10), "one channel in and out, one pixel: 9 multiplications standard, 9 + 1 = 10 separable")
+check(lambda: separable_cost(3, 64, 128, 56, 56) == (231211008, 27496448), "k=3, C=64, K=128 on 56x56: 231,211,008 standard and 27,496,448 separable")
+check(lambda: separable_cost(5, 16, 32, 10, 10) == (1280000, 91200), "k=5, C=16, K=32 on 10x10: 1,280,000 and 91,200")
+check(lambda: close(separable_cost(3, 32, 64, 112, 112)[1] / separable_cost(3, 32, 64, 112, 112)[0], 1 / 64 + 1 / 9), "the ratio separable / standard is 1/K + 1/k^2")
+```
+
+</Tests>
+
+<Hint>`standard = k * k * C * K * H * W`.</Hint>
+
+<Hint>`separable = k * k * C * H * W + C * K * H * W`: the depthwise step has one $k \times k$ filter per input channel, and the pointwise step has $K$ filters of $1 \times 1 \times C$.</Hint>
+
+<Solution>
+
+```python
+def separable_cost(k, C, K, H, W):
+    standard = k * k * C * K * H * W
+    separable = k * k * C * H * W + C * K * H * W
+    return standard, separable
+```
+
+</Solution>
+
+</Exercise>
+
+<Quiz
+  id="stacked-3x3"
+  question="A layer has C channels in and out. How many weights (without biases) do two stacked 3 × 3 convolutions have, compared with one 5 × 5 convolution with the same 5 × 5 receptive field?"
+  options={["18C² against 25C²", "9C² against 25C²", "18C against 25C", "They have the same number"]}
+  answer={0}
+  explanation="One 3 × 3 convolution with C inputs and C outputs has 9 · C · C = 9C² weights, so two have 18C². One 5 × 5 convolution has 25C². The stack is 28% smaller and adds an extra ReLU. VGG is built from such stacks."
+/>
+
+## Choosing an architecture
+
+The networks of this lesson are not only history: most are still in use, each for the job it fits. Three questions decide most choices. How large and varied are the images? How many labelled examples do you have? And where does the network run: a server with a GPU, or a phone or a small board with a time budget per frame?
+
+<Compare title="Which architecture for which job?" options={["Small LeNet-style CNN", "ResNet", "MobileNet", "VGG"]}
+  rows={[
+    ["Fits best", "Small, simple images: digits, icons, a few classes", "General photos; the usual first try and the usual backbone", "Phones, cameras and small boards", "Teaching, and feature extraction where speed does not matter"],
+    ["Size", "Thousands of parameters (5,994 for the digit CNN)", "About 25.6 million for ResNet-50", "About 4.3 million for the first MobileNet", "138 million"],
+    ["Training data", "Trains from scratch in minutes on a laptop", "Start from ImageNet weights; a few hundred images per class can be enough", "Start from ImageNet weights", "Start from ImageNet weights"],
+    ["Main trade-off", "Too small for varied photos", "Heavier than MobileNet", "A little less accurate for its layer count", "Heavy and slow for its accuracy"]
+  ]}
+  best={[-1, 0, -1, -1]}
+  verdict="For photos start with a pretrained ResNet; switch to MobileNet when it must run on the device; keep a small CNN for small, simple images." />
+
+<Steps title="Worked choice: a defect check on a factory line">
+<Step title="The job">
+
+A camera photographs each part on a belt. You have 600 labelled photos, good and defective, and the check runs on a small board next to the belt.
+
+</Step>
+<Step title="Data">
+
+600 photos are far too few to train a ResNet from scratch, so you start from ImageNet weights and replace only the classifier, as in "Reusing a trained network" above.
+
+</Step>
+<Step title="Hardware">
+
+The board has no large GPU, so a MobileNet backbone is the first try. Its 3 × 3 layers cost about 8 to 9 times less than standard convolutions.
+
+</Step>
+<Step title="Check">
+
+Measure the time per photo on the board itself and the recall on defective parts on held-out photos. If the board is fast enough and the recall too low, try a ResNet next.
+
+</Step>
+</Steps>
+
+<Callout type="info" title="Beyond CNNs">
+
+Vision transformers, built from the attention layers of lesson 27, Attention and transformers, now compete with CNNs on large image datasets. CNNs remain common on small devices and as the backbones of the detectors in the next lessons.
+
+</Callout>
+
+<KeyIdeas>
+
+- A filter spans all input channels and gives one feature map. A layer with $C_{\text{out}}$ filters outputs $C_{\text{out}}$ channels.
+- A convolutional layer has $k \cdot k \cdot C_{\text{in}} \cdot C_{\text{out}} + C_{\text{out}}$ parameters, whatever the image size. That is far fewer than a dense layer on the same image.
+- Pooling keeps the largest (or average) value of each block. It shrinks the maps and makes the network tolerant to small shifts.
+- A CNN repeats convolution, ReLU and pooling, then ends with dense layers. The receptive field grows with depth, so later layers find larger patterns.
+- LeNet-5, AlexNet, VGG and ResNet mark the main steps: digits, GPUs and ReLU, stacks of 3 × 3 kernels, and skip connections. On ImageNet, the top-5 error fell from 26.2% (best handcrafted entry, 2012) to 15.3% (AlexNet), 6.7% (GoogLeNet) and 3.57% (ResNet).
+- A residual block $y = F(x) + x$ has slope $1 + F'$, so the gradient keeps its size on the way back: with slopes of $\pm 0.2$, 8 plain blocks leave about 0.0000026 of it, 8 residual blocks about 0.85.
+- Efficient networks split or reshape the work: Inception modules shrink channels with 1 × 1 convolutions, and MobileNet's depthwise separable convolutions cost $\frac{1}{K} + \frac{1}{k^2}$ of a standard convolution, about 8 to 9 times less for 3 × 3 kernels.
+
+</KeyIdeas>

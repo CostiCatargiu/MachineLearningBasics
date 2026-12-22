@@ -1,0 +1,556 @@
+A satellite passes over a harbor. Ten ships lie moored side by side, all turned 45 degrees to the image edges. A normal detector draws an upright box around each ship, the boxes of neighbours overlap by more than half, and non-maximum suppression deletes real ships as if they were duplicates. This lesson shows how rotated boxes fix that, how a YOLO model learns the angle, and how to train one on aerial images.
+
+## Why upright boxes fail from above
+
+The detectors of lessons 16 to 22 draw boxes whose sides are parallel to the image edges. That fits a person standing in a street photo. From above, objects lie at any angle: ships, planes, parked cars, roofs, solar panels. An upright box around a long object turned at 45 degrees is mostly background.
+
+<Analogy title="A shoebox for a pencil" icon="✏️" limits="A shoebox at least holds the pencil safely; an upright box hands the network a crop that is mostly harbor water, and it gives no hint of which way the pencil points.">Put a pencil diagonally into a shoebox and the box fits it, but most of the box is air. Turn the box to follow the pencil and a narrow case is enough. An <Term id="oriented-bounding-box">oriented bounding box</Term> is that narrow case: a box that turns with the object.</Analogy>
+
+<Columns>
+<Column>
+
+Take a ship 40 pixels long and 10 pixels wide, turned 45 degrees. Its corners spread $40 \cos 45° + 10 \sin 45° = 35.36$ pixels in x and the same in y. The upright box around it covers $35.36^2 = 1{,}250$ square pixels, while the ship covers $40 \times 10 = 400$.
+
+So $1 - 400 / 1{,}250 = 68\,\%$ of the upright box is background. The longer and thinner the object, and the closer the angle to 45 degrees, the worse it gets. At 0 or 90 degrees the two boxes are the same.
+
+</Column>
+<Column>
+
+<Callout type="math" title="Background in the upright box, in %">
+
+| w : h | 0° | 15° | 30° | 45° |
+|---|---|---|---|---|
+| 1 : 1 | 0 | 33.3 | 46.4 | 50.0 |
+| 2 : 1 | 0 | 38.5 | 52.0 | 55.6 |
+| 4 : 1 | 0 | 51.5 | 64.8 | 68.0 |
+
+The ship of the example is 4 : 1.
+
+The upright box of a $w \times h$ box at angle $\theta$ is $w|\cos\theta| + h|\sin\theta|$ wide and $w|\sin\theta| + h|\cos\theta|$ high. The wasted share is $1 - wh$ divided by its area.
+
+</Callout>
+
+</Column>
+</Columns>
+
+The wasted area causes three problems:
+
+- **Packed objects overlap.** Two 60 × 10 ships at 45 degrees, 11 pixels apart, do not touch at all. Their upright boxes still have an <Term id="iou">IoU</Term> of 0.5509. <Term id="nms">NMS</Term> at the usual threshold of 0.5 (lesson 16, [Object detection](/lessons/object-detection#non-maximum-suppression)) treats them as one object and deletes the weaker one.
+- **The crop is mostly background.** A ship crop that is two thirds water is a poor input for a second model that reads the ship type or the hull number.
+- **No heading and no size.** An upright box cannot tell you which way a ship points or how long it is. An oriented box gives you both directly.
+
+<UseCases title="Where objects lie at any angle" intro="Jobs where the camera looks down and the objects can point anywhere.">
+<UseCase sector="Transport" icon="🚢" title="Harbor and ship monitoring" impact="Counts and headings of ships over whole coastlines.">Satellite images show ships moored side by side and at sea. Oriented boxes give each ship's length and heading and keep neighbours apart.</UseCase>
+<UseCase sector="Transport" icon="✈️" title="Airport aprons" impact="Which stands are taken, without counting by hand.">Planes stand at angles to the image edges. An oriented box follows the fuselage and gives the plane's direction.</UseCase>
+<UseCase sector="Transport" icon="🅿️" title="Parking occupancy from drones" impact="Free spaces counted across a large car park in one flight.">Cars in angled rows sit so close that upright boxes overlap. Rotated boxes give one tight box per car.</UseCase>
+<UseCase sector="Energy" icon="☀️" title="Solar panels and wind turbines" impact="Inspection of large sites from the air.">Panel rows and turbine blades run at the angle of the site. Oriented boxes mark each panel or blade for an inspection crop.</UseCase>
+</UseCases>
+
+<InShort>From above, objects lie at any angle; an upright box around a 4 : 1 object at 45 degrees is 68 % background, and neighbours' upright boxes overlap enough for NMS to delete real objects.</InShort>
+
+## Describing a rotated box
+
+An upright box needs four numbers: its center, width and height. A rotated box needs a fifth: the angle. Ultralytics writes it as `xywhr`: center x, center y, width, height and rotation in radians. The same box can also be given by its 4 corners, which is how the label files store it.
+
+<OrientedBoxDemo />
+
+Turn the angle slider from 0 to 45 degrees and watch the upright box grow while the ship stays the same. Then make the box taller than it is wide: the canonical form swaps width and height and adds 90 degrees. Finally move the angle across 135 degrees: the box hardly moves, but the canonical angle jumps from 134 to -45.
+
+<Columns>
+<Column>
+
+<Callout type="math" title="From center, size and angle to the 4 corners">
+
+With the angle $\theta$, two half-side vectors point along the box:
+
+$$
+v_1 = \tfrac{w}{2}(\cos\theta, \sin\theta), \qquad v_2 = \tfrac{h}{2}(-\sin\theta, \cos\theta).
+$$
+
+The corners, in the order Ultralytics uses, are $c + v_1 + v_2$, $c + v_1 - v_2$, $c - v_1 - v_2$ and $c - v_1 + v_2$, where $c$ is the center. Image y points down, so a positive angle turns the box clockwise on screen.
+
+</Callout>
+
+</Column>
+<Column>
+
+Here is a worked example in a 640 × 640 image: a box with center (320, 240), width 120, height 40, at 30 degrees (example values). Then $v_1 = (51.96, 30.00)$ and $v_2 = (-10.00, 17.32)$, so the first corner is $(320 + 51.96 - 10.00,\ 240 + 30.00 + 17.32) = (361.96, 287.32)$.
+
+Divide by 640 for the label file: `0 0.5656 0.4489 0.5968 0.3948 0.4344 0.3011 0.4032 0.3552`. The upright YOLO label of the same ship is `0 0.5000 0.3750 0.1936 0.1479`, a box 123.9 × 94.6 pixels, which is 59.1 % background.
+
+</Column>
+</Columns>
+
+### Why the angle is tricky
+
+A rectangle looks the same after a turn of 180 degrees. It also looks the same if you swap its width and height and turn it 90 degrees. So one box has many descriptions: (40, 10, 30°), (40, 10, 210°) and (10, 40, 120°) are all the same box. This is called <Term id="angle-periodicity">angle periodicity</Term>.
+
+To store labels, you pick one description. Ultralytics uses a long-edge form: `w` is the longer side, and the angle runs from the positive x axis to that side, clockwise on screen, in the range $[-\pi/4, 3\pi/4)$, that is [-45, 135) degrees.
+
+<AngleWrapAnimDiagram />
+
+Any range of 180 degrees has a seam where it starts again. A ship at 134 degrees and the same ship at 136 degrees overlap with an IoU of 0.9296: almost the same box. In canonical form, though, they are stored as 134 and -44 degrees, 178 degrees apart. A loss that compares raw angles would punish a nearly perfect prediction as a very bad one. This is the boundary problem that section 23.4 solves.
+
+<Callout type="warning" title="Predictions are not canonical">
+
+The canonical form applies to training labels. The `xywhr` a model predicts can have `w` smaller than `h` or another angle range. The corners are right either way. To compare angles, first convert, for example with `xyxyxyxy2xywhr` from `ultralytics.utils.ops`.
+
+</Callout>
+
+<CodeCell title="corners_from_xywhr.py">
+
+```python
+import numpy as np
+import matplotlib.pyplot as plt
+
+def corners(cx, cy, w, h, angle):
+    # the same formula as Ultralytics' xywhr2xyxyxyxy; angle in radians, image y points down
+    c, s = np.cos(angle), np.sin(angle)
+    v1 = np.array([w / 2 * c, w / 2 * s])
+    v2 = np.array([-h / 2 * s, h / 2 * c])
+    ctr = np.array([cx, cy])
+    return np.array([ctr + v1 + v2, ctr + v1 - v2, ctr - v1 - v2, ctr - v1 + v2])
+
+box = (320, 240, 120, 40, np.radians(30))      # example values
+p = corners(*box)
+print(np.round(p, 2))
+print("OBB label:", "0", " ".join(f"{v / 640:.4f}" for v in p.ravel()))
+
+x1, y1 = p.min(axis=0)
+x2, y2 = p.max(axis=0)
+print(f"upright box {x2 - x1:.1f} x {y2 - y1:.1f}, background share {1 - 120 * 40 / ((x2 - x1) * (y2 - y1)):.3f}")
+
+plt.fill(*np.vstack([p, p[:1]]).T, alpha=0.3, label="oriented box")
+plt.plot([x1, x2, x2, x1, x1], [y1, y1, y2, y2, y1], "--", label="upright box")
+for i, (x, y) in enumerate(p, start=1):
+    plt.text(x, y, str(i))
+plt.gca().invert_yaxis()                       # image y points down
+plt.gca().set_aspect("equal")
+plt.legend()
+plt.show()
+```
+
+</CodeCell>
+
+<InShort>A rotated box is center, width, height and angle, or its 4 corners; one box has many angle descriptions, so labels use one canonical form, and any form has a seam where the angle jumps.</InShort>
+
+<Exercise id="obb-corners" title="Corners of an oriented box">
+
+Write `obb_corners(cx, cy, w, h, angle)`. It takes the center, the width, the height and the angle in radians, and returns a NumPy array of shape (4, 2) with the corners in the Ultralytics order:
+
+- $v_1 = (\tfrac{w}{2}\cos\theta,\ \tfrac{w}{2}\sin\theta)$ and $v_2 = (-\tfrac{h}{2}\sin\theta,\ \tfrac{h}{2}\cos\theta)$,
+- corners $c + v_1 + v_2$, $c + v_1 - v_2$, $c - v_1 - v_2$, $c - v_1 + v_2$, with $c = (cx, cy)$.
+
+<Starter>
+
+```python
+import numpy as np
+
+def obb_corners(cx, cy, w, h, angle):
+    # your code here
+    return np.zeros((4, 2))
+```
+
+</Starter>
+
+<Tests>
+
+```python
+check(lambda: obb_corners(0, 0, 4, 2, 0).shape == (4, 2), "the result has shape (4, 2)")
+check(lambda: close(obb_corners(0, 0, 4, 2, 0), np.array([[2, 1], [2, -1], [-2, -1], [-2, 1]])), "an upright 4 x 2 box at the origin has corners (2, 1), (2, -1), (-2, -1), (-2, 1)")
+check(lambda: close(obb_corners(320, 240, 120, 40, np.radians(30)), np.array([[361.961524, 287.320508], [381.961524, 252.679492], [278.038476, 192.679492], [258.038476, 227.320508]]), tol=1e-4), "the 120 x 40 box at 30 degrees around (320, 240) matches the worked example")
+check(lambda: close(obb_corners(100, 50, 30, 12, np.radians(-20)), np.array([[116.14751, 50.507854], [112.043268, 39.231542], [83.85249, 49.492146], [87.956732, 60.768458]]), tol=1e-4), "a negative angle turns the box the other way")
+```
+
+</Tests>
+
+<Hint>Compute `c, s = np.cos(angle), np.sin(angle)`, then `v1` and `v2` as NumPy arrays of 2 numbers.</Hint>
+
+<Hint>Stack the 4 sums with `np.array([ctr + v1 + v2, ctr + v1 - v2, ctr - v1 - v2, ctr - v1 + v2])`, where `ctr = np.array([cx, cy])`.</Hint>
+
+<Solution>
+
+```python
+import numpy as np
+
+def obb_corners(cx, cy, w, h, angle):
+    c, s = np.cos(angle), np.sin(angle)
+    v1 = np.array([w / 2 * c, w / 2 * s])
+    v2 = np.array([-h / 2 * s, h / 2 * c])
+    ctr = np.array([cx, cy], dtype=float)
+    return np.array([ctr + v1 + v2, ctr + v1 - v2, ctr - v1 - v2, ctr - v1 + v2])
+```
+
+</Solution>
+
+</Exercise>
+
+## Rotated IoU and NMS
+
+IoU still means the overlap divided by the union. For two upright boxes the overlap is an upright rectangle, found with a few min and max operations. For two rotated boxes the overlap is a polygon with up to 8 corners. The <Term id="rotated-iou">rotated IoU</Term> needs that polygon's area.
+
+The polygon comes from clipping. Start with the corners of box A. Cut away everything on the outer side of the first edge of box B, then of the second edge, and so on for all 4 edges. What is left is the part of A inside B: the overlap.
+
+<RotatedIouAnimDiagram />
+
+<Columns>
+<Column>
+
+<Callout type="math" title="A worked example: a square and the same square turned 45 degrees">
+
+Take a 2 × 2 square centered at the origin, and the same square turned 45 degrees. Clipping leaves a regular octagon with corners such as $(\pm 0.4142, \pm 1)$ and $(\pm 1, \pm 0.4142)$.
+
+The shoelace formula gives its area: $\tfrac{1}{2}\left|\sum_i (x_i y_{i+1} - x_{i+1} y_i)\right| = 3.3137$. The union is $4 + 4 - 3.3137 = 4.6863$, so
+
+$$
+\text{IoU} = \frac{3.3137}{4.6863} = 0.7071.
+$$
+
+</Callout>
+
+</Column>
+<Column>
+
+Rotated NMS is the NMS of lesson 16 with the rotated IoU in place of the upright one. Sort the detections by score, keep the best, remove the others whose rotated IoU with it is above the threshold, and repeat.
+
+The difference shows on packed objects. Two neighbouring ships at 45 degrees have a rotated IoU of 0 and both survive. Their upright boxes overlap with IoU 0.5509, so upright NMS at 0.5 removes one.
+
+</Column>
+</Columns>
+
+<RotatedNmsDemo />
+
+Start with upright boxes at a threshold of 0.5 and press Run NMS: only 3 of the 6 ships survive, because their upright boxes overlap their neighbours' with IoUs up to 0.594. Switch to rotated boxes: all 6 ships keep exactly one box, at any threshold from 0.1 to 0.65.
+
+With upright boxes you can raise the threshold to 0.6 and get all 6 ships back, but the margin is thin. Upright boxes of neighbours overlap by up to 0.594, and two candidates of the same ship overlap by at least 0.867, so only thresholds between those two values work, and closer mooring narrows that window further. Rotated boxes leave a wide gap: neighbours overlap by 0, candidates of the same ship by at least 0.660.
+
+<CodeCell title="shoelace_and_iou.py">
+
+```python
+import numpy as np
+
+def shoelace(p):
+    # area of a polygon from its corners in order
+    x, y = p[:, 0], p[:, 1]
+    return abs(np.dot(x, np.roll(y, -1)) - np.dot(np.roll(x, -1), y)) / 2
+
+square = np.array([[1, 1], [1, -1], [-1, -1], [-1, 1]], dtype=float)
+t = np.sqrt(2) - 1                              # 0.4142
+octagon = np.array([[-t, 1], [t, 1], [1, t], [1, -t], [t, -1], [-t, -1], [-1, -t], [-1, t]])
+inter = shoelace(octagon)
+print("square area:", shoelace(square))
+print(f"overlap {inter:.4f}, union {8 - inter:.4f}, IoU {inter / (8 - inter):.4f}")
+```
+
+</CodeCell>
+
+You can check the 0.7071 another way: throw random points into the picture and count. The share of points inside both boxes, out of the points inside at least one, approaches the IoU as the number of points grows.
+
+<CodeCell title="monte_carlo_iou.py">
+
+```python
+import numpy as np
+
+def inside(pts, cx, cy, w, h, angle):
+    # turn the points back by the box angle, then test against an upright box
+    d = pts - np.array([cx, cy])
+    c, s = np.cos(angle), np.sin(angle)
+    u = d[:, 0] * c + d[:, 1] * s
+    v = -d[:, 0] * s + d[:, 1] * c
+    return (np.abs(u) <= w / 2) & (np.abs(v) <= h / 2)
+
+rng = np.random.default_rng(0)
+for n in [1_000, 10_000, 200_000]:
+    pts = rng.uniform(-1.5, 1.5, size=(n, 2))
+    a = inside(pts, 0, 0, 2, 2, 0)
+    b = inside(pts, 0, 0, 2, 2, np.radians(45))
+    print(f"{n:>7} points: IoU about {np.sum(a & b) / np.sum(a | b):.4f}   (exact 0.7071)")
+```
+
+</CodeCell>
+
+<InShort>The rotated IoU clips one box by the other's 4 edges and divides the overlap polygon's area by the union; rotated NMS uses it and keeps packed neighbours that upright NMS deletes.</InShort>
+
+<Quiz id="obb-why-nms" question="Two ships, each 60 × 10 pixels, lie side by side at 45 degrees, 11 pixels apart. Their upright boxes have IoU 0.5509 and their rotated boxes IoU 0. What does NMS at threshold 0.5 do?" options={["Keeps both ships in both modes", "Upright NMS removes the lower-scoring ship; rotated NMS keeps both", "Rotated NMS removes one ship; upright NMS keeps both", "Removes both ships in both modes"]} answer={1} explanation="NMS removes a box when its IoU with a kept box is above the threshold. 0.5509 is above 0.5, so upright NMS deletes the weaker ship. The rotated boxes do not overlap (IoU 0), so rotated NMS keeps both." />
+
+## How YOLO-OBB learns the angle
+
+YOLO-OBB is the YOLO detector of lesson 21, [The YOLO family](/lessons/yolo-family), with one more output. At every prediction point the head still predicts the class scores and the box; for OBB it also predicts an angle. The rest, from the backbone to the label assignment, works as for upright boxes. This lesson stays at that level; the exact layers of the angle branch are in the Ultralytics source code.
+
+The hard part is the loss. If you compared the predicted angle with the label angle directly, the seam of section 23.2 would hurt: a prediction at 134 degrees against a label at -44 degrees is almost perfect, but the angle difference is 178 degrees. Equivalent descriptions, such as (40, 10, 30°) and (10, 40, 120°), would also get different losses although they are the same box.
+
+<Columns>
+<Column>
+
+<Callout type="math" title="A box as a Gaussian cloud">
+
+<Term id="probiou">ProbIoU</Term> replaces each box with a 2D Gaussian: an ellipse-shaped cloud whose center is the box center and whose spread follows the box. Its covariance is
+
+$$
+\Sigma = R(\theta) \begin{pmatrix} w^2/12 & 0 \\ 0 & h^2/12 \end{pmatrix} R(\theta)^\top,
+$$
+
+the spread of points spread evenly over the box. Turning the box 180 degrees, or swapping $w$ and $h$ with a 90-degree turn, gives the same $\Sigma$.
+
+ProbIoU compares the two clouds with the Hellinger distance $H$ and reports $1 - H$: 1 for identical clouds, near 0 for clouds far apart.
+
+</Callout>
+
+</Column>
+<Column>
+
+That gives two properties a training loss needs:
+
+- **Equivalent boxes get the same loss.** All descriptions of one box give one Gaussian, so the seam disappears: 134 and -44 degrees are the same cloud.
+- **The loss changes smoothly with the angle.** For a 40 × 10 box, an angle error of 5 degrees gives ProbIoU 0.8856, 10 degrees 0.7783, 20 degrees 0.6022. There are no jumps.
+
+The price: a square is a round cloud, so ProbIoU cannot see its rotation. A 2 × 2 square against itself at 45 degrees has polygon IoU 0.7071 but ProbIoU 1.
+
+</Column>
+</Columns>
+
+<Compare title="Two ways to learn the angle" options={["Regress the angle directly", "Gaussian-based loss (ProbIoU)"]}
+  rows={[["What is compared", "The predicted angle number against the label angle", "The two boxes as Gaussian clouds"], ["Same box, different descriptions", "Different loss", "Same loss"], ["Near the seam of the angle range", "The loss jumps (134 against -44 degrees)", "Smooth"], ["Square objects", "Angle is learned", "Rotation is invisible (ProbIoU 1 at 45 degrees)"], ["Size and position errors", "Measured by the other box terms", "Lenient: a 40 × 10 box predicted as 48 × 10 scores 0.909, polygon IoU 0.833"]]}
+  best={[-1, 1, 1, 0, -1]} verdict="A Gaussian-based loss removes the seam and the duplicate descriptions, which is why it suits training; the exact polygon IoU is still the right measure for evaluation." />
+
+### Training loss and evaluation are different questions
+
+ProbIoU is lenient on size and offset errors. A 40 × 10 box shifted 4 pixels across its short side has polygon IoU 0.429 and ProbIoU 0.538. That is fine for a loss, but an evaluation should be strict.
+
+Since Ultralytics 8.4.227, validation matches predictions to labels by the exact polygon IoU of the two rotated rectangles, as the DOTA evaluation does. Before that it used ProbIoU. The same weights now score lower: on DOTAv1 val about 0.04 lower <Term id="map">mAP</Term>50 and 0.12 to 0.13 lower mAP50-95 (the metrics of lesson 20, [Evaluating detectors](/lessons/detection-metrics)).
+
+<Callout type="warning" title="Compare like with like">
+
+A run validated before 8.4.227 and one validated after are not comparable, even with identical weights. Compare validation numbers only between runs on the same side of that version.
+
+</Callout>
+
+<InShort>YOLO-OBB adds an angle output to the YOLO head and trains it with a loss that sees boxes as Gaussian clouds, which is smooth and ignores how a box is described; evaluation uses the exact polygon IoU.</InShort>
+
+<Quiz id="obb-angle-wrap" question="A label ship lies at 134 degrees. The model predicts the same ship at 136 degrees, which the canonical form stores as -44 degrees. What is true?" options={["The prediction is far off: the angles differ by 178 degrees", "The boxes overlap with IoU 0.9296, so a loss on the raw angle would wrongly punish it, and ProbIoU would not", "ProbIoU cannot compare these boxes because one angle is negative", "The canonical form makes both angles 134 degrees"]} answer={1} explanation="Turning a box 2 degrees barely moves it, so the IoU stays 0.9296. Because the range [-45, 135) ends at 135, the second box is stored as -44: a raw angle loss sees 178 degrees of error. Both descriptions give nearly the same Gaussian, so ProbIoU sees a small error." />
+
+## Aerial images and DOTA
+
+Aerial and satellite images add more problems on top of the angle:
+
+- **Tiny objects.** A car seen from a satellite may be a few pixels long. Everything in lesson 22, [Small object detection](/lessons/small-object-detection), applies.
+- **Huge images.** One image can be thousands of pixels wide, so it is cut into tiles and the results are merged, as with <Term id="sahi">SAHI</Term>. With oriented boxes the merge step uses rotated NMS.
+- **Dense packing.** Cars in a car park and ships at a quay sit closer than objects in everyday photos.
+- **Look-alike classes.** A large vehicle and a small vehicle differ by a few pixels of length.
+
+<Term id="dota">DOTA</Term>, A Large-scale Dataset for Object Detection in Aerial Images, is the standard benchmark. It has versions 1.0, 1.5 and 2.0; DOTA-v2 has 11,268 images and 1.7 million instances with oriented boxes. DOTAv1 has 15 classes: plane, ship, storage tank, baseball diamond, tennis court, basketball court, ground track field, harbor, bridge, large vehicle, small vehicle, helicopter, roundabout, soccer ball field and swimming pool.
+
+<AerialObbDemo />
+
+Switch between upright and oriented boxes. Over all 29 boxes, the background drops from 69.9 % to 41.7 %. The parked cars gain the most, from 56.3 % to 4.3 %, and the ships from 71.2 % to 10.3 %. The round storage tanks gain nothing (21.5 % either way): for a circle, an upright square is already the tightest box.
+
+The planes stay at 74.0 % background even in oriented boxes, because wings and fuselage leave most of any rectangle empty. The oriented box still helps there: it gives the plane's heading. Hover or tap a box to see its class, its `xywhr` and its label line.
+
+<Cards cols={3}>
+<Card title="DOTA8 and DOTA128" icon="🧪">Small subsets for quick tests: DOTA8 has 8 images (4 train, 4 val), DOTA128 has 128. Use them to check that your pipeline runs before a long training run.</Card>
+<Card title="Songdo Vision OBB" icon="🚗">5,419 4K drone images with 274,190 oriented vehicle boxes: cars, buses, trucks and motorcycles.</Card>
+<Card title="Scene text" icon="🔤">65,325 images with 1.29 million word polygons. Words in photos are often rotated, so oriented boxes fit them too.</Card>
+</Cards>
+
+Ultralytics publishes YOLO26-obb models in five sizes, pretrained on DOTAv1 at an input size of 1024 pixels. The mAP values come from the DOTA evaluation server on the DOTAv1 test set (single model, multiscale); the latencies were measured on DOTAv1 val.
+
+<div className="overflow-x-auto">
+
+| Model | mAP50-95 | mAP50 | CPU ONNX (ms) | T4 TensorRT 10 (ms) | Params (M) | FLOPs (B) |
+|---|---|---|---|---|---|---|
+| YOLO26n-obb | 52.4 | 78.9 | 97.7 | 2.8 | 2.4 | 14.8 |
+| YOLO26s-obb | 54.8 | 80.9 | 218.0 | 4.9 | 9.8 | 56.7 |
+| YOLO26m-obb | 55.3 | 81.0 | 579.2 | 10.2 | 21.2 | 184.9 |
+| YOLO26l-obb | 56.2 | 81.6 | 735.6 | 13.0 | 25.6 | 232.4 |
+| YOLO26x-obb | 56.7 | 81.7 | 1485.7 | 30.5 | 57.6 | 520.1 |
+
+</div>
+
+From n to x, mAP50-95 rises from 52.4 to 56.7, while the T4 latency grows from 2.8 to 30.5 ms, about 11 times. Most of the gain comes early: the s model already gets 2.4 of the 4.3 points. On a CPU even the n model takes 97.7 ms per 1024-pixel image, so a large satellite scene with many tiles is a job for a GPU or for offline processing.
+
+<InShort>Aerial detection combines rotated objects with tiny, densely packed objects in huge images; DOTA is the benchmark, and YOLO26-obb spans 52.4 to 56.7 mAP50-95 at 2.8 to 30.5 ms on a T4.</InShort>
+
+## Using YOLO-OBB with Ultralytics
+
+The next blocks need PyTorch, so they run in Google Colab, not on this page. Open the lesson's notebook with the Colab button. Each block runs on its own. The first predicts on a harbor photo and draws the rotated boxes.
+
+```python
+!pip install -q ultralytics
+```
+
+```python
+from ultralytics import YOLO
+import matplotlib.pyplot as plt
+from matplotlib.patches import Polygon
+
+model = YOLO("yolo26n-obb.pt")                    # pretrained on DOTAv1
+result = model("https://ultralytics.com/images/boats.jpg")[0]
+
+obb = result.obb
+print(obb.xywhr[:3])                              # center x, center y, width, height, angle in radians
+print(obb.xyxyxyxy.shape)                         # (N, 4, 2): four corners per box
+for cls, conf in zip(obb.cls[:5], obb.conf[:5]):
+    print(result.names[cls.item()], f"{conf.item():.2f}")
+
+plt.figure(figsize=(12, 7))
+plt.imshow(result.orig_img[:, :, ::-1])           # the image is BGR, flip to RGB
+for quad in obb.xyxyxyxy.cpu().numpy():
+    plt.gca().add_patch(Polygon(quad, fill=False, edgecolor="cyan", linewidth=1.5))
+plt.axis("off")
+plt.show()
+```
+
+The command line does the same:
+
+```bash
+yolo obb predict model=yolo26n-obb.pt source='https://ultralytics.com/images/boats.jpg'
+```
+
+Add `save_crop=True` to save a crop of each box, turned to line up with the box.
+
+Training, validation and export follow the usual Ultralytics pattern. DOTA8 is tiny, so this run takes minutes; for the full DOTAv1, train with `imgsz=1024`.
+
+```python
+from ultralytics import YOLO
+
+model = YOLO("yolo26n-obb.pt")
+model.train(data="dota8.yaml", epochs=100, imgsz=640)
+# the same from the command line:
+# yolo obb train data=dota8.yaml model=yolo26n-obb.pt epochs=100 imgsz=640
+
+metrics = model.val(data="dota8.yaml")
+print("mAP50-95:", metrics.box.map)
+print("mAP50:   ", metrics.box.map50)
+print("mAP75:   ", metrics.box.map75)
+print("per class:", metrics.box.maps)
+
+model.export(format="onnx")                       # writes an .onnx file next to the weights
+```
+
+### The label format
+
+Each object is one line: the class index, then the 4 corners as x and y pairs, normalized to 0..1 by the image width and height. The example from the Ultralytics docs:
+
+```text
+0 0.780811 0.743961 0.782371 0.74686 0.777691 0.752174 0.776131 0.749758
+```
+
+To make your own labels, click the 4 corners in perimeter order, going around the object, so that the edges do not cross. A labelling tool that exports DOTA or YOLO-OBB format saves you the arithmetic. If you already have the DOTA dataset in its original format, Ultralytics converts its labels:
+
+```python
+# Runs in Google Colab after you download DOTA into a folder named DOTA
+import os
+
+if os.path.isdir("DOTA"):
+    from ultralytics.data.converter import convert_dota_to_yolo_obb
+    convert_dota_to_yolo_obb("DOTA")
+else:
+    print("Download DOTA into ./DOTA first; dota8.yaml downloads its small sample by itself.")
+```
+
+<Callout type="warning" title="Licences">
+
+DOTAv1 images and annotations are for academic use only, not commercial use. The YOLO OBB code and models are under AGPL-3.0 or the Ultralytics Enterprise License; a closed-source product needs the enterprise license.
+
+</Callout>
+
+<CodeCell title="wasted_share_table.py">
+
+```python
+import numpy as np
+
+def upright_area(w, h, angle):
+    # the upright box around a w x h box turned by angle
+    c, s = abs(np.cos(angle)), abs(np.sin(angle))
+    return (w * c + h * s) * (w * s + h * c)
+
+print("w:h    " + "".join(f"{a:>8}°" for a in [0, 15, 30, 45]))
+for ratio in [1, 2, 4]:
+    w, h = 10 * ratio, 10
+    row = [1 - w * h / upright_area(w, h, np.radians(a)) for a in [0, 15, 30, 45]]
+    print(f"{ratio}:1    " + "".join(f"{100 * v:>8.1f}%" for v in row))
+```
+
+</CodeCell>
+
+<Exercise id="obb-wasted-share" title="How much of the upright box is background">
+
+Write `wasted_share(w, h, angle)`. It takes the width and height of an oriented box and its angle in radians, and returns the share of the upright box around it that is background: 1 minus $w \cdot h$ divided by the area of the upright box. The upright box is $w|\cos\theta| + h|\sin\theta|$ wide and $w|\sin\theta| + h|\cos\theta|$ high.
+
+<Starter>
+
+```python
+import numpy as np
+
+def wasted_share(w, h, angle):
+    # your code here
+    return 0.0
+```
+
+</Starter>
+
+<Tests>
+
+```python
+check(lambda: close(wasted_share(40, 10, np.radians(45)), 0.68), "a 40 x 10 box at 45 degrees wastes 0.68 of its upright box")
+check(lambda: close(wasted_share(20, 10, 0), 0.0), "an upright box wastes nothing")
+check(lambda: close(wasted_share(10, 10, np.radians(45)), 0.5), "a square at 45 degrees wastes half")
+check(lambda: close(wasted_share(40, 10, np.radians(-45)), 0.68), "a negative angle wastes the same as a positive one")
+check(lambda: close(wasted_share(20, 10, np.radians(30)), 0.5198152452), "a 20 x 10 box at 30 degrees wastes about 0.5198")
+```
+
+</Tests>
+
+<Hint>Take the absolute values of the cosine and sine, so negative angles and angles above 90 degrees work.</Hint>
+
+<Hint>`W = w * c + h * s`, `H = w * s + h * c`, and the answer is `1 - w * h / (W * H)`.</Hint>
+
+<Solution>
+
+```python
+import numpy as np
+
+def wasted_share(w, h, angle):
+    c, s = abs(np.cos(angle)), abs(np.sin(angle))
+    W = w * c + h * s
+    H = w * s + h * c
+    return 1 - w * h / (W * H)
+```
+
+</Solution>
+
+</Exercise>
+
+## When to use oriented boxes
+
+Oriented boxes are not always the right choice. They cost a fifth number per box, a more careful labelling step and a slower NMS. Segmentation masks, the topic of lesson 24, [Image segmentation](/lessons/image-segmentation), go one step further and outline every pixel.
+
+<Compare title="Upright boxes, oriented boxes or masks?" options={["Upright boxes", "Oriented boxes", "Segmentation masks"]}
+  rows={[["What you get", "Position and rough size", "Position, length, width and heading", "The exact outline and area"], ["Label cost per object", "2 clicks", "4 clicks in perimeter order", "A polygon or painted mask"], ["Packed, angled objects", "Overlap; NMS deletes neighbours", "One tight box each", "Separate outlines"], ["Speed", "Fastest", "Close to upright; rotated NMS costs more", "Slower; masks need more output"], ["Typical use", "Street scenes, people, everyday photos", "Aerial and satellite images, text, parts on a conveyor", "Measuring areas, irregular shapes, medical images"]]}
+  best={[-1, 1, 0, 0, -1]} verdict="Use oriented boxes when objects are long, lie at any angle and sit close together; stay with upright boxes for upright scenes; use masks when you need the shape itself." />
+
+A short guide:
+
+- **Camera looking down, objects long and packed** (ships, planes, cars in a car park): oriented boxes.
+- **Objects mostly upright** (people and cars in a street camera): upright boxes. The angle adds labelling work and gains little.
+- **Round or square objects** (storage tanks, roundabouts): an upright box is already tight; the angle of a circle means nothing.
+- **You need the area or the exact shape** (a field, a roof outline, a defect): segmentation masks.
+
+<UseCases title="More places to meet oriented boxes" intro="Rotated boxes beyond satellite images.">
+<UseCase sector="Transport" icon="🚦" title="Traffic from drones" realtime impact="Vehicle counts and directions for a whole junction.">Drone footage such as the Songdo Vision images shows vehicles at every angle. Oriented boxes give each vehicle's heading, which helps to follow it through the junction.</UseCase>
+<UseCase sector="Robotics" icon="🦾" title="Parts on a conveyor" realtime impact="The robot knows where to grip and how to turn its gripper.">Parts arrive at any angle. The box angle tells a picking robot how to turn its gripper before it closes.</UseCase>
+<UseCase sector="Language" icon="🔤" title="Text in photos" impact="Rotated words read correctly.">Signs and labels in photos are often tilted. An oriented box around each word gives a straight crop for the text reader.</UseCase>
+<UseCase sector="Agriculture" icon="🌾" title="Crop rows" impact="Rows and gaps mapped from the air.">Rows run at the angle of the field. Oriented boxes follow them for counting and spotting gaps.</UseCase>
+<UseCase sector="Environment" icon="🏘️" title="Buildings for urban planning" impact="Building counts and footprints over a city.">Roofs in aerial images lie at the angle of their street. Oriented boxes give each building's size and orientation.</UseCase>
+<UseCase sector="Retail" icon="📦" title="Documents and packages" realtime impact="Labels found and straightened on a sorting line.">Packages and documents lie at any angle under a camera. The box angle lets the system straighten the label before reading it.</UseCase>
+</UseCases>
+
+<KeyIdeas>
+
+- From above, objects lie at any angle: an upright box around a 4 : 1 object at 45 degrees is 68 % background, and the upright boxes of two ships 11 pixels apart overlap with IoU 0.5509, so NMS at 0.5 deletes one.
+- An oriented box is center, width, height and angle (`xywhr`) or its 4 corners; Ultralytics labels store the corners and train on a canonical long-edge form with the angle in [-45, 135) degrees.
+- The rotated IoU clips one box by the other's edges; the 2 × 2 square against itself at 45 degrees overlaps in an octagon and has IoU 0.7071.
+- The angle has a seam: 134 and 136 degrees are nearly the same box but stored as 134 and -44. ProbIoU treats boxes as Gaussian clouds, so training is smooth and the same for every description; validation since Ultralytics 8.4.227 uses the exact polygon IoU.
+- DOTA is the aerial benchmark (DOTAv1 has 15 classes); YOLO26-obb reaches 52.4 to 56.7 mAP50-95 at 1024 pixels, and DOTA8 is the quick test set for your own pipeline.
+
+</KeyIdeas>

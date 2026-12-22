@@ -1,0 +1,635 @@
+When a property website shows an estimated value for a house, or a supermarket decides how many loaves to bake for tomorrow, a model is answering a "how much" question. This lesson builds the simplest model that answers one.
+
+Many questions ask for a number: the price of a house, tomorrow's temperature, the time a delivery will take. The simplest model for this draws a straight line through the data. Its ideas (a loss, the slopes of that loss, and its minimum) come back in every later lesson.
+
+## Predicting a number
+
+<Columns>
+<Column>
+
+Predicting a number is called <Term id="regression">regression</Term>. Take the houses from lesson 2, Data, features and labels, but keep only one feature: the area $x$ in m². We want to predict the price $y$ in thousand euros.
+
+Bigger houses cost more, and roughly by the same amount for each extra m². That is a straight line. <Term id="linear-regression">Linear regression</Term> uses exactly that as its model.
+
+The whole model is two numbers, $w$ and $b$. Training means choosing them so that the line fits the data. For that we first need a way to measure how well a line fits.
+
+</Column>
+<Column>
+
+<Callout type="math" title="The model: a straight line">
+
+$$
+\hat{y} = w \cdot x + b
+$$
+
+- $x$ is the feature, here the area.
+- $\hat{y}$ ("y hat") is the model's prediction. The hat means "estimated", to tell it apart from the true price $y$.
+- $w$ is the <Term id="weight">weight</Term>, the slope of the line. Here it is the extra price per extra m².
+- $b$ is the <Term id="bias">bias</Term>, where the line crosses $x = 0$.
+
+With $w = 2$ and $b = 30$, a 100 m² house gets $\hat{y} = 2 \cdot 100 + 30 = 230$, that is 230 thousand euros.
+
+</Callout>
+
+</Column>
+</Columns>
+
+<InShort>Regression predicts a number, and linear regression uses a straight line to do it.</InShort>
+
+<UseCases title="Where a number is the answer" intro="Many of these use more features or curvier models, but they are trained with the same squared error.">
+<UseCase sector="Real estate" icon="🏠" title="House value estimates" impact="A first price before anyone visits.">Property websites predict a price from area, rooms, location and age, learned from past sales. Each feature gets its own weight, as in the last section of this lesson.</UseCase>
+<UseCase sector="Retail" icon="🥖" title="Ordering stock" impact="Less waste and fewer empty shelves.">Supermarkets forecast how much of each product will sell tomorrow, from past sales, the weekday, the weather and promotions. The forecast decides how much to order or bake.</UseCase>
+<UseCase sector="Energy" icon="⚡" title="Electricity demand" impact="Power stations are scheduled from the forecast.">Grid operators predict tomorrow's demand hour by hour. On cold days demand rises with every degree the temperature drops, close to a straight line.</UseCase>
+<UseCase sector="Transport" icon="📦" title="Arrival times" realtime impact="Updated while the courier or the bus is on the way.">Delivery and map apps predict how many minutes are left from the distance, the traffic and the time of day. The answer is a number, so it is a regression.</UseCase>
+<UseCase sector="Manufacturing" icon="🌡️" title="Sensor calibration" impact="Turns a raw sensor signal into degrees or grams.">A sensor gives a raw reading. Fitting a line between raw readings and known reference values gives the formula that converts every future reading.</UseCase>
+</UseCases>
+
+## Residuals and the squared error
+
+<Columns>
+<Column>
+
+For each example $i$, the **residual** is the true value minus the prediction:
+
+$$
+r_i = y_i - \hat{y}_i
+$$
+
+In a plot, the residual is the vertical distance from the point to the line. It is positive when the point lies above the line and negative when it lies below. For example, if a house costs 240 and the line predicts 230, the residual is $240 - 230 = 10$: the line is 10 thousand € too low.
+
+We want one number for the whole dataset. Adding the residuals doesn't work: $+10$ and $-10$ would cancel, and a bad line could score 0. Squaring each residual first makes every term positive. The average of the squares is the <Term id="mse">mean squared error</Term>, the usual <Term id="loss">loss function</Term> for regression.
+
+</Column>
+<Column>
+
+<Callout type="math" title="Mean squared error (MSE)">
+
+$$
+L = \frac{1}{n} \sum_{i=1}^{n} \left(y_i - \hat{y}_i\right)^2
+$$
+
+- $n$ is the number of examples, and $\sum_{i=1}^{n}$ means "add up the terms for $i = 1$ to $n$".
+- $L$ is 0 only when every prediction is exact. Larger is worse.
+
+Example: true values $3, 5, 7$ and predictions $4, 5, 5$. The residuals are $-1, 0, 2$, their squares $1, 0, 4$, so $L = 5 / 3 \approx 1.67$.
+
+</Callout>
+
+</Column>
+</Columns>
+
+### The MSE on the 5 houses, by hand
+
+Here is the formula applied to the 5 houses of lesson 2 with a guessed line, $\hat{y} = 2.5x + 30$. The animation goes house by house; the table holds the same numbers.
+
+<MseBuildAnimDiagram />
+
+| Area $x_i$ | Price $y_i$ | Prediction $\hat{y}_i$ | Residual $r_i$ | $r_i^2$ |
+|---|---|---|---|---|
+| 50 | 150 | 155 | −5 | 25 |
+| 80 | 240 | 230 | 10 | 100 |
+| 120 | 330 | 330 | 0 | 0 |
+| 65 | 200 | 192.5 | 7.5 | 56.25 |
+| 95 | 270 | 267.5 | 2.5 | 6.25 |
+
+The squares add up to $187.5$, so $L = 187.5 / 5 = 37.5$. The house of 80 m² is 10 thousand € off, and it alone gives 100 of the 187.5. The best line, later in this lesson, gets the MSE down to about 28.4.
+
+<Callout type="tip" title="Back to the units of the price">
+
+The MSE is in "thousand euros squared", which is hard to picture. Its square root, the root mean squared error (RMSE), is back in thousand euros: $\sqrt{37.5} \approx 6.1$. Read it as "a typical miss of about 6 thousand €".
+
+</Callout>
+
+Why the square, and not, say, the absolute value $|r_i|$? Two reasons:
+
+<Cards cols={2}>
+<Card title="Big errors cost much more" icon="📏">A residual of 1 costs 1, a residual of 3 costs 9. One miss of 3 costs more than three misses of 1. The best line avoids being far off for any point.</Card>
+<Card title="It is smooth" icon="〰️">$r^2$ has a slope everywhere, $2r$. The absolute value has a sharp corner at 0, where it has no slope. Below we find the best line by setting slopes to zero, and gradient descent follows slopes too.</Card>
+</Cards>
+
+<Columns>
+<Column>
+
+<Quiz
+  id="lr-mse"
+  question="A model's residuals on four houses are 1, −1, 2 and −2. What is the mean squared error?"
+  options={["0", "1.5", "2.5", "10"]}
+  answer={2}
+  explanation="The squares are 1, 1, 4 and 4. Their sum is 10, and 10 / 4 = 2.5. Averaging the plain residuals gives 0, and averaging their absolute values gives 1.5."
+/>
+
+</Column>
+<Column>
+
+In the demo below, each residual is drawn as a square. Its area is the squared error of that point, and the MSE is the average area. Drag the points and watch the best line and the squares change.
+
+<Callout type="exercise" title="Experiments">
+
+1. Drag one point far away from the others. How much does the best line move? Why does one point matter so much? Think of the squares.
+2. Switch to manual mode. Set the slope and the intercept by hand and try to get the MSE as low as the best fit.
+3. Move the points as close to one straight line as you can. What happens to the MSE of the best fit?
+
+</Callout>
+
+</Column>
+</Columns>
+
+<LinearRegressionDemo />
+
+<Exercise id="mse" title="Compute the mean squared error">
+
+Write `mse(y_true, y_pred)` that returns the mean squared error $\frac{1}{n} \sum_i (y_i - \hat{y}_i)^2$ as a number. Both inputs are numpy arrays of the same length.
+
+<Starter>
+
+```python
+import numpy as np
+
+def mse(y_true, y_pred):
+    # your code here
+    return 0
+```
+
+</Starter>
+
+<Tests>
+
+```python
+check(lambda: close(mse(np.array([1.0, 2.0, 3.0]), np.array([1.0, 2.0, 3.0])), 0), "perfect predictions give 0")
+check(lambda: close(mse(np.array([0.0, 0.0]), np.array([1.0, 3.0])), 5), "mse([0, 0], [1, 3]) is 5")
+check(lambda: close(mse(np.array([3.0, 5.0, 7.0]), np.array([4.0, 5.0, 5.0])), 5 / 3), "mse([3, 5, 7], [4, 5, 5]) is 5/3")
+check(lambda: close(mse(np.array([1.0, -1.0, 2.0, -2.0]), np.zeros(4)), 2.5), "residuals 1, -1, 2, -2 give 2.5: signs do not cancel")
+```
+
+</Tests>
+
+<Hint>`y_true - y_pred` gives all the residuals as one array.</Hint>
+
+<Hint>Square with `** 2`, then average with `np.mean`.</Hint>
+
+<Solution>
+
+```python
+import numpy as np
+
+def mse(y_true, y_pred):
+    return np.mean((y_true - y_pred) ** 2)
+```
+
+</Solution>
+
+</Exercise>
+
+## The best line, by a formula
+
+<Columns>
+<Column>
+
+For each choice of $w$ and $b$ the MSE is one number. Plotted over all choices, it forms a bowl; the figure shows it from above, as rings of equal MSE.
+
+The best line sits at the bottom of the bowl, where the slope is zero in the $w$ direction and in the $b$ direction. Setting both slopes to zero and solving gives a formula, derived step by step at the end of this section.
+
+Before the algebra, here is what the formula says in words. We write $\bar{x}$ ("x bar") for the mean of the $x_i$ and $\bar{y}$ for the mean of the $y_i$.
+
+- **The line passes through the point of the means**, $(\bar{x}, \bar{y})$. An average house gets an average price.
+- **The slope measures how $x$ and $y$ move together.** For each point, multiply its distance from $\bar{x}$ by its distance from $\bar{y}$, and add up. Divide by the spread of $x$ alone, so the answer is "extra price per extra m²".
+
+<Callout type="math" title="The best line for one feature">
+
+$$
+w = \frac{\sum_{i=1}^{n} (x_i - \bar{x})(y_i - \bar{y})}{\sum_{i=1}^{n} (x_i - \bar{x})^2}
+$$
+
+$$
+b = \bar{y} - w \bar{x}
+$$
+
+Example with the three points $(1, 2)$, $(2, 3)$ and $(3, 5)$: $\bar{x} = 2$ and $\bar{y} = 10/3$.
+
+- Top: $(-1)(2 - \tfrac{10}{3}) + 0 \cdot (3 - \tfrac{10}{3}) + 1 \cdot (5 - \tfrac{10}{3}) = \tfrac{4}{3} + 0 + \tfrac{5}{3} = 3$.
+- Bottom: $(-1)^2 + 0^2 + 1^2 = 2$.
+- So $w = 3/2 = 1.5$ and $b = \tfrac{10}{3} - 1.5 \cdot 2 = \tfrac{1}{3}$.
+
+The best line is $\hat{y} = 1.5 x + \tfrac{1}{3}$, with an MSE of $\tfrac{1}{18} \approx 0.056$.
+
+</Callout>
+
+</Column>
+<Column>
+
+<LossBowlDiagram />
+
+</Column>
+</Columns>
+
+### The formula on the 5 houses
+
+The picture shows the top of the slope formula for the 5 houses of lesson 2. A house that is both bigger and dearer than average, or both smaller and cheaper, adds a positive product. Only one house is "mixed", and its product is tiny, so the slope comes out clearly positive.
+
+<SlopeProductsDiagram />
+
+<Columns>
+<Column>
+
+The top of the fraction is large when $x$ and $y$ are above their means together, or below them together. Then $w$ is positive and the line goes up. If large $x$ comes with small $y$, the top is negative and the line goes down.
+
+</Column>
+<Column>
+
+<Quiz
+  id="lr-mean-point"
+  question="From b = ȳ − w·x̄ it follows that ȳ = w·x̄ + b. Which point does the best-fit line therefore always pass through?"
+  options={["The origin (0, 0)", "The point of the means (x̄, ȳ)", "The first data point", "The data point with the largest y"]}
+  answer={1}
+  explanation="Put x = x̄ into the line: the prediction is w·x̄ + b = ȳ. So the line goes through (x̄, ȳ), whatever the data."
+/>
+
+</Column>
+</Columns>
+
+The animation cuts one slice through the bowl. It tries several slopes $w$ for the same 5 houses, each time with the $b$ that puts the line through the point of the means. The MSE traces a U shape, and its lowest point is the best line.
+
+<BestLineAnimDiagram />
+
+Here is the formula worked out for the 5 houses, one column at a time.
+
+<Steps title="The slope and intercept of the 5 houses">
+<Step title="The means">
+
+$\bar{x} = 410 / 5 = 82$ m² and $\bar{y} = 1190 / 5 = 238$ thousand €.
+
+</Step>
+<Step title="Distances from the means">
+
+Area: $x_i - \bar{x} = -32,\ -2,\ 38,\ -17,\ 13$. Price: $y_i - \bar{y} = -88,\ 2,\ 92,\ -38,\ 32$.
+
+</Step>
+<Step title="Top of the fraction">
+
+Multiply the two distances of each house: $2816,\ -4,\ 3496,\ 646,\ 416$. Their sum is $7370$. These are the numbers in the quadrant picture above.
+
+</Step>
+<Step title="Bottom of the fraction">
+
+Square the area distances: $1024,\ 4,\ 1444,\ 289,\ 169$. Their sum is $2930$.
+
+</Step>
+<Step title="Slope and intercept">
+
+$w = 7370 / 2930 \approx 2.515$: each extra m² adds about 2.5 thousand €. Then $b = 238 - 2.515 \cdot 82 \approx 31.74$.
+
+</Step>
+</Steps>
+
+Here is that best line, $\hat{y} \approx 2.52 x + 31.74$, checked house by house.
+
+| Area (m²) | Price | Prediction | Residual | Squared |
+|---|---|---|---|---|
+| 50 | 150 | 157.5 | −7.5 | 56.4 |
+| 80 | 240 | 233.0 | 7.0 | 49.4 |
+| 120 | 330 | 333.6 | −3.6 | 12.8 |
+| 65 | 200 | 195.2 | 4.8 | 22.7 |
+| 95 | 270 | 270.7 | −0.7 | 0.5 |
+
+The mean of the last column is the MSE, about 28.4. No other line does better on these 5 houses. For a new 70 m² house the line predicts $2.515 \cdot 70 + 31.74 \approx 208$ thousand euros.
+
+Two checks you can do on any best line:
+
+- **The residuals add up to 0:** $-7.5 + 7.0 - 3.6 + 4.8 - 0.7 = 0$, up to rounding. That is the condition "slope in the $b$ direction is zero" from the derivation below. A line that is too high or too low overall would not pass it.
+- **The MSE beats your guesses:** the guessed line $2.5x + 30$ had an MSE of 37.5, the best line 28.4.
+
+<Callout type="warning" title="Outliers pull hard">
+
+Because errors are squared, one bad point can move the whole line. Change the price of the 120 m² house from 330 to 400 and the slope jumps from about 2.52 to about 3.42. Look at your data in a plot before trusting the line.
+
+</Callout>
+
+<InShort>The best line goes through the point of the means, and its slope is how much $x$ and $y$ move together, divided by how much $x$ moves alone.</InShort>
+
+### Where the formula comes from
+
+This part is optional: it sets the two slopes of the bowl to zero and solves. You can skip to the code cell and come back later.
+
+<Steps title="Deriving the best line">
+
+<Step title="Write the loss in terms of w and b">
+
+Put $\hat{y}_i = w x_i + b$ into the MSE. The square of $y_i - \hat{y}_i$ is the same as the square of $\hat{y}_i - y_i$, so:
+
+$$
+L(w, b) = \frac{1}{n} \sum_{i=1}^{n} \left(w x_i + b - y_i\right)^2
+$$
+
+The data $x_i, y_i$ are fixed numbers. Only $w$ and $b$ can change.
+
+</Step>
+
+<Step title="Set the slope in the b direction to zero">
+
+The derivative of $(\dots)^2$ is $2 \cdot (\dots)$ times the derivative of what is inside. The inside changes by 1 when $b$ changes by 1, so
+
+$$
+\frac{\partial L}{\partial b} = \frac{2}{n} \sum_{i=1}^{n} \left(w x_i + b - y_i\right) = 0 .
+$$
+
+The symbol $\partial$ means "derivative with respect to one variable, the other held fixed". Divide by 2 and split the sum: $w \cdot \frac{1}{n}\sum x_i + b - \frac{1}{n}\sum y_i = 0$, which is $w \bar{x} + b - \bar{y} = 0$. So
+
+$$
+b = \bar{y} - w \bar{x} .
+$$
+
+</Step>
+
+<Step title="Set the slope in the w direction to zero">
+
+Now the inside changes by $x_i$ when $w$ changes by 1:
+
+$$
+\frac{\partial L}{\partial w} = \frac{2}{n} \sum_{i=1}^{n} x_i \left(w x_i + b - y_i\right) = 0 .
+$$
+
+</Step>
+
+<Step title="Put in b from step 2">
+
+With $b = \bar{y} - w \bar{x}$, the bracket becomes
+
+$$
+w x_i + \bar{y} - w \bar{x} - y_i = w (x_i - \bar{x}) - (y_i - \bar{y}) .
+$$
+
+So the condition from step 3, without the factor $\frac{2}{n}$, is $\sum_i x_i \left[ w (x_i - \bar{x}) - (y_i - \bar{y}) \right] = 0$.
+
+</Step>
+
+<Step title="Replace x_i by its distance from the mean">
+
+Distances from the mean always add up to zero: $\sum_i (x_i - \bar{x}) = 0$ and $\sum_i (y_i - \bar{y}) = 0$. So $\sum_i \bar{x} \left[ w (x_i - \bar{x}) - (y_i - \bar{y}) \right] = \bar{x} (w \cdot 0 - 0) = 0$. Subtracting this zero from the sum in step 4 changes nothing:
+
+$$
+\sum_{i=1}^{n} (x_i - \bar{x}) \left[ w (x_i - \bar{x}) - (y_i - \bar{y}) \right] = 0 .
+$$
+
+</Step>
+
+<Step title="Solve for w">
+
+Multiply out and move the second part to the right:
+
+$$
+w \sum_{i=1}^{n} (x_i - \bar{x})^2 = \sum_{i=1}^{n} (x_i - \bar{x})(y_i - \bar{y}) .
+$$
+
+Divide by the sum on the left. That sum is positive as long as not all $x_i$ are equal.
+
+</Step>
+
+</Steps>
+
+### The formula in code
+
+The cell below makes up 30 houses. The prices come from $1.8 \cdot \text{area} + 40$ plus random noise, so the true values are $w = 1.8$ and $b = 40$. The formula only sees the noisy points. Its answer comes close to the true values but not exactly, and it agrees with numpy's own line fit, `np.polyfit`.
+
+<CodeCell title="house_prices.py">
+
+```python
+import numpy as np
+import matplotlib.pyplot as plt
+
+rng = np.random.default_rng(0)
+n = 30
+area = rng.uniform(40, 160, n)                        # m²
+price = 1.8 * area + 40 + rng.normal(0, 25, n)        # thousand €, made up
+
+x_mean, y_mean = area.mean(), price.mean()
+w = np.sum((area - x_mean) * (price - y_mean)) / np.sum((area - x_mean) ** 2)
+b = y_mean - w * x_mean
+pred = w * area + b
+loss = np.mean((price - pred) ** 2)
+
+print(f"best line: price = {w:.2f} * area + {b:.1f}")
+print(f"MSE = {loss:.1f}")
+print(f"predicted price of a 100 m² house: {w * 100 + b:.0f} thousand €")
+print("np.polyfit gives (w, b):", np.polyfit(area, price, 1).round(2))
+
+xs = np.array([40, 160])
+plt.scatter(area, price, label="houses")
+plt.plot(xs, w * xs + b, color="crimson", label="best fit")
+plt.vlines(area, pred, price, color="gray", linewidth=0.8, label="residuals")
+plt.xlabel("area (m²)"); plt.ylabel("price (thousand €)"); plt.legend()
+plt.show()
+```
+
+</CodeCell>
+
+Change the noise level `25` to `0` and run again: the formula then finds $w = 1.8$ and $b = 40$ exactly, up to rounding.
+
+<Exercise id="fit-line" title="Fit a line with the formula">
+
+Write `fit_line(x, y)` that returns the tuple `(w, b)` of the best line, using the formulas above. `x` and `y` are numpy arrays of the same length.
+
+<Starter>
+
+```python
+import numpy as np
+
+def fit_line(x, y):
+    # your code here
+    w = 0.0
+    b = 0.0
+    return w, b
+```
+
+</Starter>
+
+<Tests>
+
+```python
+xp = np.arange(6.0)
+rng_t = np.random.default_rng(1)
+xr = rng_t.uniform(0, 10, 20)
+yr = 3 * xr - 4 + rng_t.normal(0, 2, 20)
+check(lambda: len(fit_line(xp, 2 * xp + 1)) == 2, "returns two numbers, (w, b)")
+check(lambda: close(fit_line(xp, 2 * xp + 1), (2, 1)), "points on the line y = 2x + 1 give w = 2, b = 1")
+check(lambda: close(fit_line(np.array([1.0, 2.0, 3.0]), np.array([2.0, 3.0, 5.0])), (1.5, 1 / 3)), "the points (1, 2), (2, 3), (3, 5) give w = 1.5, b = 1/3")
+check(lambda: close(fit_line(xr, yr), np.polyfit(xr, yr, 1)), "noisy data: same answer as np.polyfit(x, y, 1)")
+```
+
+</Tests>
+
+<Hint>Start with `xm = x.mean()` and `ym = y.mean()`. Then `x - xm` and `y - ym` are the distances from the means, as arrays.</Hint>
+
+<Hint>`w = np.sum((x - xm) * (y - ym)) / np.sum((x - xm) ** 2)`, then `b = ym - w * xm`.</Hint>
+
+<Solution>
+
+```python
+import numpy as np
+
+def fit_line(x, y):
+    xm, ym = x.mean(), y.mean()
+    w = np.sum((x - xm) * (y - ym)) / np.sum((x - xm) ** 2)
+    b = ym - w * xm
+    return w, b
+```
+
+</Solution>
+
+</Exercise>
+
+## Several features at once
+
+<Columns>
+<Column>
+
+A house has more than an area. With $d$ features, each gets its own weight, and the prediction is a weighted sum plus the bias:
+
+$$
+\hat{y} = w_1 x_1 + w_2 x_2 + \dots + w_d x_d + b
+$$
+
+The line becomes a plane for 2 features, and a flat "hyperplane" for more. It is still linear: each feature adds its own fixed amount per unit.
+
+In lesson 2, Data, features and labels, we stored the whole dataset as a matrix $X$ with one row per example. One matrix product then gives the predictions for all examples at once.
+
+</Column>
+<Column>
+
+<Callout type="math" title="Linear regression as a matrix product">
+
+$$
+\hat{\mathbf{y}} = X \mathbf{w} + b
+$$
+
+- $X$ has shape $n \times d$: $n$ examples, $d$ features.
+- $\mathbf{w} = (w_1, \dots, w_d)$ has $d$ entries, one weight per feature.
+- $X \mathbf{w}$ multiplies each row of $X$ with $\mathbf{w}$ entry by entry and adds up. The result has $n$ entries, one per example.
+- $b$ is added to every entry. $\hat{\mathbf{y}}$ has $n$ predictions.
+
+Example with area and rooms, $\mathbf{w} = (1.5, 20)$ and $b = 30$: a house with 50 m² and 2 rooms gets $\hat{y} = 1.5 \cdot 50 + 20 \cdot 2 + 30 = 145$.
+
+</Callout>
+
+</Column>
+</Columns>
+
+<CodeCell title="several_features.py">
+
+```python
+import numpy as np
+
+X = np.array([[ 50, 2],
+              [ 80, 3],
+              [120, 5],
+              [ 65, 2]], dtype=float)      # area, rooms
+w = np.array([1.5, 20.0])                  # made-up weights: per m², per room
+b = 30.0
+
+y_hat = X @ w + b                          # @ is the matrix product
+print("shapes:", X.shape, w.shape, y_hat.shape)
+print("predictions:", y_hat)
+```
+
+</CodeCell>
+
+The cell prints 145, 210, 310 and 167.5. Each one is one row of $X$ times $\mathbf{w}$, plus $b$:
+
+| Row of $X$ | $1.5 \cdot \text{area}$ | $20 \cdot \text{rooms}$ | $+\,b$ | $\hat{y}$ |
+|---|---|---|---|---|
+| (50, 2) | 75 | 40 | 30 | 145 |
+| (80, 3) | 120 | 60 | 30 | 210 |
+| (120, 5) | 180 | 100 | 30 | 310 |
+| (65, 2) | 97.5 | 40 | 30 | 167.5 |
+
+Each weight now means "the change in price for one more unit of this feature, with the other features held fixed". Here one more room adds 20 thousand € for the same area.
+
+The MSE stays the same formula, now with $\hat{\mathbf{y}} = X \mathbf{w} + b$. Setting all $d + 1$ derivatives to zero also gives a formula for the best $\mathbf{w}$ and $b$, called the normal equation. It needs matrix algebra, so we skip it here.
+
+## Coming next: the same answer without a formula
+
+The formula works because the MSE of a linear model is a simple bowl. Change the model, for example to a neural network, and no such formula exists. We need a method that only uses slopes.
+
+That method is <Term id="gradient-descent">gradient descent</Term>, the topic of lesson 4, Gradient descent. It starts from any guess for $w$ and $b$, computes the two derivatives from steps 2 and 3 above, and takes a small step downhill. It repeats this many times.
+
+You can already read the two derivatives as directions. For the guessed line $2.5x + 30$ on the 5 houses, the errors $\hat{y}_i - y_i$ are $5, -10, 0, -7.5, -2.5$. Their sum is $-15$, so $\partial L / \partial b = \tfrac{2}{5} \cdot (-15) = -6$. The slope is negative, so raising $b$ lowers the loss: the guessed line sits a little too low on average.
+
+With a suitable learning rate and enough steps, it ends very close to the same $w$ and $b$ as the formula for linear regression. The same procedure later trains networks with millions of weights.
+
+<Compare title="Two ways to find the best line" options={["The formula", "Gradient descent"]}
+  rows={[
+    ["Works for", "Linear regression with the MSE", "Any model whose loss has slopes"],
+    ["How", "One calculation", "Many small steps downhill"],
+    ["Result", "The exact best w and b", "Very close to them, after enough steps"]
+  ]}
+  best={[1, 0, 0]} verdict="Use the formula when it exists; gradient descent is the method that still works when it doesn't." />
+
+## Recap in numbers
+
+All the pieces of this lesson, once, on the 5 houses with one feature, the area.
+
+<Cards cols={3}>
+<Card title="1. The model" icon="📈">A line $\hat{y} = wx + b$ with two weights. A first guess, $w = 2.5$ and $b = 30$, predicts 155, 230, 330, 192.5 and 267.5.</Card>
+<Card title="2. The residuals" icon="📏">Price minus prediction: −5, 10, 0, 7.5 and 2.5 thousand €.</Card>
+<Card title="3. The loss" icon="🎯">Square, add, divide by 5: MSE = 187.5 / 5 = 37.5.</Card>
+<Card title="4. The best line" icon="🧮">The formula gives $w = 7370 / 2930 \approx 2.515$ and $b \approx 31.74$, through the point of the means (82, 238).</Card>
+<Card title="5. Its loss" icon="✅">The MSE drops to about 28.4, the lowest any line can reach on these houses, and the residuals add up to 0.</Card>
+<Card title="6. A prediction" icon="🏠">A new 70 m² house: $2.515 \cdot 70 + 31.74 \approx 208$ thousand €.</Card>
+</Cards>
+
+<Exercise id="rmse-compare" title="Which line is better?">
+
+Write `better_line(x, y, line_a, line_b)`. Each line is a tuple `(w, b)`. Return `"a"` if line A has the smaller mean squared error on the points `x`, `y`, and `"b"` otherwise (also on a tie).
+
+<Starter>
+
+```python
+import numpy as np
+
+def better_line(x, y, line_a, line_b):
+    # your code here
+    return "a"
+```
+
+</Starter>
+
+<Tests>
+
+```python
+xh = np.array([50.0, 80, 120, 65, 95])
+yh = np.array([150.0, 240, 330, 200, 270])
+check(lambda: better_line(xh, yh, (2.5, 30), (2.515, 31.74)) == "b", "on the 5 houses, the best line (MSE 28.4) beats 2.5x + 30 (MSE 37.5)")
+check(lambda: better_line(xh, yh, (2.515, 31.74), (2.5, 30)) == "a", "the order of the lines does not matter")
+check(lambda: better_line(np.array([0.0, 1, 2]), np.array([1.0, 3, 5]), (2, 1), (0, 3)) == "a", "points on y = 2x + 1: line (2, 1) fits exactly")
+check(lambda: better_line(np.array([0.0, 2]), np.array([0.0, 2]), (1, 1), (1, -1)) == "b", "a tie returns 'b'")
+```
+
+</Tests>
+
+<Hint>Compute each line's predictions with `w * x + b`, then the MSE with `np.mean((y - pred) ** 2)`.</Hint>
+
+<Hint>Return `"a" if mse_a < mse_b else "b"`.</Hint>
+
+<Solution>
+
+```python
+import numpy as np
+
+def better_line(x, y, line_a, line_b):
+    def mse(line):
+        w, b = line
+        return np.mean((y - (w * x + b)) ** 2)
+    return "a" if mse(line_a) < mse(line_b) else "b"
+```
+
+</Solution>
+
+</Exercise>
+
+<KeyIdeas>
+
+- Linear regression predicts a number with $\hat{y} = w x + b$, or $\hat{\mathbf{y}} = X\mathbf{w} + b$ for several features.
+- A residual is $y_i - \hat{y}_i$. The mean squared error averages the squared residuals, so big errors cost much more and the loss is smooth.
+- The best line for one feature has a formula: $w = \sum (x_i - \bar{x})(y_i - \bar{y}) / \sum (x_i - \bar{x})^2$ and $b = \bar{y} - w \bar{x}$. It comes from setting the derivatives of the MSE to zero.
+- Gradient descent, in lesson 4, reaches the same line by walking downhill on the MSE, and also works when no formula exists.
+
+</KeyIdeas>

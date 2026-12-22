@@ -1,0 +1,676 @@
+When a photo app learns to recognise a new kind of object, or a chatbot gets better after an update, backpropagation worked out how to change each of its millions of weights. It is the engine inside every deep learning library.
+
+Gradient descent needs the slope $\partial L / \partial w$ of every weight at every training step, and a network can have millions of weights. <Term id="backpropagation">Backpropagation</Term> computes all of them with one pass forward through the network and one pass backward, using the chain rule from calculus. In this lesson you follow it one node at a time through a single neuron, with real numbers.
+
+## What we need: one slope per weight
+
+Recall the update rule from lesson 4, Gradient descent:
+
+$$
+w \leftarrow w - \eta \, \frac{\partial L}{\partial w}
+$$
+
+$\eta$ (eta) is the <Term id="learning-rate">learning rate</Term>. The partial derivative $\partial L / \partial w$ says how fast the loss $L$ changes when we change this one weight $w$ a tiny bit and keep everything else fixed. If it is negative, increasing $w$ lowers the loss. There are two ways to get it:
+
+<Cards cols={2}>
+<Card title="Measure it, one weight at a time" icon="🐢">Change $w$ by a tiny amount, run the network again, and see how much $L$ moved. That needs extra runs for every single weight. The digit network from lesson 8, Multi-layer networks, has 101,770 parameters, so it would need hundreds of thousands of runs per training step.</Card>
+<Card title="Backpropagation" icon="⚡">Gets all 101,770 slopes from one forward pass and one backward pass. The rest of this lesson shows how.</Card>
+</Cards>
+
+The slow way is worth doing once by hand, because it shows what the number means. Take the neuron used in this whole lesson (its numbers are in the next section). With $w_1 = 0.5$ its loss is 0.05358. Nudge $w_1$ to 0.51, run it again, and the loss is 0.05276. The loss changed by $-0.00082$ while $w_1$ changed by $0.01$, so the slope is about $-0.00082 / 0.01 = -0.082$.
+
+That one number took a whole extra run of the neuron. Backpropagation gets the same $-0.0824$ without any extra run, as the section on one neuron shows.
+
+<Callout type="info" title="Reading ∂L/∂w">
+
+The curly $\partial$ is a "d" for functions of many variables. $\partial L / \partial w_1$ reads "the slope of $L$ along $w_1$": how much $L$ changes per unit change of $w_1$, with every other weight held fixed.
+
+</Callout>
+
+## Computational graphs
+
+The trick is to split the calculation into small steps, each with one simple operation. Drawn as boxes and arrows, these steps form a computational graph.
+
+```text
+x1, w1 ──[ × ]── m1 ──┐
+                      │
+x2, w2 ──[ × ]── m2 ──┼──[ + ]── z ──[ σ ]── a ──[ (a − y)² ]── L
+                      │
+             b ───────┘
+```
+
+<Columns>
+<Column>
+
+Our example is one neuron with two inputs, a sigmoid and a squared-error loss. We use the same setup as the demo below: inputs $x_1 = 1$ and $x_2 = -2$, weights $w_1 = 0.5$ and $w_2 = -0.3$, bias $b = 0.1$, and target $y = 1$.
+
+The table computes the graph from left to right. The target is 1 but the neuron outputs 0.7685, so the loss is above 0. Which weights should move, and in which direction?
+
+</Column>
+<Column>
+
+<Callout type="math" title="The forward pass, one node at a time">
+
+| Node | Formula | Value |
+|---|---|---|
+| multiply | $m_1 = w_1 x_1$ | $0.5 \cdot 1 = 0.5$ |
+| multiply | $m_2 = w_2 x_2$ | $-0.3 \cdot (-2) = 0.6$ |
+| add | $z = m_1 + m_2 + b$ | $0.5 + 0.6 + 0.1 = 1.2$ |
+| sigmoid | $a = \sigma(z) = \frac{1}{1 + e^{-z}}$ | $\sigma(1.2) \approx 0.7685$ |
+| square | $L = (a - y)^2$ | $(0.7685 - 1)^2 \approx 0.0536$ |
+
+$m_1$ and $m_2$ are the two products, $z$ is the weighted sum, $a$ is the neuron's output and $L$ is the loss.
+
+</Callout>
+
+</Column>
+</Columns>
+
+## The chain rule
+
+<Columns>
+<Column>
+
+The <Term id="chain-rule">chain rule</Term> tells us how to take the derivative of a function made of steps. Start with a small example before the neuron.
+
+<Callout type="math" title="The chain rule">
+
+If $y$ depends on $u$, and $u$ depends on $x$, then
+
+$$
+\frac{dy}{dx} = \frac{dy}{du} \cdot \frac{du}{dx}
+$$
+
+In words: if $u$ changes 3 times as fast as $x$, and $y$ changes 14 times as fast as $u$, then $y$ changes $14 \cdot 3 = 42$ times as fast as $x$. Slopes along a chain multiply.
+
+</Callout>
+
+</Column>
+<Column>
+
+<Steps title="The derivative of y = (3x + 1)² at x = 2">
+
+<Step title="Split into two steps">
+
+Write $u = 3x + 1$ and $y = u^2$.
+
+</Step>
+
+<Step title="Forward pass">
+
+At $x = 2$: $u = 3 \cdot 2 + 1 = 7$ and $y = 7^2 = 49$.
+
+</Step>
+
+<Step title="Local derivatives">
+
+Each step on its own is easy: $\frac{du}{dx} = 3$ and $\frac{dy}{du} = 2u = 2 \cdot 7 = 14$.
+
+</Step>
+
+<Step title="Multiply">
+
+$\frac{dy}{dx} = \frac{dy}{du} \cdot \frac{du}{dx} = 14 \cdot 3 = 42$.
+
+</Step>
+
+<Step title="Check without the chain rule">
+
+Expand: $y = 9x^2 + 6x + 1$, so $\frac{dy}{dx} = 18x + 6$. At $x = 2$ that is $36 + 6 = 42$. The same answer.
+
+</Step>
+
+</Steps>
+
+</Column>
+</Columns>
+
+Notice the order. The forward pass computed $u$ first. The backward pass started at the end, with $dy/du$, and worked back towards $x$. Backpropagation does exactly this on a larger graph.
+
+<Analogy title="Exchange rates" icon="💱" limits="An exchange rate is the same for every amount. A derivative is only the rate at the current point: change x a lot and the rates change too, which is why the backward pass uses the values of this forward pass.">Say 1 euro buys 1.10 dollars and 1 dollar buys 150 yen. Then 1 euro buys $1.10 \cdot 150 = 165$ yen: you multiply the rates along the way. The chain rule multiplies "how fast this changes per unit of that" in the same way.</Analogy>
+
+<InShort>Slopes along a chain multiply, and you collect them from the end backwards.</InShort>
+
+The figure shows the same idea on a neuron with one input. The forward pass fills in the values from left to right. The gradient of the loss with respect to $w$ is the product of the local derivatives along the chain.
+
+<ChainRuleDiagram />
+
+## Local derivatives
+
+Each node in the graph only needs to know its own local derivative: how its output changes when one of its inputs changes. Our neuron uses four kinds of nodes.
+
+<Callout type="math" title="Local derivatives of the four nodes" wide>
+
+| Node | Forward | Local derivative | In the backward pass |
+|---|---|---|---|
+| add | $z = m_1 + m_2 + b$ | $\frac{\partial z}{\partial m_1} = \frac{\partial z}{\partial m_2} = \frac{\partial z}{\partial b} = 1$ | copies the incoming gradient to every input |
+| multiply | $m = w x$ | $\frac{\partial m}{\partial w} = x$ and $\frac{\partial m}{\partial x} = w$ | multiplies by the other input |
+| sigmoid | $a = \sigma(z)$ | $\frac{da}{dz} = \sigma(z)\,(1 - \sigma(z)) = a(1 - a)$ | multiplies by $a(1 - a)$ |
+| square | $L = (a - y)^2$ | $\frac{dL}{da} = 2(a - y)$ | starts the backward pass |
+
+</Callout>
+
+Each rule can be checked with a small nudge, without any calculus:
+
+- **Add.** In $z = m_1 + m_2 + b$, raising $m_1$ by 0.01 raises $z$ by exactly 0.01. The rate is 1.
+- **Multiply.** In $m = w x$ with $x = -2$, raising $w$ by 0.01 changes $m$ by $-2 \cdot 0.01 = -0.02$. The rate is $x$, the other input.
+- **Square.** In $L = (a - y)^2$, the rate is $2(a - y)$, as for any $u^2$, whose slope is $2u$. Far from the target the slope is steep; at the target it is 0.
+
+<Columns align="center">
+<Column>
+
+The sigmoid derivative has a neat form. Write $\sigma(z) = (1 + e^{-z})^{-1}$ and use the chain rule itself. The outer step is $u^{-1}$, with slope $-u^{-2}$. The inner step is $u = 1 + e^{-z}$, with slope $-e^{-z}$. Their product is $e^{-z} / (1 + e^{-z})^2$, the first form in the box.
+
+The last step uses $1 - \sigma(z) = \frac{e^{-z}}{1 + e^{-z}}$. So once the forward pass has computed $a = \sigma(z)$, the derivative costs one multiplication: $a(1 - a)$. For our neuron, $a = 0.7685$ gives $0.7685 \cdot 0.2315 = 0.1779$.
+
+</Column>
+<Column>
+
+<Callout type="math" title="The derivative of the sigmoid">
+
+$$
+\sigma'(z) = \frac{e^{-z}}{(1 + e^{-z})^2} = \frac{1}{1 + e^{-z}} \cdot \frac{e^{-z}}{1 + e^{-z}} = \sigma(z)\,\big(1 - \sigma(z)\big)
+$$
+
+The largest value is at $z = 0$, where $a = 0.5$ and $a(1 - a) = 0.25$.
+
+</Callout>
+
+</Column>
+</Columns>
+
+<Callout type="warning" title="Why deep sigmoid networks learn slowly">
+
+Every sigmoid on the path multiplies the gradient by at most 0.25. Through 5 sigmoids that is at most $0.25^5 \approx 0.001$, through 10 about $0.000001$. The first layers then barely move. This is one reason hidden layers today use ReLU, whose slope is 1 for positive inputs.
+
+</Callout>
+
+## Backpropagation through one neuron
+
+The backward pass starts at the loss with $\frac{\partial L}{\partial L} = 1$. It then visits the nodes in reverse order. At each node it takes the gradient that arrives from the right and multiplies it by the node's local derivative. That is the chain rule, applied one node at a time.
+
+Step through the forward pass, the backward pass and the weight update in the demo. The numbers match the ones below.
+
+<BackpropStepper />
+
+<Columns>
+<Column>
+
+<Steps title="The backward pass with numbers">
+
+<Step title="Forward pass">
+
+From the table above: $m_1 = 0.5$, $m_2 = 0.6$, $z = 1.2$, $a \approx 0.7685$, $L \approx 0.0536$. Keep all of these values: the backward pass reuses them.
+
+</Step>
+
+<Step title="Square node">
+
+$\frac{\partial L}{\partial a} = 2(a - y) = 2 \cdot (0.7685 - 1) \approx -0.4630$. Negative: a larger output $a$ would lower the loss.
+
+</Step>
+
+<Step title="Sigmoid node">
+
+The local derivative is $a(1 - a) = 0.7685 \cdot 0.2315 \approx 0.1779$. Multiply by the incoming gradient:
+
+$\frac{\partial L}{\partial z} = \frac{\partial L}{\partial a} \cdot a(1 - a) \approx -0.4630 \cdot 0.1779 \approx -0.0824$.
+
+</Step>
+
+<Step title="Add node">
+
+All local derivatives are 1, so the gradient is copied to every input:
+
+$\frac{\partial L}{\partial m_1} = \frac{\partial L}{\partial m_2} = \frac{\partial L}{\partial b} \approx -0.0824$.
+
+</Step>
+
+<Step title="Multiply nodes">
+
+Multiply by the other input of each node:
+
+$\frac{\partial L}{\partial w_1} = \frac{\partial L}{\partial m_1} \cdot x_1 \approx -0.0824 \cdot 1 = -0.0824$
+
+$\frac{\partial L}{\partial w_2} = \frac{\partial L}{\partial m_2} \cdot x_2 \approx -0.0824 \cdot (-2) = 0.1647$
+
+</Step>
+
+<Step title="Update the weights with η = 0.5">
+
+$w_1 \leftarrow 0.5 - 0.5 \cdot (-0.0824) \approx 0.5412$
+
+$w_2 \leftarrow -0.3 - 0.5 \cdot 0.1647 \approx -0.3824$
+
+$b \leftarrow 0.1 - 0.5 \cdot (-0.0824) \approx 0.1412$
+
+</Step>
+
+<Step title="Check: run the forward pass again">
+
+With the new weights, $z \approx 1.4471$, $a \approx 0.8095$ and $L \approx 0.0363$. The loss went down from 0.0536, and the output moved towards the target 1.
+
+</Step>
+
+</Steps>
+
+</Column>
+<Column>
+
+**The signs make sense.** The output was too low, so the neuron needs a larger $z$. Input $x_1 = 1$ is positive, so a larger $w_1$ raises $z$. Input $x_2 = -2$ is negative, so a more negative $w_2$ raises $z$.
+
+**The sizes make sense too.** The gradient for $w_2$ is twice as large as for $w_1$ because $|x_2| = 2$: a weight on a bigger input has more effect.
+
+<Quiz
+  id="multiply-node"
+  question="A multiply node computes m = w · x with w = 0.2 and x = 3. In the backward pass, the gradient arriving at m is ∂L/∂m = 0.5. What is ∂L/∂w?"
+  options={["0.1", "1.5", "0.5", "3.5"]}
+  answer={1}
+  explanation="The local derivative of m = w · x with respect to w is x = 3. The chain rule gives ∂L/∂w = ∂L/∂m · x = 0.5 · 3 = 1.5."
+/>
+
+</Column>
+</Columns>
+
+The same rule works through any number of layers. The animation runs it through two sigmoid neurons in a row: the gradient that reaches the hidden value $h$ is computed once, then carried on to $w_1$.
+
+<BackpropChainAnimDiagram />
+
+### Adding a hidden neuron
+
+Now make our neuron a hidden neuron. Its output $h$ feeds an output neuron with weight $v = 0.8$ and bias $c = -0.2$ (example values). The network has 2 inputs, 1 hidden neuron and 1 output, and 5 parameters: $w_1, w_2, b, v, c$.
+
+<Columns>
+<Column>
+
+<Callout type="math" title="Forward pass">
+
+| Node | Formula | Value |
+|---|---|---|
+| hidden sum | $z = w_1 x_1 + w_2 x_2 + b$ | 1.2, as before |
+| hidden output | $h = \sigma(z)$ | 0.7685 |
+| output sum | $u = v h + c$ | $0.8 \cdot 0.7685 - 0.2 = 0.4148$ |
+| output | $a = \sigma(u)$ | 0.6022 |
+| loss | $L = (a - y)^2$ | $(0.6022 - 1)^2 = 0.1582$ |
+
+</Callout>
+
+</Column>
+<Column>
+
+<Callout type="math" title="Backward pass">
+
+| Gradient | Chain-rule step | Value |
+|---|---|---|
+| $\partial L / \partial a$ | $2(a - y)$ | $-0.7955$ |
+| $\partial L / \partial u$ | $\cdot\, a(1 - a) = 0.2395$ | $-0.1906$ |
+| $\partial L / \partial v$ | $\cdot\, h = 0.7685$ | $-0.1465$ |
+| $\partial L / \partial c$ | $\cdot\, 1$ | $-0.1906$ |
+| $\partial L / \partial h$ | $\cdot\, v = 0.8$ | $-0.1524$ |
+| $\partial L / \partial z$ | $\cdot\, h(1 - h) = 0.1779$ | $-0.0271$ |
+| $\partial L / \partial w_1$ | $\cdot\, x_1 = 1$ | $-0.0271$ |
+| $\partial L / \partial w_2$ | $\cdot\, x_2 = -2$ | $0.0542$ |
+| $\partial L / \partial b$ | $\cdot\, 1$ | $-0.0271$ |
+
+</Callout>
+
+</Column>
+</Columns>
+
+The one new rule is at $\partial L / \partial h$. The edge from $h$ to the output multiplies $h$ by $v$ in the forward pass, so it multiplies the gradient by $v$ on the way back. From there on, the hidden neuron is handled exactly like the single neuron above: it just receives $-0.1524$ from the right instead of starting from its own loss.
+
+Written as one product, the chain rule for $w_1$ multiplies the five local gradients on its path from the loss:
+
+$$
+\frac{\partial L}{\partial w_1} = \underbrace{2(a - y)}_{-0.7955} \cdot \underbrace{a(1 - a)}_{0.2395} \cdot \underbrace{v}_{0.8} \cdot \underbrace{h(1 - h)}_{0.1779} \cdot \underbrace{x_1}_{1} \approx -0.0271
+$$
+
+The animation writes each local gradient on its edge or neuron, multiplies them from the loss back to the weights, and then takes one update.
+
+<TinyNetBackpropAnimDiagram />
+
+<Steps title="One update of all five parameters, η = 0.5">
+
+<Step title="Output layer">
+
+$v \leftarrow 0.8 - 0.5 \cdot (-0.1465) = 0.8732$ and $c \leftarrow -0.2 - 0.5 \cdot (-0.1906) = -0.1047$.
+
+</Step>
+
+<Step title="Hidden layer">
+
+$w_1 \leftarrow 0.5 - 0.5 \cdot (-0.0271) = 0.5136$, $\ w_2 \leftarrow -0.3 - 0.5 \cdot 0.0542 = -0.3271$ and $b \leftarrow 0.1 - 0.5 \cdot (-0.0271) = 0.1136$.
+
+</Step>
+
+<Step title="Use the old values for every gradient">
+
+All five gradients came from the same forward pass, before any update. Update all parameters together at the end. Changing $v$ first and then using the new $v$ for $\partial L / \partial h$ would mix two different networks.
+
+</Step>
+
+<Step title="Check">
+
+Forward again: $z = 1.2814$, $h = 0.7827$, $u = 0.5787$, $a = 0.6408$ and $L = 0.1290$. The loss fell from 0.1582.
+
+</Step>
+
+</Steps>
+
+Notice the sizes: the hidden weights got gradients about 5 times smaller than the output weight $v$. The gradient was multiplied by $v = 0.8$ and by $h(1 - h) = 0.1779$ on the way down. That shrinking is the effect the warning about deep sigmoid networks describes.
+
+The cell computes the same network: forward, backward, a numerical check of all five gradients, and the update. Change $v$ to a negative number and watch the sign of every hidden-layer gradient flip.
+
+<CodeCell title="backprop_hidden.py">
+
+```python
+import numpy as np
+
+def sigmoid(t):
+    return 1 / (1 + np.exp(-t))
+
+x1, x2, y = 1.0, -2.0, 1.0
+params = {"w1": 0.5, "w2": -0.3, "b": 0.1, "v": 0.8, "c": -0.2}
+lr = 0.5
+
+def loss(p):
+    h = sigmoid(p["w1"] * x1 + p["w2"] * x2 + p["b"])
+    a = sigmoid(p["v"] * h + p["c"])
+    return (a - y) ** 2
+
+def backprop(p):
+    # forward pass
+    z = p["w1"] * x1 + p["w2"] * x2 + p["b"]
+    h = sigmoid(z)
+    u = p["v"] * h + p["c"]
+    a = sigmoid(u)
+    # backward pass, from the loss to the inputs
+    dL_da = 2 * (a - y)
+    dL_du = dL_da * a * (1 - a)
+    dL_dh = dL_du * p["v"]          # back along the edge with weight v
+    dL_dz = dL_dh * h * (1 - h)
+    return {"w1": dL_dz * x1, "w2": dL_dz * x2, "b": dL_dz, "v": dL_du * h, "c": dL_du}
+
+grads = backprop(params)
+eps = 1e-5
+for k in params:
+    up, down = dict(params), dict(params)
+    up[k] += eps
+    down[k] -= eps
+    numerical = (loss(up) - loss(down)) / (2 * eps)
+    print(f"dL/d{k:2s} backprop {grads[k]: .4f}   numerical {numerical: .4f}")
+
+new = {k: params[k] - lr * grads[k] for k in params}
+print("updated:", {k: round(v, 4) for k, v in new.items()})
+print(f"loss {loss(params):.4f} -> {loss(new):.4f}")
+```
+
+</CodeCell>
+
+<UseCases title="Where backpropagation does the work" intro="You never see it, but every one of these networks was trained with a forward pass and a backward pass, repeated many times.">
+<UseCase sector="Software" icon="🧰" title="Deep learning libraries" impact="You write the forward pass, the library writes the backward pass.">PyTorch, TensorFlow and JAX record the computational graph while your code runs and apply the chain rule to it automatically. Lesson 31 shows this.</UseCase>
+<UseCase sector="Language" icon="💬" title="Adapting a chatbot" impact="A general model learns the words and style of one company.">Fine-tuning runs extra training steps on a smaller set of examples, such as support conversations. Backpropagation computes the change for each weight.</UseCase>
+<UseCase sector="Healthcare" icon="🩻" title="Fine-tuning on scans" impact="A good model from far fewer labelled images.">A network trained on everyday photos is trained further on a hospital's labelled scans. The backward pass adjusts all the layers a little, mostly the last ones.</UseCase>
+<UseCase sector="Automotive" icon="🚗" title="Learning from hard cases" impact="The fleet finds rare situations, training fixes them.">When driver-assistance cameras meet situations they handle badly, such as unusual road works, engineers label those frames and train the network again on them.</UseCase>
+<UseCase sector="Science" icon="🧬" title="Protein structures" impact="Predicted structures for proteins that were never measured.">Networks such as AlphaFold predict the 3D shape of a protein from its sequence. Like every deep network, they learned their weights by backpropagation on known structures.</UseCase>
+</UseCases>
+
+## Why it is fast, and how to check it
+
+<Columns>
+<Column>
+
+Look at what the backward pass reused. It computed $\partial L / \partial z$ once and used it for $w_1$, $w_2$ and $b$. It used $a$ from the forward pass instead of computing $\sigma(z)$ again.
+
+In a large network the same happens at every layer: the gradient that reaches a hidden layer is computed once and then shared by all the weights below it. The backward pass does a few multiplications per node, so it costs a small multiple of the forward pass, not one forward pass per weight.
+
+<Quiz
+  id="backprop-cost"
+  question="A network has 1,000,000 weights. Computing every gradient with central differences needs two forward passes per weight. What does backpropagation need?"
+  options={["Also two forward passes per weight", "One forward pass and one backward pass in total", "One backward pass per weight", "1,000,000 forward passes"]}
+  answer={1}
+  explanation="The backward pass reuses the values of the forward pass and the gradients of later nodes, so one forward and one backward pass give all 1,000,000 gradients. Central differences would need 2,000,000 forward passes."
+/>
+
+</Column>
+<Column>
+
+Backpropagation code is easy to get wrong, for example with a missing factor of 2. A gradient check compares it with the slow method from the start of this lesson. The two should agree to about 6 digits, as in the cells of this lesson.
+
+<Callout type="math" title="Numerical gradient (central difference)">
+
+$$
+\frac{\partial L}{\partial w} \approx \frac{L(w + \varepsilon) - L(w - \varepsilon)}{2 \varepsilon}
+$$
+
+$\varepsilon$ (epsilon) is a small number such as $10^{-5}$. We evaluate the loss slightly to the right and slightly to the left of $w$, and divide the difference by the distance $2\varepsilon$ between the two points. Using both sides is more accurate than the one-sided $\frac{L(w + \varepsilon) - L(w)}{\varepsilon}$: the error shrinks like $\varepsilon^2$ instead of $\varepsilon$.
+
+</Callout>
+
+</Column>
+</Columns>
+
+<Compare title="Two ways to get the gradients" options={["Numerical (central difference)", "Backpropagation"]}
+  rows={[
+    ["Cost for 1,000,000 weights", "2,000,000 forward passes", "1 forward and 1 backward pass"],
+    ["Accuracy", "Approximate: the error shrinks like ε²", "Exact, up to rounding"],
+    ["Easy to write", "Yes: two loss calls per weight", "Needs the local derivative of every node"],
+    ["Used for", "Checking backpropagation code on small cases", "Training"]
+  ]}
+  best={[1, 1, 0, -1]} verdict="Train with backpropagation; use the numerical gradient only to test it." />
+
+The cell below runs backpropagation for the neuron, checks the gradients numerically, and then takes a few gradient descent steps. Change the learning rate or the starting weights and run it again.
+
+<CodeCell title="backprop_neuron.py">
+
+```python
+import numpy as np
+
+def sigmoid(z):
+    return 1 / (1 + np.exp(-z))
+
+x1, x2, y = 1.0, -2.0, 1.0
+w1, w2, b = 0.5, -0.3, 0.1
+lr = 0.5
+
+def loss(w1, w2, b):
+    a = sigmoid(w1 * x1 + w2 * x2 + b)
+    return (a - y) ** 2
+
+def backprop(w1, w2, b):
+    # forward pass: keep every intermediate value
+    m1 = w1 * x1
+    m2 = w2 * x2
+    z = m1 + m2 + b
+    a = sigmoid(z)
+    L = (a - y) ** 2
+    # backward pass: multiply local derivatives from the loss back to the weights
+    dL_da = 2 * (a - y)
+    dL_dz = dL_da * a * (1 - a)
+    dL_dw1 = dL_dz * x1
+    dL_dw2 = dL_dz * x2
+    dL_db = dL_dz
+    return L, np.array([dL_dw1, dL_dw2, dL_db])
+
+L, grads = backprop(w1, w2, b)
+eps = 1e-5
+numerical = np.array([
+    (loss(w1 + eps, w2, b) - loss(w1 - eps, w2, b)) / (2 * eps),
+    (loss(w1, w2 + eps, b) - loss(w1, w2 - eps, b)) / (2 * eps),
+    (loss(w1, w2, b + eps) - loss(w1, w2, b - eps)) / (2 * eps),
+])
+print("backprop :", grads.round(6))
+print("numerical:", numerical.round(6))
+print()
+
+for step in range(6):
+    L, (g1, g2, gb) = backprop(w1, w2, b)
+    print(f"step {step}: L = {L:.4f}   w1 = {w1:.4f}  w2 = {w2:.4f}  b = {b:.4f}")
+    w1 -= lr * g1
+    w2 -= lr * g2
+    b -= lr * gb
+```
+
+</CodeCell>
+
+<Exercise id="numerical-grad" title="Compute a numerical gradient">
+
+Complete `numerical_grad(f, w, eps=1e-5)`. `f` is a function of one number and `w` is a number. Return the central difference $\frac{f(w + \varepsilon) - f(w - \varepsilon)}{2 \varepsilon}$, using the `eps` that is passed in.
+
+<Starter>
+
+```python
+import numpy as np
+
+def numerical_grad(f, w, eps=1e-5):
+    # your code here
+    return 0.0
+```
+
+</Starter>
+
+<Tests>
+
+```python
+check(lambda: close(numerical_grad(lambda w: w ** 2, 3.0), 6), "the slope of w² at w = 3 is 6")
+check(lambda: close(numerical_grad(np.sin, 0.0), 1), "the slope of sin at 0 is 1")
+check(lambda: close(numerical_grad(np.exp, 1.0), np.e), "the slope of exp at 1 is e, about 2.71828")
+check(lambda: close(numerical_grad(lambda w: w ** 2, 3.0, eps=0.1), 6), "uses both sides: with eps = 0.1 the slope of w² at 3 is still exactly 6")
+```
+
+</Tests>
+
+<Hint>Call the function twice: `f(w + eps)` and `f(w - eps)`.</Hint>
+
+<Hint>Return `(f(w + eps) - f(w - eps)) / (2 * eps)`. The brackets around `2 * eps` matter.</Hint>
+
+<Solution>
+
+```python
+import numpy as np
+
+def numerical_grad(f, w, eps=1e-5):
+    return (f(w + eps) - f(w - eps)) / (2 * eps)
+```
+
+</Solution>
+
+</Exercise>
+
+<Exercise id="neuron-grads" title="Backpropagation for one neuron">
+
+Complete `neuron_grads(x1, x2, w1, w2, b, y)` for the neuron of this lesson: $z = w_1 x_1 + w_2 x_2 + b$, $a = \sigma(z)$, $L = (a - y)^2$. Return the three gradients as a tuple `(dL_dw1, dL_dw2, dL_db)`. For the numbers of this lesson the answer is about $(-0.0824,\ 0.1647,\ -0.0824)$.
+
+<Starter>
+
+```python
+import numpy as np
+
+def sigmoid(z):
+    return 1 / (1 + np.exp(-z))
+
+def neuron_grads(x1, x2, w1, w2, b, y):
+    # forward pass
+    z = w1 * x1 + w2 * x2 + b
+    a = sigmoid(z)
+    # backward pass: your code here
+    dL_dw1 = 0.0
+    dL_dw2 = 0.0
+    dL_db = 0.0
+    return dL_dw1, dL_dw2, dL_db
+```
+
+</Starter>
+
+<Tests>
+
+```python
+def _loss(x1, x2, w1, w2, b, y):
+    a = 1 / (1 + np.exp(-(w1 * x1 + w2 * x2 + b)))
+    return (a - y) ** 2
+
+def _numerical(args, i, eps=1e-6):
+    up, down = list(args), list(args)
+    up[i] += eps
+    down[i] -= eps
+    return (_loss(*up) - _loss(*down)) / (2 * eps)
+
+_a1 = (0.3, 0.8, -1.2, 0.4, 0.5, 0.0)
+_a2 = (-1.5, 2.0, 0.7, -0.2, -0.3, 1.0)
+check(lambda: len(neuron_grads(1.0, -2.0, 0.5, -0.3, 0.1, 1.0)) == 3, "returns three gradients")
+check(lambda: close(neuron_grads(1.0, -2.0, 0.5, -0.3, 0.1, 1.0), [-0.082356, 0.164713, -0.082356], tol=1e-5), "the lesson's numbers give about (-0.0824, 0.1647, -0.0824)")
+check(lambda: close(neuron_grads(*_a1), [_numerical(_a1, 2), _numerical(_a1, 3), _numerical(_a1, 4)], tol=1e-5), "matches the numerical gradient for x = (0.3, 0.8), w = (-1.2, 0.4), b = 0.5, y = 0")
+check(lambda: close(neuron_grads(*_a2), [_numerical(_a2, 2), _numerical(_a2, 3), _numerical(_a2, 4)], tol=1e-5), "matches the numerical gradient for x = (-1.5, 2), w = (0.7, -0.2), b = -0.3, y = 1")
+```
+
+</Tests>
+
+<Hint>Go backwards: first `dL_da = 2 * (a - y)`, then `dL_dz = dL_da * a * (1 - a)`.</Hint>
+
+<Hint>The add node copies `dL_dz` to `b`. Each multiply node multiplies by its other input: `dL_dw1 = dL_dz * x1`.</Hint>
+
+<Solution>
+
+```python
+import numpy as np
+
+def sigmoid(z):
+    return 1 / (1 + np.exp(-z))
+
+def neuron_grads(x1, x2, w1, w2, b, y):
+    z = w1 * x1 + w2 * x2 + b
+    a = sigmoid(z)
+    dL_da = 2 * (a - y)
+    dL_dz = dL_da * a * (1 - a)
+    dL_dw1 = dL_dz * x1
+    dL_dw2 = dL_dz * x2
+    dL_db = dL_dz
+    return dL_dw1, dL_dw2, dL_db
+```
+
+</Solution>
+
+</Exercise>
+
+<Callout type="warning" title="Common mistakes in hand-written backpropagation">
+
+- Using a value from the wrong pass, such as recomputing $a$ after an update.
+- Forgetting the bias: its gradient is the gradient arriving at the add node.
+- Mixing up which input a multiply node passes back: $w$ gets $x$, and $x$ gets $w$.
+
+A numerical check finds all three.
+
+</Callout>
+
+### Recap: the tiny network in numbers
+
+| Stage | What happens | Values |
+|---|---|---|
+| Forward | values left to right, all kept | $z = 1.2$, $h = 0.7685$, $u = 0.4148$, $a = 0.6022$, $L = 0.1582$ |
+| Start backward | slope of the loss | $\partial L / \partial a = -0.7955$ |
+| Output neuron | $\cdot\, a(1 - a)$ | $\partial L / \partial u = -0.1906$, so $\partial L / \partial v = -0.1465$, $\partial L / \partial c = -0.1906$ |
+| Edge back to $h$ | $\cdot\, v$ | $\partial L / \partial h = -0.1524$ |
+| Hidden neuron | $\cdot\, h(1 - h)$, then $\cdot\, x_i$ | $\partial L / \partial w_1 = -0.0271$, $\partial L / \partial w_2 = 0.0542$, $\partial L / \partial b = -0.0271$ |
+| Update, $\eta = 0.5$ | $w \leftarrow w - \eta\, \partial L / \partial w$ for all five | loss $0.1582 \to 0.1290$ |
+| Check | numerical gradient | agrees to 4 decimals and more |
+
+With a softmax and cross-entropy at the end, as in lesson 7, Loss functions and softmax, only the start changes: the backward pass begins with $\partial L / \partial z_i = p_i - y_i$ for each logit, and every step after that is the same.
+
+<Quiz
+  id="hidden-edge"
+  question="In the tiny network, the gradient arriving at the output sum u is ∂L/∂u = −0.19, and the hidden output h reaches u through the weight v = 0.8. What is ∂L/∂h?"
+  options={["−0.19", "−0.152", "0.8", "−0.99"]}
+  answer={1}
+  explanation="u = v · h + c, so the local derivative of u with respect to h is v. The chain rule gives ∂L/∂h = ∂L/∂u · v = −0.19 · 0.8 = −0.152."
+/>
+
+<KeyIdeas>
+
+- Training needs $\partial L / \partial w$ for every weight. Backpropagation computes all of them in one forward and one backward pass.
+- A computational graph splits the calculation into simple nodes, each with an easy local derivative.
+- The chain rule multiplies local derivatives from the loss back to each weight.
+- Add nodes copy the gradient, multiply nodes multiply it by the other input, and the sigmoid multiplies it by $a(1 - a)$.
+- A hidden neuron gets its gradient through the weight that connects it to the next layer, then continues exactly like a single neuron.
+- Check backpropagation code against the numerical gradient $\frac{L(w + \varepsilon) - L(w - \varepsilon)}{2\varepsilon}$.
+
+</KeyIdeas>

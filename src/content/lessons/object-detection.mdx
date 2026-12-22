@@ -1,0 +1,754 @@
+A car's front camera that films 30 frames per second has about 33 ms per frame to find every pedestrian, cyclist and car, and to say exactly where each one is. That is the job of an object detector.
+
+In lesson 14, CNN architectures, a network looked at a whole image and gave one answer, "this is a 7". That is <Term id="classification">classification</Term>. <Term id="object-detection">Object detection</Term> says what *and where* for every object, which a driver-assistance camera needs for each car and each pedestrian. This lesson opens the detection module: it covers the ideas that every detector shares, and lessons 17 and 18 then build the two main families of detectors on top of them.
+
+## What a detector outputs
+
+<DetectionTasksDiagram />
+
+A detector describes each object it finds with three things:
+
+<Cards cols={3}>
+<Card title="Bounding box" icon="🔲">The smallest upright rectangle around the object: a **<Term id="bounding-box">bounding box</Term>**.</Card>
+<Card title="Class label" icon="🏷️">What the object is, such as "car" or "person".</Card>
+<Card title="Confidence score" icon="🎯">A number between 0 and 1: how sure the detector is.</Card>
+</Cards>
+
+<Columns>
+<Column>
+
+Image coordinates start at the top-left corner. $x$ grows to the right and $y$ grows **down**, in pixels. There are three common ways to write a box:
+
+- **corners**, $(x_1, y_1, x_2, y_2)$: the top-left corner $(x_1, y_1)$ and the bottom-right corner $(x_2, y_2)$. Pascal VOC, an older detection dataset, stores boxes this way, and so does torchvision;
+- **corner plus size**, $(x, y, w, h)$: the top-left corner, the width $w$ and the height $h$. The COCO dataset stores boxes this way;
+- **center plus size**, $(c_x, c_y, w, h)$: the center of the box, its width and its height. YOLO uses it, and so do the anchor formulas of lesson 17.
+
+<Callout type="warning" title="Check the box format">
+
+All three formats hold the same information, and all of them are four numbers. Always check which format a dataset or a library uses. Mixing them up is a common bug, and the code still runs.
+
+</Callout>
+
+</Column>
+<Column>
+
+<Steps title="One box in the three formats">
+<Step title="Corners">
+
+A car spans $x$ from 40 to 160 and $y$ from 30 to 110. In corners it is $(40, 30, 160, 110)$.
+
+</Step>
+<Step title="Corner plus size">
+
+The width is $w = x_2 - x_1 = 160 - 40 = 120$ and the height is $h = 110 - 30 = 80$, so the box is $(40, 30, 120, 80)$.
+
+</Step>
+<Step title="Center plus size">
+
+The center is $c_x = (40 + 160) / 2 = 100$ and $c_y = (30 + 110) / 2 = 70$, so the box is $(100, 70, 120, 80)$.
+
+</Step>
+<Step title="Back to corners">
+
+$x_1 = c_x - w/2 = 100 - 60 = 40$ and $x_2 = c_x + w/2 = 160$. In the same way $y_1 = 70 - 40 = 30$ and $y_2 = 110$.
+
+</Step>
+</Steps>
+
+</Column>
+</Columns>
+
+<Columns>
+<Column>
+
+The output for one image is a **list** of detections, for example:
+
+| Box $(x_1, y_1, x_2, y_2)$ | Class | Score |
+|---|---|---|
+| (412, 230, 598, 340) | car | 0.94 |
+| (120, 205, 160, 330) | person | 0.88 |
+| (640, 250, 700, 290) | car | 0.61 |
+
+</Column>
+<Column>
+
+The length of this list changes from image to image: an empty road gives no rows, a busy street gives dozens. A classifier from lesson 14 always outputs the same number of values, one score per class.
+
+A detector needs a way to output a list of any length. Every detector in this module solves it the same way: it predicts **many more** boxes than there can be objects, at fixed places in the image, and then throws most of them away. The two tools for that are IoU and non-maximum suppression.
+
+</Column>
+</Columns>
+
+<InShort>A detector turns one image into a list of boxes, each with a class and a score.</InShort>
+
+The diagram at the top of this section showed four tasks on one scene. They differ in what they output:
+
+<Compare title="Four vision tasks" options={["Classification", "Localization", "Object detection", "Segmentation"]}
+  rows={[
+    ["Question it answers", "What is in the image?", "What is the main object, and where?", "What objects are there, and where is each one?", "Which pixels belong to which class or object?"],
+    ["Output", "One label (or one score per class)", "One label and one box", "A list of boxes, each with a class and a score", "A label for every pixel, or one mask per object"],
+    ["Output size", "Fixed", "Fixed", "Changes with the number of objects", "Same size as the image"],
+    ["Example", "\"This is a 7\" (lesson 14)", "Where the car is in a photo of one car", "Every car and pedestrian in a street frame", "The exact outline of each pedestrian"],
+  ]}
+  verdict="Each task says more about where things are; this module covers detection, and lesson 24, Image segmentation, covers masks." />
+
+<UseCases title="Where detectors are used" intro="In each case the list of boxes is the input to a decision: brake, refill, spray, look closer or count.">
+<UseCase sector="Automotive" icon="🚗" title="Pedestrian and vehicle detection" realtime impact="At 30 frames per second, each frame has about 33 ms.">Driver-assistance cameras detect cars, cyclists and pedestrians in every frame. The boxes tell the car where each road user is, so it can warn the driver or brake.</UseCase>
+<UseCase sector="Healthcare" icon="🩺" title="Polyp detection in colonoscopy" realtime impact="A second pair of eyes that does not get tired during a long examination.">While the doctor moves the camera through the bowel, a detector draws a box around anything that may be a polyp in the live video. The doctor then looks at the marked spot more closely.</UseCase>
+<UseCase sector="Agriculture" icon="🌾" title="Spraying only the weeds" realtime impact="Herbicide goes only where a weed was found, instead of over the whole field.">Cameras on a moving sprayer detect weeds between the crop plants. Each box opens the nozzle above that weed for a fraction of a second.</UseCase>
+<UseCase sector="Retail" icon="🛒" title="Shelf monitoring" impact="Staff refill empty spots before customers notice them.">Cameras or small robots photograph the shelves. A detector finds every product and every gap, and the store compares them with the planned layout.</UseCase>
+<UseCase sector="Transport" icon="🚦" title="Counting traffic" realtime impact="Traffic lights can adapt to the queues that are actually there.">Cameras at a crossing detect each car, bus, bike and pedestrian. Counting the boxes per lane gives queue lengths minute by minute.</UseCase>
+</UseCases>
+
+## Measuring overlap with IoU
+
+<Columns>
+<Column>
+
+Say the dataset contains the true box for a car, drawn by a person. This box is called the **ground truth**. The detector predicts a box that is a few pixels off. Is the prediction correct?
+
+You need a number that says how well two boxes agree. That number is <Term id="iou">intersection over union</Term>, or **IoU**:
+
+1. the **intersection** is the area that both boxes cover;
+2. the **union** is the area that at least one of them covers;
+3. IoU is the intersection divided by the union.
+
+Two identical boxes have IoU 1. Two boxes that do not overlap have IoU 0. IoU does not depend on the size of the image or of the boxes: a 10-pixel error matters a lot for a small box and little for a large one.
+
+</Column>
+<Column>
+
+<Callout type="math" title="Intersection over union">
+
+For two boxes $A$ and $B$, write $|A|$ for the area of $A$. The intersection is $A \cap B$ and the union is $A \cup B$:
+
+$$
+\text{IoU}(A, B) = \frac{|A \cap B|}{|A \cup B|} = \frac{|A \cap B|}{|A| + |B| - |A \cap B|}
+$$
+
+The second form avoids computing the union directly: adding $|A|$ and $|B|$ counts the overlap twice, so you subtract it once.
+
+The intersection of two upright boxes is again an upright box. Its corners are
+
+$$
+\begin{aligned}
+x_1^{\cap} &= \max(x_1^A, x_1^B), & y_1^{\cap} &= \max(y_1^A, y_1^B), \\
+x_2^{\cap} &= \min(x_2^A, x_2^B), & y_2^{\cap} &= \min(y_2^A, y_2^B)
+\end{aligned}
+$$
+
+and its area is $\max(0,\, x_2^{\cap} - x_1^{\cap}) \cdot \max(0,\, y_2^{\cap} - y_1^{\cap})$. The $\max(0, \cdot)$ handles boxes that do not overlap: the "width" would be negative, so the area becomes 0.
+
+</Callout>
+
+</Column>
+</Columns>
+
+Drag the boxes below. The violet area is the intersection, and the amber outline goes around the union. The format buttons show the same two boxes as corners, as corner plus size, or as center plus size.
+
+<IouNmsDemo initialTab="iou" />
+
+<Callout type="exercise" title="Experiments">
+
+1. Move the prediction until IoU is just above 0.5. How far off does the box still look to you?
+2. Press "Inside". The small box is fully inside the large one, yet IoU is low. Why?
+3. Press "Touching". The boxes share an edge. What is the intersection area?
+4. Shrink both boxes to half their size, keeping them in the same relative position. Does IoU change?
+5. Switch the box format while you drag. Which numbers change when you only move a box, and which stay the same?
+
+</Callout>
+
+Here are two worked examples. The first uses corners. The second starts from COCO-style boxes, so you convert them first.
+
+<Columns>
+<Column>
+
+<Steps title="Example 1: boxes as corners">
+<Step title="The boxes">
+
+Prediction $A = (70, 60, 170, 160)$ and ground truth $B = (50, 50, 150, 150)$, both as $(x_1, y_1, x_2, y_2)$.
+
+</Step>
+<Step title="Areas">
+
+$|A| = (170 - 70) \cdot (160 - 60) = 100 \cdot 100 = 10{,}000$. In the same way $|B| = 100 \cdot 100 = 10{,}000$.
+
+</Step>
+<Step title="Intersection">
+
+The corners are $(\max(70, 50), \max(60, 50)) = (70, 60)$ and $(\min(170, 150), \min(160, 150)) = (150, 150)$. The intersection is $80 \cdot 90 = 7{,}200$.
+
+</Step>
+<Step title="Union">
+
+$|A \cup B| = 10{,}000 + 10{,}000 - 7{,}200 = 12{,}800$.
+
+</Step>
+<Step title="IoU">
+
+$\text{IoU} = 7{,}200 / 12{,}800 = 0.5625$. The prediction is shifted by 20 pixels to the right and 10 pixels down, and IoU has dropped from 1 to about 0.56.
+
+</Step>
+</Steps>
+
+</Column>
+<Column>
+
+<Steps title="Example 2: boxes as (x, y, w, h)">
+<Step title="The boxes">
+
+Ground truth $(40, 30, 120, 80)$ and prediction $(60, 50, 120, 80)$, both as $(x, y, w, h)$. The prediction has the right size but sits 20 pixels to the right and 20 pixels down.
+
+</Step>
+<Step title="Convert to corners">
+
+$x_2 = x + w$ and $y_2 = y + h$. The ground truth becomes $(40, 30, 160, 110)$ and the prediction $(60, 50, 180, 130)$.
+
+</Step>
+<Step title="Areas">
+
+Both boxes are $120 \cdot 80 = 9{,}600$.
+
+</Step>
+<Step title="Intersection">
+
+From $(\max(40, 60), \max(30, 50)) = (60, 50)$ to $(\min(160, 180), \min(110, 130)) = (160, 110)$: $100 \cdot 60 = 6{,}000$.
+
+</Step>
+<Step title="Union and IoU">
+
+$9{,}600 + 9{,}600 - 6{,}000 = 13{,}200$, so $\text{IoU} = 6{,}000 / 13{,}200 \approx 0.455$. This is below 0.5: a shift of 20 pixels both ways is too much for an 80-pixel-tall box.
+
+</Step>
+</Steps>
+
+</Column>
+</Columns>
+
+IoU has three main uses in detection:
+
+<Cards cols={3}>
+<Card title="Scoring predictions" icon="✅">A prediction counts as correct when its class is right and its IoU with a ground-truth box is at least a threshold. The usual threshold is 0.5. Example 1, with 0.56, counts as a match; example 2, with 0.45, does not.</Card>
+<Card title="Labelling training targets" icon="🏷️">During training, each anchor box (below) gets the label "object" or "background" from its IoU with the ground truth. Lesson 17 shows the exact rule.</Card>
+<Card title="Removing duplicates" icon="🧹">Two predicted boxes with a high IoU probably show the same object. Non-maximum suppression, below, uses this.</Card>
+</Cards>
+
+The code below computes IoU for example 1, converts between the box formats, and compares one ground-truth box with several predictions at once.
+
+<CodeCell title="iou.py">
+
+```python
+import numpy as np
+
+def iou(a, b):
+    # boxes as (x1, y1, x2, y2)
+    x1, y1 = max(a[0], b[0]), max(a[1], b[1])
+    x2, y2 = min(a[2], b[2]), min(a[3], b[3])
+    inter = max(0, x2 - x1) * max(0, y2 - y1)
+    area_a = (a[2] - a[0]) * (a[3] - a[1])
+    area_b = (b[2] - b[0]) * (b[3] - b[1])
+    return inter / (area_a + area_b - inter)
+
+print("IoU of example 1:", iou((70, 60, 170, 160), (50, 50, 150, 150)))
+
+def xywh_to_xyxy(box):
+    x, y, w, h = box
+    return (x, y, x + w, y + h)
+
+def cxcywh_to_xyxy(box):
+    cx, cy, w, h = box
+    return (cx - w / 2, cy - h / 2, cx + w / 2, cy + h / 2)
+
+print("IoU of example 2:", round(iou(xywh_to_xyxy((40, 30, 120, 80)), xywh_to_xyxy((60, 50, 120, 80))), 4))
+print("(100, 70, 120, 80) as corners:", cxcywh_to_xyxy((100, 70, 120, 80)))
+
+# one ground-truth box against several predictions, with numpy
+def iou_many(box, boxes):
+    x1 = np.maximum(box[0], boxes[:, 0])
+    y1 = np.maximum(box[1], boxes[:, 1])
+    x2 = np.minimum(box[2], boxes[:, 2])
+    y2 = np.minimum(box[3], boxes[:, 3])
+    inter = np.clip(x2 - x1, 0, None) * np.clip(y2 - y1, 0, None)
+    area = lambda b: (b[..., 2] - b[..., 0]) * (b[..., 3] - b[..., 1])
+    return inter / (area(box) + area(boxes) - inter)
+
+gt = np.array([50, 50, 150, 150])
+preds = np.array([[70, 60, 170, 160],    # shifted
+                  [50, 50, 150, 150],    # identical
+                  [150, 50, 250, 150],   # touching on the right
+                  [0, 0, 40, 40],        # far away
+                  [75, 75, 125, 125]])   # inside
+scores = iou_many(gt, preds)
+print("IoU:", np.round(scores, 4))
+print("match at 0.5:", scores >= 0.5)
+```
+
+</CodeCell>
+
+<Exercise id="iou" title="Compute the IoU of two boxes">
+
+Write `iou(box_a, box_b)` for two boxes given as `(x1, y1, x2, y2)`, with `x1` less than `x2` and `y1` less than `y2`. Return the area of the intersection divided by the area of the union, as a number between 0 and 1. Boxes that do not overlap, or only touch along an edge, have IoU 0.
+
+<Starter>
+
+```python
+def iou(box_a, box_b):
+    # your code here
+    return 0
+```
+
+</Starter>
+
+<Tests>
+
+```python
+check(lambda: close(iou((0, 0, 10, 10), (0, 0, 10, 10)), 1.0), "identical boxes have IoU 1")
+check(lambda: close(iou((0, 0, 1, 1), (2, 2, 3, 3)), 0.0), "boxes far apart have IoU 0, even diagonally")
+check(lambda: close(iou((0, 0, 2, 2), (1, 1, 3, 3)), 1 / 7), "(0, 0, 2, 2) and (1, 1, 3, 3) share a 1x1 square: IoU = 1 / (4 + 4 - 1) = 1/7")
+check(lambda: close(iou((0, 0, 1, 1), (1, 0, 2, 1)), 0.0), "boxes that only touch along an edge have IoU 0")
+check(lambda: close(iou((0, 0, 4, 4), (1, 1, 3, 3)), 0.25), "a 2x2 box inside a 4x4 box has IoU 4 / 16 = 0.25")
+```
+
+</Tests>
+
+<Hint>The intersection's top-left corner is the larger of the two `x1` values and the larger of the two `y1` values. Its bottom-right corner uses the smaller `x2` and the smaller `y2`.</Hint>
+
+<Hint>The intersection width is `max(0, x2 - x1)` and the height is `max(0, y2 - y1)`. Without `max(0, ...)`, two negative numbers multiply to a positive area. Then divide by `area_a + area_b - inter`.</Hint>
+
+<Solution>
+
+```python
+def iou(box_a, box_b):
+    x1 = max(box_a[0], box_b[0])
+    y1 = max(box_a[1], box_b[1])
+    x2 = min(box_a[2], box_b[2])
+    y2 = min(box_a[3], box_b[3])
+    inter = max(0, x2 - x1) * max(0, y2 - y1)
+    area_a = (box_a[2] - box_a[0]) * (box_a[3] - box_a[1])
+    area_b = (box_b[2] - box_b[0]) * (box_b[3] - box_b[1])
+    return inter / (area_a + area_b - inter)
+```
+
+</Solution>
+
+</Exercise>
+
+## Where to look: sliding windows and anchors
+
+<Columns>
+<Column>
+
+The oldest way to turn a classifier into a detector is the **sliding window**. You cut a window out of the image, classify it as "car" or "not a car", move it a few pixels, and repeat. It is the same sliding as a convolution kernel in lesson 12, Convolutions, but at each position a whole classifier runs. Classic detectors used this with handcrafted features such as HOG, from lesson 13, Filters and features.
+
+The problem is the number of windows. Objects come in many sizes and shapes, so you need several window sizes, and every window needs its own classifier run. Almost all windows show only road or sky.
+
+</Column>
+<Column>
+
+<Steps title="Counting windows on a 640 × 480 image">
+<Step title="One window size">
+
+A window of 64 × 128 pixels, moved in steps of 8 pixels, fits at $(640 - 64)/8 + 1 = 73$ positions across and $(480 - 128)/8 + 1 = 45$ down: $73 \cdot 45 = 3{,}285$ windows.
+
+</Step>
+<Step title="Two more sizes">
+
+A 32 × 64 window fits $77 \cdot 53 = 4{,}081$ times and a 128 × 256 window $65 \cdot 29 = 1{,}885$ times.
+
+</Step>
+<Step title="Total">
+
+$3{,}285 + 4{,}081 + 1{,}885 = 9{,}251$ windows, and that is still only one aspect ratio.
+
+</Step>
+<Step title="Time">
+
+If a CNN classifier needs 5 milliseconds per window, one image takes $9{,}251 \cdot 0.005 \approx 46$ seconds. A camera delivers 30 images per second.
+
+</Step>
+</Steps>
+
+</Column>
+</Columns>
+
+What does that mean on the road? A car at 50 km/h covers $50 / 3.6 \approx 13.9$ metres per second, so it moves about 0.46 m between two frames at 30 frames per second. In the 46 seconds the sliding-window search needs for one frame, the same car travels about 640 m.
+
+Deep-learning detectors fix this in two ways, and both come back in the next lessons:
+
+<Cards cols={2}>
+<Card title="Share the expensive work" icon="♻️">Run the CNN **once** over the whole image. Its <Term id="feature-map">feature map</Term> already describes every region of the image, so each candidate box only needs a small, cheap computation on top of it. Lesson 17 shows how Fast R-CNN did this.</Card>
+<Card title="Fixed starting boxes" icon="⚓">Instead of trying every window, put a small fixed set of boxes, called <Term id="anchor-box">anchor boxes</Term>, at each position of the feature map. The network learns to say which anchors contain an object and how to shift and stretch them onto it.</Card>
+</Cards>
+
+<Columns>
+<Column>
+
+An anchor is a guess with a known size and shape, such as "a wide box of about 128 × 64 pixels centred here". Each position of the feature map has several anchors, of a few sizes and aspect ratios. For each anchor, the network outputs a score ("is there an object?") and four small corrections to the box.
+
+Anchors make the output a fixed-size block of numbers, which a CNN can produce in one pass, even though the number of objects changes. Faster R-CNN uses 9 anchors per position (lesson 17). SSD and RetinaNet use anchors too, and later detectors drop them (lesson 18).
+
+</Column>
+<Column>
+
+<Callout type="math" title="How many anchors?">
+
+The feature map is smaller than the image by a factor called the <Term id="stride">stride</Term>. With stride 16, a 640 × 480 image gives a feature map of
+
+$$
+\frac{640}{16} \times \frac{480}{16} = 40 \times 30 = 1{,}200 \text{ positions.}
+$$
+
+With $k = 9$ anchors per position there are $1{,}200 \cdot 9 = 10{,}800$ anchors. That is about as many boxes as the 9,251 sliding windows above, but they cost almost nothing: the scores for all of them come out of one pass of the network.
+
+</Callout>
+
+</Column>
+</Columns>
+
+<CodeCell title="search_cost.py">
+
+```python
+def n_windows(W, H, w, h, step):
+    return ((W - w) // step + 1) * ((H - h) // step + 1)
+
+W, H = 640, 480
+sizes = [(32, 64), (64, 128), (128, 256)]
+counts = [n_windows(W, H, w, h, 8) for w, h in sizes]
+print("sliding windows per size:", counts, "total:", sum(counts))
+print(f"at 5 ms per window: {sum(counts) * 0.005:.1f} s per image")
+
+for stride in (8, 16, 32):
+    positions = (W // stride) * (H // stride)
+    print(f"stride {stride:2d}: {W // stride} x {H // stride} = {positions:5d} positions, {positions * 9:6d} anchors")
+```
+
+</CodeCell>
+
+## Non-maximum suppression
+
+<Columns>
+<Column>
+
+Every detector in this module ends with the same problem. Many anchors or proposals lie on each object, and several of them get a high score, each with a slightly different box. You want one box per object. <Term id="nms">Non-maximum suppression</Term> (NMS) removes the duplicates with a simple greedy rule.
+
+The name says what happens: any box that is not the maximum in its neighbourhood is suppressed. Two boxes are "neighbours" when their IoU is above a threshold, often 0.5.
+
+</Column>
+<Column>
+
+<Callout type="math" title="The greedy rule">
+
+1. Sort all boxes by score, highest first.
+2. Take the box with the highest score that is left. Keep it.
+3. Compute its IoU with every other box that is left. Remove each box whose IoU is above the threshold. They most likely show the same object.
+4. Repeat from step 2 with the boxes that are left, until none are left.
+
+A removed box never removes other boxes. The result depends on the order, which is why you sort first.
+
+</Callout>
+
+</Column>
+</Columns>
+
+### A worked example
+
+Here is the rule on six boxes around three objects, with threshold 0.5. Boxes A and D are two different objects that stand close together, like two people in a crowd.
+
+<Columns>
+<Column>
+
+| Box | $(x_1, y_1, x_2, y_2)$ | Score |
+|---|---|---|
+| A | (10, 10, 110, 110) | 0.95 |
+| B | (20, 15, 120, 115) | 0.90 |
+| C | (200, 40, 280, 140) | 0.85 |
+| D | (60, 60, 160, 160) | 0.80 |
+| E | (205, 50, 290, 150) | 0.70 |
+| F | (70, 65, 165, 170) | 0.60 |
+
+The list is already sorted by score. Seven pairs overlap: A and B, A and D, A and F, B and D, B and F, C and E, and D and F. The overlaps of B do not matter in the end, because B is removed in round 1.
+
+</Column>
+<Column>
+
+<Steps title="NMS on six boxes, threshold 0.5">
+<Step title="Round 1: keep A">
+
+A has the highest score, 0.95. Its IoU with B: the intersection is $90 \cdot 95 = 8{,}550$ and the union $10{,}000 + 10{,}000 - 8{,}550 = 11{,}450$, so IoU $\approx 0.75$.
+
+With D it is $2{,}500 / 17{,}500 \approx 0.14$ and with F $1{,}800 / 18{,}175 \approx 0.10$. C and E do not touch A. Only B is above 0.5: **remove B**.
+
+</Step>
+<Step title="Round 2: keep C">
+
+Left: C, D, E, F. C has the highest score, 0.85. Its IoU with E is $6{,}750 / (8{,}000 + 8{,}500 - 6{,}750) = 6{,}750 / 9{,}750 \approx 0.69$. **Remove E.** D and F do not touch C.
+
+</Step>
+<Step title="Round 3: keep D">
+
+Left: D and F. D has the higher score. Their IoU is $8{,}550 / 11{,}425 \approx 0.75$. **Remove F.**
+
+</Step>
+<Step title="Result">
+
+A, C and D survive: one box per object. D survived round 1 because its IoU with A, 0.14, is far below 0.5. With a threshold of 0.05, A would also remove D and F, and the second person would be lost.
+
+</Step>
+</Steps>
+
+</Column>
+</Columns>
+
+<NmsAnimDiagram />
+
+<InShort>NMS keeps the best box, removes the boxes that overlap it by more than the threshold, and repeats with what is left.</InShort>
+
+### Try it
+
+Step through the same six boxes below, or switch to the street scene with 13 candidate boxes around three cars, where one wrong box covers two cars at once. The step counter shows two moves per round: keep a box, then remove its duplicates.
+
+<IouNmsDemo initialTab="nms" nmsExample="worked" />
+
+<Columns>
+<Column>
+
+<Callout type="exercise" title="Experiments">
+
+1. On the six boxes, press Step until round 1 is done. Check the IoU column against the worked example.
+2. Set the threshold to 0.7. Which box now survives, and why? (Hint: compare 0.69 with 0.7.)
+3. Switch to the street scene and press "Show result", then move the threshold to 0.9. How many boxes survive now, and why is that bad?
+4. In the street scene, set the threshold to 0.55. One wrong box survives. Which one is it, and what is its IoU with the kept box of the car in front?
+
+</Callout>
+
+</Column>
+<Column>
+
+<Quiz
+  id="nms-threshold"
+  question="You raise the NMS threshold from 0.5 to 0.9. What happens to the output?"
+  options={["Fewer boxes survive, because the rule is stricter", "More boxes survive, including duplicates of the same object", "Nothing changes, because the threshold only affects the scores", "Only the box with the highest score in the whole image survives"]}
+  answer={1}
+  explanation="A box is removed only when its IoU with a kept box is above the threshold. At 0.9 only near-identical boxes are removed, so slightly shifted duplicates of the same object survive."
+/>
+
+</Column>
+</Columns>
+
+### NMS inside a real detector
+
+In a real detector, NMS sits inside a short post-processing chain. The defaults of torchvision's Faster R-CNN are a good example:
+
+<Cards cols={4}>
+<Card title="1. Drop low scores" icon="🔽">Boxes with a score below 0.05 are removed first, so NMS has less work.</Card>
+<Card title="2. NMS per class" icon="🏷️">NMS runs separately for each class, with IoU threshold 0.5, so a person box never removes a car box.</Card>
+<Card title="3. Keep the top boxes" icon="🔝">At most 100 detections per image are kept, the ones with the highest scores.</Card>
+<Card title="4. Threshold for display" icon="🖼️">An application then shows only boxes above its own threshold, such as 0.5. That choice trades missed objects against false alarms.</Card>
+</Cards>
+
+<Callout type="warning" title="Crowds">
+
+Greedy NMS can remove a real object that overlaps another one a lot, such as two people walking side by side. Soft-NMS (2017) lowers the scores of overlapping boxes instead of removing them. DETR (lesson 18) avoids NMS altogether.
+
+</Callout>
+
+The code implements NMS with the `iou` function from above, runs it on the six boxes of the worked example, and draws a second example on a synthetic image with three bright "objects".
+
+<CodeCell title="nms.py">
+
+```python
+import numpy as np
+import matplotlib.pyplot as plt
+from matplotlib.patches import Rectangle
+
+def iou(a, b):
+    x1, y1 = max(a[0], b[0]), max(a[1], b[1])
+    x2, y2 = min(a[2], b[2]), min(a[3], b[3])
+    inter = max(0, x2 - x1) * max(0, y2 - y1)
+    area = lambda r: (r[2] - r[0]) * (r[3] - r[1])
+    return inter / (area(a) + area(b) - inter)
+
+def nms(boxes, scores, threshold):
+    order = sorted(range(len(scores)), key=lambda i: scores[i], reverse=True)
+    keep = []
+    while order:
+        best = order.pop(0)          # the highest score left
+        keep.append(best)
+        order = [i for i in order if iou(boxes[best], boxes[i]) <= threshold]
+    return keep
+
+# the worked example: boxes A to F
+six = [(10, 10, 110, 110), (20, 15, 120, 115), (200, 40, 280, 140),
+       (60, 60, 160, 160), (205, 50, 290, 150), (70, 65, 165, 170)]
+six_scores = [0.95, 0.90, 0.85, 0.80, 0.70, 0.60]
+for t in (0.5, 0.7, 0.05):
+    print(f"threshold {t}: keep", ["ABCDEF"[i] for i in nms(six, six_scores, t)])
+
+# a synthetic 320x240 image with three bright rectangles as "objects"
+img = np.full((240, 320), 0.15)
+img[60:140, 30:130] = 0.8
+img[40:170, 160:220] = 0.6
+img[130:200, 230:300] = 0.7
+
+# hand-made detections (x1, y1, x2, y2) with scores
+boxes = [(32, 58, 128, 142), (40, 66, 138, 150), (22, 52, 120, 134),
+         (158, 44, 222, 168), (165, 30, 226, 160),
+         (232, 128, 298, 204), (240, 138, 306, 210)]
+scores = [0.92, 0.75, 0.61, 0.88, 0.70, 0.81, 0.66]
+
+threshold = 0.5
+keep = nms(boxes, scores, threshold)
+print("kept:", keep)
+print("IoU of box 0 and box 1:", round(iou(boxes[0], boxes[1]), 3))
+
+fig, axes = plt.subplots(1, 2, figsize=(10, 4))
+for ax, shown, title in [(axes[0], range(len(boxes)), "before NMS"), (axes[1], keep, "after NMS")]:
+    ax.imshow(img, cmap="gray", vmin=0, vmax=1)
+    for i in shown:
+        x1, y1, x2, y2 = boxes[i]
+        ax.add_patch(Rectangle((x1, y1), x2 - x1, y2 - y1, fill=False, edgecolor="tab:orange", linewidth=2))
+        ax.text(x1, y1 - 3, f"{i}: {scores[i]:.2f}", color="tab:orange", fontsize=8)
+    ax.set_title(f"{title} ({len(list(shown))} boxes)")
+    ax.axis("off")
+plt.show()
+```
+
+</CodeCell>
+
+On the six boxes, threshold 0.7 keeps E as well (its IoU with C is 0.69), and threshold 0.05 keeps only A and C, so the second person is lost. On the image, a threshold of 0.5 keeps boxes 0, 3 and 5, one per object. Change `threshold` to 0.7: box 1 (IoU 0.696 with box 0) and box 6 (IoU 0.644 with box 5) now survive as duplicates.
+
+<Exercise id="nms" title="Implement non-maximum suppression">
+
+Write `nms(boxes, scores, threshold)`. `boxes` is a list of `(x1, y1, x2, y2)` tuples and `scores` a list of the same length. Return the list of indices of the boxes you keep, highest score first.
+
+Remove a box when its IoU with a kept box is **above** `threshold`. A box that has been removed cannot remove other boxes. The `iou` function is given.
+
+<Starter>
+
+```python
+def iou(a, b):
+    x1, y1 = max(a[0], b[0]), max(a[1], b[1])
+    x2, y2 = min(a[2], b[2]), min(a[3], b[3])
+    inter = max(0, x2 - x1) * max(0, y2 - y1)
+    area = lambda r: (r[2] - r[0]) * (r[3] - r[1])
+    return inter / (area(a) + area(b) - inter)
+
+def nms(boxes, scores, threshold):
+    # your code here
+    return []
+```
+
+</Starter>
+
+<Tests>
+
+```python
+check(lambda: [int(i) for i in nms([(0, 0, 1, 1), (2, 2, 3, 3), (4, 4, 5, 5)], [0.5, 0.9, 0.7], 0.5)] == [1, 2, 0], "boxes that do not overlap are all kept, highest score first: [1, 2, 0]")
+check(lambda: [int(i) for i in nms([(0, 0, 10, 10), (1, 1, 11, 11), (20, 20, 30, 30)], [0.8, 0.9, 0.7], 0.5)] == [1, 2], "of two heavily overlapping boxes (IoU 0.68), only the higher score is kept: [1, 2]")
+check(lambda: [int(i) for i in nms([(0, 0, 10, 10), (1, 1, 11, 11), (20, 20, 30, 30)], [0.8, 0.9, 0.7], 0.7)] == [1, 0, 2], "with threshold 0.7, an IoU of 0.68 does not remove a box: [1, 0, 2]")
+check(lambda: [int(i) for i in nms([(0, 0, 10, 10), (3, 0, 13, 10), (6, 0, 16, 10)], [0.9, 0.8, 0.7], 0.5)] == [0, 2], "a removed box cannot remove others: box 1 is removed by box 0, so box 2 survives: [0, 2]")
+check(lambda: list(nms([], [], 0.5)) == [], "no boxes give an empty list")
+```
+
+</Tests>
+
+<Hint>Make a list of indices sorted by score, highest first: `sorted(range(len(scores)), key=lambda i: scores[i], reverse=True)`.</Hint>
+
+<Hint>While the list is not empty, take its first index `best` and append it to `keep`. Then keep in the list only the indices `i` with `iou(boxes[best], boxes[i]) <= threshold`.</Hint>
+
+<Solution>
+
+```python
+def iou(a, b):
+    x1, y1 = max(a[0], b[0]), max(a[1], b[1])
+    x2, y2 = min(a[2], b[2]), min(a[3], b[3])
+    inter = max(0, x2 - x1) * max(0, y2 - y1)
+    area = lambda r: (r[2] - r[0]) * (r[3] - r[1])
+    return inter / (area(a) + area(b) - inter)
+
+def nms(boxes, scores, threshold):
+    order = sorted(range(len(scores)), key=lambda i: scores[i], reverse=True)
+    keep = []
+    while order:
+        best = order.pop(0)
+        keep.append(best)
+        order = [i for i in order if iou(boxes[best], boxes[i]) <= threshold]
+    return keep
+```
+
+</Solution>
+
+</Exercise>
+
+## Two families of detectors
+
+All modern detectors share the parts of this lesson: a CNN backbone that computes a feature map once, many candidate boxes, IoU to label them during training, and NMS at the end. They differ in how they get from the feature map to the final boxes.
+
+<Cards cols={2}>
+<Card title="Two-stage detectors" icon="🔎"><Term id="two-stage-detector">Two-stage detectors</Term> first propose a few hundred to a few thousand regions that probably contain *something*. A second stage then looks at each region again, says what it is, and corrects its box. R-CNN, Fast R-CNN, Faster R-CNN and Mask R-CNN work this way. Lesson 17, Two-stage detectors.</Card>
+<Card title="One-stage detectors" icon="⚡"><Term id="one-stage-detector">One-stage detectors</Term> skip the proposals. One network predicts the class and the box at every position of the feature map, in a single pass. YOLO, SSD and RetinaNet work this way, and so do the anchor-free detectors and DETR. Lesson 18, One-stage detectors.</Card>
+</Cards>
+
+<DetectorFamiliesDiagram />
+
+The demo runs both kinds of detector on the same street scene. Watch the counters: the two-stage detector runs its region head once per proposal, while the one-stage detector is done after a single pass.
+
+<DetectorPipelines />
+
+<Columns>
+<Column>
+
+<Callout type="exercise" title="Experiments">
+
+1. Press Step once. Both detectors start with the same backbone and the same feature map. Where is the feature map bright?
+2. Keep stepping. At which step is the one-stage detector finished? How many steps does the two-stage detector need?
+3. In the "Classify, refine" stage, watch the proposals that miss every object. What happens to them?
+
+</Callout>
+
+</Column>
+<Column>
+
+| | Two-stage | One-stage |
+|---|---|---|
+| Steps | Propose regions, then classify and refine each | Predict boxes and classes everywhere at once |
+| Speed | Extra work for every proposal | One pass, same cost for any number of objects |
+| Accuracy, historically | Higher, especially for small objects | Lower at first; RetinaNet (2017) closed most of the gap |
+
+</Column>
+</Columns>
+
+Which family fits which product is the topic of lesson 19, One-stage or two-stage? Choosing a detector.
+
+## How detectors are scored
+
+A detector is tested on images with ground-truth boxes. Each predicted box is matched to a ground-truth box of the same class with IoU at least 0.5. A matched prediction is a true positive, an unmatched prediction is a false positive (including a second box on an object that is already matched), and an object without a match is a false negative. From these counts you get <Term id="precision">precision</Term> and <Term id="recall">recall</Term>, as in lesson 15, Measuring a model: precision, recall and F1.
+
+<Columns>
+<Column>
+
+Detectors are usually compared with one number, the <Term id="map">mean average precision</Term> (mAP). It summarises precision and recall over all score thresholds and all classes, and the COCO benchmark also averages it over IoU thresholds from 0.5 to 0.95. Lesson 20, Evaluating detectors: precision-recall, AP and mAP, computes it step by step.
+
+</Column>
+<Column>
+
+<Quiz
+  id="precision-recall"
+  question="The test images contain 10 cars. A detector outputs 8 boxes, and 6 of them match a car with IoU ≥ 0.5. What are its precision and recall?"
+  options={["Precision 0.75, recall 0.6", "Precision 0.6, recall 0.75", "Precision 0.8, recall 0.6", "Precision 0.75, recall 0.8"]}
+  answer={0}
+  explanation="Precision is correct predictions divided by all predictions: 6 / 8 = 0.75. Recall is found objects divided by all objects: 6 / 10 = 0.6."
+/>
+
+</Column>
+</Columns>
+
+<KeyIdeas>
+
+- A detector outputs a list of any length: one bounding box, class label and confidence score per object. Boxes are stored as corners $(x_1, y_1, x_2, y_2)$, as corner plus size $(x, y, w, h)$ or as center plus size; always check which.
+- IoU, the intersection area divided by the union area, measures how well two boxes agree. A prediction usually counts as correct when IoU is at least 0.5.
+- Sliding windows need thousands of classifier runs per image. Modern detectors compute a feature map once and put a few anchor boxes at each of its positions: 1,200 positions times 9 anchors for a 640 × 480 image at stride 16.
+- Non-maximum suppression keeps the highest-scoring box, removes the boxes that overlap it above a threshold, and repeats. It runs per class, after dropping low scores.
+- Two-stage detectors (lesson 17) propose regions and then classify each one; one-stage detectors (lesson 18) predict everything in one pass. Lesson 20 shows how to score them with mAP.
+
+</KeyIdeas>
