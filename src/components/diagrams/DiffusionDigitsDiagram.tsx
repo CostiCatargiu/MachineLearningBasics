@@ -1,3 +1,4 @@
+import { asset } from "@/lib/site";
 import { DiagramFrame } from "../content/Layout";
 
 const STEPS = ["200", "90", "70", "50", "30", "15", "0"];
@@ -19,7 +20,7 @@ export function DiffusionDigitsDiagram() {
             request: <tspan fontWeight={700}>{d}</tspan>
           </text>
         ))}
-        <image href="/images/diffusion-digits.png" x={104} y={34} width={798} height={500} preserveAspectRatio="none" style={{ imageRendering: "pixelated" }} />
+        <image href={asset("/images/diffusion-digits.png")} x={104} y={34} width={798} height={500} preserveAspectRatio="none" style={{ imageRendering: "pixelated" }} />
       </svg>
     </DiagramFrame>
   );

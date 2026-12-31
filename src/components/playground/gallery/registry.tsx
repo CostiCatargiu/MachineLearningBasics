@@ -246,4 +246,9 @@ export const REGISTRY: Record<string, ComponentType<AnyProps>> = {
   FeatureHuntDemo: dynamic(() => import("@/components/demos/FeatureHuntDemo").then((m) => m.FeatureHuntDemo), { ssr: false, loading: Loading }),
   YoloLookDemo: dynamic(() => import("@/components/demos/YoloLookDemo").then((m) => m.YoloLookDemo), { ssr: false, loading: Loading }),
   YoloStressDemo: dynamic(() => import("@/components/demos/YoloStressDemo").then((m) => m.YoloStressDemo), { ssr: false, loading: Loading }),
+  TwoWaysDemo: dynamic(() => import("@/components/demos/TwoWaysDemo").then((m) => m.TwoWaysDemo), { ssr: false, loading: Loading }),
+  SecondLookDemo: dynamic(() => import("@/components/demos/SecondLookDemo").then((m) => m.SecondLookDemo), { ssr: false, loading: Loading }),
+  DetectorCostDemo: dynamic(() => import("@/components/demos/DetectorCostDemo").then((m) => m.DetectorCostDemo), { ssr: false, loading: Loading }),
+  FairTestDemo: dynamic(() => import("@/components/demos/FairTestDemo").then((m) => m.FairTestDemo), { ssr: false, loading: Loading }),
+  SameToolboxDemo: dynamic(() => import("@/components/demos/SameToolboxDemo").then((m) => m.SameToolboxDemo), { ssr: false, loading: Loading }),
 };

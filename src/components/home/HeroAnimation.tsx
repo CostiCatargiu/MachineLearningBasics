@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
-import { useStartPaused } from "@/lib/motion";
+import { useMotionChanges, useMotionPaused } from "@/lib/motion";
 
 type Scene = { name: string; title: string; text: string; steps: number; ms: number; hold: number };
 
@@ -333,15 +333,18 @@ const sceneViews = [NeuronScene, KernelScene, DetectScene, TokenScene];
 
 export function HeroAnimation({ links }: { links: { href: string; label: string }[] }) {
   const [pos, setPos] = useState({ scene: 0, step: 0 });
-  // null until the visitor presses play or pause; until then "reduce motion" decides.
-  const [paused, setPaused] = useState<boolean | null>(null);
+  // Set when the visitor presses play or pause here. It counts until the site-wide setting changes.
+  const changes = useMotionChanges();
+  const [byHand, setByHand] = useState<{ paused: boolean; changes: number } | null>(null);
+  const paused = byHand?.changes === changes ? byHand.paused : null;
+  const setPaused = (p: boolean) => setByHand({ paused: p, changes });
   const [visible, setVisible] = useState(false);
-  // Paused from the start when the visitor chose "Pause all animations" or asked the system for less motion.
-  const reduced = useStartPaused();
+  // Paused for the whole site: by the visitor, or because the system asks for less motion.
+  const reduced = useMotionPaused();
   const rootRef = useRef<HTMLElement>(null);
   const playing = visible && !(paused ?? reduced);
   const scene = scenes[pos.scene];
-  // With reduced motion and no choice made yet, show each scene's finished picture.
+  // While the site is paused and nothing was pressed here, show each scene's finished picture.
   const step = !playing && paused === null && reduced ? scene.steps - 1 : pos.step;
   const View = sceneViews[pos.scene];
 

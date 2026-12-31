@@ -1,3 +1,4 @@
+import { asset } from "@/lib/site";
 // Built-in photos for the live detector. Each is public domain or CC0, from Wikimedia Commons;
 // public/models/yolox/SAMPLES.md has the same list.
 export type SampleId = "street-bus" | "dog-walk" | "kitchen" | "sidewalk";
@@ -8,7 +9,7 @@ export const SAMPLES: Sample[] = [
   {
     id: "street-bus",
     label: "Bus stop",
-    src: "/models/yolox/samples/street-bus.jpg",
+    src: asset("/models/yolox/samples/street-bus.jpg"),
     alt: "People waiting at a city bus stop in Brisbane as a bus arrives",
     author: "John Robert McPherson",
     licence: "CC0",
@@ -17,7 +18,7 @@ export const SAMPLES: Sample[] = [
   {
     id: "dog-walk",
     label: "Dog walk",
-    src: "/models/yolox/samples/dog-walk.jpg",
+    src: asset("/models/yolox/samples/dog-walk.jpg"),
     alt: "A visitor walking a dog on a leash at a campground",
     author: "Olympic National Park (US National Park Service)",
     licence: "Public domain",
@@ -26,7 +27,7 @@ export const SAMPLES: Sample[] = [
   {
     id: "kitchen",
     label: "Kitchen",
-    src: "/models/yolox/samples/kitchen.jpg",
+    src: asset("/models/yolox/samples/kitchen.jpg"),
     alt: "An old kitchen with a stove, a refrigerator and a table set with cups",
     author: "National Park Service",
     licence: "Public domain",
@@ -35,7 +36,7 @@ export const SAMPLES: Sample[] = [
   {
     id: "sidewalk",
     label: "Sidewalk",
-    src: "/models/yolox/samples/sidewalk.jpg",
+    src: asset("/models/yolox/samples/sidewalk.jpg"),
     alt: "Pedestrians on a busy sidewalk of Eighth Avenue in New York City",
     author: "Wiki.cullin",
     licence: "CC0",

@@ -1082,5 +1082,23 @@ export const moduleTests: Record<string, TestQuestion[]> = {
       answer: 2,
       why: "Only one thing may differ, and several seeds show how much is luck.",
     },
+    {
+      id: "yolo-t-second-look",
+      lesson: "one-vs-two-stage",
+      anchor: "accuracy-tested-fairly",
+      question: "Two small detectors do the same amount of work. One of them looks at each proposal a second time. Where did this help most in our test?",
+      options: ["In finding objects at all (IoU 0.5)", "In drawing exact boxes (IoU 0.9)", "In pictures without objects", "In the number of weights"],
+      answer: 1,
+      why: "At IoU 0.5 the two were equally good. The second look corrects the box, so the gain appears when boxes must be exact.",
+    },
+    {
+      id: "yolo-t-proposals",
+      lesson: "one-vs-two-stage",
+      anchor: "how-many-proposals",
+      question: "A picture has 12 objects, and the first stage may send 8 proposals. How many objects can a two-stage detector find at most?",
+      options: ["8", "12", "20", "It depends on the second stage"],
+      answer: 0,
+      why: "Each proposal can become one object at most. An object that is not proposed is lost.",
+    },
   ],
 };

@@ -1,11 +1,12 @@
 // Runs YOLOX-nano (Megvii, Apache 2.0) and hands out the maps from inside it. The file yolox_nano_xray.onnx is the
 // official network with extra outputs (scripts/build-xray.py). Runs in xray.worker.ts, or on the page as a fallback.
+import { asset } from "@/lib/site";
 import type { InferenceSession } from "onnxruntime-web";
 import { WASM_URL, download, startRuntime } from "../../playground/live/runtime";
 import type { Ort } from "../../playground/live/runtime";
 
 export const SIDE = 416;
-export const MODEL_URL = "/models/yolox/yolox_nano_xray.onnx";
+export const MODEL_URL = asset("/models/yolox/yolox_nano_xray.onnx");
 export const MAP_NAMES = ["stem", "stage2", "stage3", "stage4", "stage5", "neck4", "p3", "p4", "p5"] as const;
 export type MapName = (typeof MAP_NAMES)[number];
 export type FeatureMap = { channels: number; side: number; data: Float32Array };

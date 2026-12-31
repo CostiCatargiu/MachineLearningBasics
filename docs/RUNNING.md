@@ -58,7 +58,7 @@ The project is a git repository (branch `main`). The database (`data/`), the set
 | A Node host (for example Render, Railway or Fly.io) with a persistent disk for `data/` | Everything, if `data/` is on a disk that survives restarts | Without a persistent disk, accounts and progress are lost on each restart | Free tiers exist; a disk usually costs a little |
 | Quick test on your network | Everything, while `start.bat` runs | Only people on the same network | Free |
 
-A purely static host (GitHub Pages and similar) does not fit as the site is now: the accounts, the saved progress and the instructor dashboard need the Node server and its SQLite file.
+GitHub Pages is the free way to publish the lessons, demos and Playground without a server: see [The site on GitHub Pages](GITHUB-PAGES.md). Accounts, progress on every device, the feedback box and the instructor dashboard need the Node server and its SQLite file, so they are left out there.
 
 ### Steps for your own server
 

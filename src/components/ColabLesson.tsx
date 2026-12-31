@@ -1,5 +1,6 @@
 "use client";
 
+import { asset } from "@/lib/site";
 import { useState } from "react";
 
 /**
@@ -17,7 +18,7 @@ export function colabNotebookFile(week: number, slug: string) {
 
 export function ColabLesson({ week, slug, variant = "button" }: { week: number; slug: string; variant?: "button" | "card" }) {
   const file = colabNotebookFile(week, slug);
-  const href = `/notebooks/${file}`;
+  const href = asset(`/notebooks/${file}`);
   const [hint, setHint] = useState(false);
 
   const open = () => {

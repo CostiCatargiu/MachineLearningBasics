@@ -25,7 +25,7 @@ type Props = {
 export function CourseNav(props: Props) {
   // The mobile menu has no current lesson passed in: take it from the address.
   const pathname = usePathname();
-  const fromPath = /^\/lessons\/([^/]+)$/.exec(pathname ?? "")?.[1];
+  const fromPath = /^\/lessons\/([^/]+)\/?$/.exec(pathname ?? "")?.[1];
   const current = props.current ?? (props.lessons.some((l) => l.slug === fromPath) ? fromPath : undefined);
   return <CourseNavTree key={current ?? ""} {...props} current={current} />;
 }

@@ -216,4 +216,9 @@ export const objectives: Record<string, string[]> = {
     "Plan a fair ablation and decide whether a difference is real",
     "Sort errors, report results honestly, and find the original papers",
   ],
+  "one-vs-two-stage": [
+    "Follow both kinds of detectors step by step, in use and in training",
+    "Say what the second look improves, and what it costs",
+    "Compare two detectors fairly, and choose one for a job with reasons",
+  ],
 };

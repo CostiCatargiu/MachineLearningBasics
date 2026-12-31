@@ -1,3 +1,4 @@
+import { asset } from "@/lib/site";
 // Small networks in plain TypeScript: the parts of a transformer and of an image generator, for the demos of the
 // last module. The weights were trained with PyTorch by scripts/train-small-models.py and are stored as 16-bit integers.
 
@@ -24,7 +25,7 @@ const cache = new Map<string, Promise<unknown>>();
 export function load<T>(url: string): Promise<T> {
   let p = cache.get(url);
   if (!p) {
-    p = fetch(url).then((r) => {
+    p = fetch(asset(url)).then((r) => {
       if (!r.ok) throw new Error(`HTTP ${r.status}`);
       return r.json();
     });

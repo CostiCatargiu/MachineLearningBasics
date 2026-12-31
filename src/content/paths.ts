@@ -35,7 +35,7 @@ export const paths: LearningPath[] = [
     promise: "Understand how a detector finds every car and person in a frame, how to score it, and which one to pick.",
     forWho: "You want to build or judge a camera system: traffic, drones, quality checks, video analytics.",
     skipped:
-      "It leaves out lessons 2, 5, 9 to 11 and 13, because the detection lessons only need the learning loop, a neuron, softmax, convolutions and a CNN. It also leaves out the language lessons and lessons 23 to 25 (rotated boxes, masks, zero-shot); take them from the course once you finish. The path “YOLO in depth” continues with lessons 39 to 43.",
+      "It leaves out lessons 2, 5, 9 to 11 and 13, because the detection lessons only need the learning loop, a neuron, softmax, convolutions and a CNN. It also leaves out the language lessons and lessons 23 to 25 (rotated boxes, masks, zero-shot); take them from the course once you finish. The path “YOLO in depth” continues with lessons 39 to 44.",
     steps: [
       { lesson: "what-is-ml", why: "The learning loop of data, model, loss and update that every detector follows." },
       { lesson: "linear-regression", missions: ["house-prices-line"], why: "The loss: how a model measures its own error, here with the mean squared error." },
@@ -63,7 +63,7 @@ export const paths: LearningPath[] = [
     promise: "Know what happens between your prompt and the answer: tokens, embeddings, attention, sampling and training.",
     forWho: "You use chat assistants and want to know what is inside, without the vision lessons.",
     skipped:
-      "It leaves out lesson 2, lesson 5, lessons 9 to 25, lessons 30 to 34 and lessons 36 to 43. The language lessons need gradient descent, a neuron, softmax and layers. Where they mention backpropagation, Adam or ResNet, one sentence explains it and you can follow the link later.",
+      "It leaves out lesson 2, lesson 5, lessons 9 to 25, lessons 30 to 34 and lessons 36 to 44. The language lessons need gradient descent, a neuron, softmax and layers. Where they mention backpropagation, Adam or ResNet, one sentence explains it and you can follow the link later.",
     steps: [
       { lesson: "what-is-ml", why: "Learning from examples instead of writing rules: an LLM is the largest example of it." },
       { lesson: "linear-regression", missions: ["house-prices-line"], why: "The smallest model, and the idea of a loss to make small." },
@@ -106,7 +106,7 @@ export const paths: LearningPath[] = [
     promise: "See how an image becomes numbers, how filters find edges, and how a CNN learns to recognize what it sees.",
     forWho: "You are curious about how a phone recognizes faces or how a camera reads a sign.",
     skipped:
-      "It leaves out lessons 2, 3, 5 and 9 to 11, the detection lessons (16 to 25), the language lessons (26 to 29), lessons 30 and 31, and lessons 33 to 43. The vision lessons need gradient descent, a neuron, softmax and layers. Backpropagation and batch normalization are named but not needed to follow the ideas.",
+      "It leaves out lessons 2, 3, 5 and 9 to 11, the detection lessons (16 to 25), the language lessons (26 to 29), lessons 30 and 31, and lessons 33 to 44. The vision lessons need gradient descent, a neuron, softmax and layers. Backpropagation and batch normalization are named but not needed to follow the ideas.",
     steps: [
       { lesson: "what-is-ml", why: "The learning loop, and where deep learning fits in." },
       { lesson: "gradient-descent", missions: ["descent-steps"], why: "How the kernels of a CNN are learned: steps downhill on the loss." },
@@ -128,7 +128,7 @@ export const paths: LearningPath[] = [
     promise: "Know how a machine writes and draws: attention, transformers, GANs and diffusion, each with a small model you can watch.",
     forWho: "You use text and picture generators and want to know what happens inside.",
     skipped:
-      "It leaves out lessons 2, 3, 5, 9 to 11, 13, 15 to 25, 29 to 34 and 39 to 43. The generative lessons need gradient descent, a neuron, softmax, convolutions and attention. Backpropagation is named, and one sentence explains it.",
+      "It leaves out lessons 2, 3, 5, 9 to 11, 13, 15 to 25, 29 to 34 and 39 to 44. The generative lessons need gradient descent, a neuron, softmax, convolutions and attention. Backpropagation is named, and one sentence explains it.",
     steps: [
       { lesson: "what-is-ml", why: "Learning from examples, the idea behind every generator." },
       { lesson: "gradient-descent", missions: ["descent-steps"], why: "How all of these models are trained." },
@@ -154,7 +154,7 @@ export const paths: LearningPath[] = [
     promise: "Explain every part of a YOLO, from the first filter to the last box, and plan experiments with it.",
     forWho: "You write a thesis or a paper about detectors, or you want to change a YOLO and not only use it.",
     skipped:
-      "It leaves out lessons 1 to 6, 8, 11, 13, 15, 19 and 26 to 38. It assumes that you know what a neuron and gradient descent are; if not, start with lessons 1, 4 and 6.",
+      "It leaves out lessons 1 to 6, 8, 11, 13, 15 and 26 to 38. It assumes that you know what a neuron and gradient descent are; if not, start with lessons 1, 4 and 6.",
     steps: [
       { lesson: "loss-and-softmax", missions: ["softmax-temperature"], why: "Cross-entropy: two of the three losses of a YOLO." },
       { lesson: "backpropagation", why: "How the loss of one cell reaches the first filter." },
@@ -164,6 +164,7 @@ export const paths: LearningPath[] = [
       { lesson: "object-detection", missions: ["iou-score", "nms-by-hand"], why: "IoU and NMS, needed for the loss and for the result." },
       { lesson: "two-stage-detectors", why: "The other way to detect, and where anchors come from." },
       { lesson: "one-stage-detectors", why: "The first YOLO, cell by cell." },
+      { lesson: "choosing-a-detector", why: "Time budgets, and how to read a chart of speed and accuracy." },
       { lesson: "detection-metrics", missions: ["ap-eight-predictions"], why: "AP and mAP, the numbers of every results table." },
       { lesson: "yolo-family", why: "Which version changed what, and two case studies." },
       { lesson: "small-object-detection", why: "The most common weak point, and what helps." },
@@ -175,6 +176,7 @@ export const paths: LearningPath[] = [
       { lesson: "yolo-training", missions: ["yolo-iou-stuck"], why: "Watch one learn from random numbers." },
       { lesson: "yolo-features", why: "Where the features come from, and how to test them." },
       { lesson: "yolo-experiments", why: "Stress tests, ablations, honest tables and the original papers." },
+      { lesson: "one-vs-two-stage", missions: ["two-lost-objects"], why: "YOLO against Faster R-CNN with equal chances, measured." },
     ],
   },
   {
@@ -185,7 +187,7 @@ export const paths: LearningPath[] = [
     promise: "Go from the ideas to working code with NumPy, scikit-learn, PyTorch, Keras and OpenCV.",
     forWho: "You can write some Python and want to know which library does what, and how to use it.",
     skipped:
-      "It leaves out lessons 3, 5, 8, 10 to 29 and 35 to 43, and keeps only the ideas the tool lessons build on: data as arrays, gradient descent, a neuron, softmax and the backpropagation that frameworks automate. The tool lessons name CNNs and detectors as examples; the links take you there if you want the details.",
+      "It leaves out lessons 3, 5, 8, 10 to 29 and 35 to 44, and keeps only the ideas the tool lessons build on: data as arrays, gradient descent, a neuron, softmax and the backpropagation that frameworks automate. The tool lessons name CNNs and detectors as examples; the links take you there if you want the details.",
     steps: [
       { lesson: "what-is-ml", why: "The learning loop that every library implements." },
       { lesson: "data-and-features", why: "A dataset as a matrix of features: the shape NumPy and pandas hold." },
@@ -208,7 +210,7 @@ export const paths: LearningPath[] = [
     promise: "One lesson for each big idea, from the learning loop to how a chat assistant writes, in under 4 hours of reading.",
     forWho: "You want the whole picture first and the details later.",
     skipped:
-      "It keeps 11 of the 43 lessons: one for each big idea. It leaves out the classic classifiers, backpropagation, optimizers, most of the vision and detection lessons, the training of LLMs, the tools, the generative models and the inside of YOLO. When a kept lesson refers to a skipped one, it names it by number, so you can go back later.",
+      "It keeps 11 of the 44 lessons: one for each big idea. It leaves out the classic classifiers, backpropagation, optimizers, most of the vision and detection lessons, the training of LLMs, the tools, the generative models and the inside of YOLO. When a kept lesson refers to a skipped one, it names it by number, so you can go back later.",
     steps: [
       { lesson: "what-is-ml", why: "Rules against learning from data." },
       { lesson: "gradient-descent", missions: ["descent-steps"], why: "How every model in the course is trained." },

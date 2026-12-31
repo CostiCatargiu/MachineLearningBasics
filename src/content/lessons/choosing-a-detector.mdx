@@ -104,6 +104,12 @@ Each family is good at something. The cards sum up what each gives you and what 
 
 <Quiz id="choose-imbalance" question="Before RetinaNet in 2017, one-stage detectors were less accurate than two-stage ones. What did the RetinaNet authors find was the main reason?" options={["One-stage detectors used smaller backbones", "About 100,000 candidate boxes per image, almost all easy background, swamped the loss", "One-stage detectors could not use anchors", "One-stage detectors did not use NMS"]} answer={1} explanation="A two-stage detector removes most background in its proposal step. A one-stage detector scores every candidate, and the many easy background boxes dominate the loss. The focal loss turns their loss down; RetinaNet then reached 39.1% COCO AP against 36.2% for Faster R-CNN with FPN." />
 
+<Callout type="tip" title="See it measured">
+
+The table sums up many papers with different settings. In [lesson 44, One stage or two](/lessons/one-vs-two-stage), two networks with the same backbone and the same training meet, and you can run both on a picture that you change.
+
+</Callout>
+
 ## Speed against accuracy
 
 The PASCAL VOC 2007 benchmark tells the story in numbers. Hand-made features (DPM) reached 33.7% <Term id="map">mAP</Term>. R-CNN jumped to 58.5% but needed about 13 s per image. Faster R-CNN reached 73.2% at 5 frames per second. Then one-stage detectors crossed into real time without losing accuracy: SSD300 got 74.3% at 46 FPS and YOLOv2 76.8% at 67 FPS.

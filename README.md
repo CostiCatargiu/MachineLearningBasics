@@ -1,6 +1,6 @@
 # Learn ML: interactive machine learning course
 
-A free website that teaches machine learning, computer vision, object detection and large language models to anyone who is curious. It has 43 lessons in 9 modules, from "what is machine learning" to CNNs, YOLO, segmentation, zero-shot detection, LLMs, transformers, GANs and diffusion. School math is enough to start, and nothing needs to be installed to read it: Python runs in the browser.
+A free website that teaches machine learning, computer vision, object detection and large language models to anyone who is curious. It has 44 lessons in 9 modules, from "what is machine learning" to CNNs, YOLO, segmentation, zero-shot detection, LLMs, transformers, GANs and diffusion. School math is enough to start, and nothing needs to be installed to read it: Python runs in the browser.
 
 ![The home page of Learn ML](docs/images/home.png)
 
@@ -8,12 +8,12 @@ A free website that teaches machine learning, computer vision, object detection 
 
 | | |
 |---|---|
-| 43 lessons in 9 modules | Foundations, neural networks, training, computer vision, detection and segmentation, language models, tools and libraries, transformers and generative models, inside YOLO |
+| 44 lessons in 9 modules | Foundations, neural networks, training, computer vision, detection and segmentation, language models, tools and libraries, transformers and generative models, inside YOLO |
 | 67 interactive demos and 138 diagrams and animations | Drag, slide and step through each idea; every animation has a Pause button |
 | 73 coding exercises and 83 quizzes | Exercises are checked by hidden tests that run in the browser |
-| 43 Google Colab notebooks | One per lesson, built from the lesson text by `npm run notebooks` |
+| 44 Google Colab notebooks | One per lesson, built from the lesson text by `npm run notebooks` |
 | Guides | A short "How to use" at the top of every page and lesson, 195 ready-made examples that move the controls of the 66 interactive demos and say what to look at, and a map of the site at `/guide` |
-| Playground | 36 core algorithms step by step (convolution, sliding window, region proposals, IoU, RoI pooling, NMS, AP, k-NN, SVM, softmax, backpropagation, attention, tokenization, vector search, a GAN step, diffusion, the box losses of YOLO and more) with the running line of Python and a Predict mode, six classifiers side by side, a lab that trains a model on your own camera pictures, twelve broken models to diagnose and repair, image operations with editable numbers, an image lab, a detection lab, a real YOLOX detector running in the browser, 61 Python examples, all lesson demos, 50 guided missions, and a search over all of it |
+| Playground | 38 core algorithms step by step (convolution, sliding window, region proposals, IoU, RoI pooling, NMS, AP, k-NN, SVM, softmax, backpropagation, attention, tokenization, vector search, a GAN step, diffusion, the box losses of YOLO and more) with the running line of Python and a Predict mode, six classifiers side by side, a lab that trains a model on your own camera pictures, twelve broken models to diagnose and repair, image operations with editable numbers, an image lab, a detection lab, a real YOLOX detector running in the browser, 63 Python examples, all lesson demos, 51 guided missions, and a search over all of it |
 | Learning paths and module tests | 6 paths by goal, and a test at the end of every module |
 | Also | Overview, real-world applications, an illustrated history of AI, a glossary of 170 terms, search, dark and light themes |
 
@@ -59,6 +59,7 @@ Behind a company proxy, tell npm about it first: `npm config set proxy http://ho
 | `start.bat` | Builds the site only if something changed, then starts it at http://localhost:3000 and opens the browser |
 | `start-dev.bat` or `npm run dev` | Editing mode: changes to lessons appear at once, pages load more slowly |
 | `npm run build`, then `npm start` | Production build and server, for a permanent setup |
+| `npm run build:pages`, then `npm run preview:pages` | The static version for GitHub Pages, and a preview of it |
 | `npm run lint` | ESLint |
 | `npm run notebooks` | Rebuilds the Colab notebooks in `public/notebooks/` |
 | `node scripts/check-lessons.mjs <slug>` | Runs every code cell and exercise of a lesson in Edge (site must be running; set `BASE_URL` for another port) |
@@ -107,6 +108,7 @@ Both settings are optional. `.env.example` lists them.
 ## Guides
 
 - [Running the site](docs/RUNNING.md): settings, accounts, the instructor dashboard, presenting, putting it online.
+- [The site on GitHub Pages](docs/GITHUB-PAGES.md): switching it on, what is left out, links in new code.
 - [Writing lessons](docs/AUTHORING.md): lesson structure, every component with examples, exercise format, diagrams and animations, how to check a lesson.
 
 ## Notes

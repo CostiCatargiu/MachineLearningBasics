@@ -1,3 +1,4 @@
+import { asset } from "@/lib/site";
 import { DiagramFrame } from "../content/Layout";
 
 const STEPS = [0, 100, 300, 600, 1000, 2000, 6000];
@@ -26,7 +27,7 @@ export function YoloFilterGrowthDiagram() {
             </text>
             {Array.from({ length: 12 }, (_, i) => (
               <svg key={i} x={L + i * C} y={34 + r * C} width={C - 6} height={C - 6} viewBox={`${i * 7} ${r * 7} 7 7`}>
-                <image href="/images/yolo-filters.png" width={84} height={49} style={{ imageRendering: "pixelated" }} />
+                <image href={asset("/images/yolo-filters.png")} width={84} height={49} style={{ imageRendering: "pixelated" }} />
               </svg>
             ))}
             <text x={L + 12 * C + 76} y={34 + r * C + 34} textAnchor="end" fill="currentColor" fontWeight={700}>

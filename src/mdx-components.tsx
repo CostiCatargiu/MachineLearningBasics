@@ -1,3 +1,4 @@
+import { pageHref } from "@/lib/site";
 import type { MDXComponents } from "mdx/types";
 import { Callout, ColabButton, Figure, YouTube } from "@/components/content/Blocks";
 import { Quiz } from "@/components/content/Quiz";
@@ -96,6 +97,11 @@ import { FeatureBirthDemo } from "@/components/demos/FeatureBirthDemo";
 import { FeatureHuntDemo } from "@/components/demos/FeatureHuntDemo";
 import { YoloLookDemo } from "@/components/demos/YoloLookDemo";
 import { YoloStressDemo } from "@/components/demos/YoloStressDemo";
+import { TwoWaysDemo } from "@/components/demos/TwoWaysDemo";
+import { SecondLookDemo } from "@/components/demos/SecondLookDemo";
+import { DetectorCostDemo } from "@/components/demos/DetectorCostDemo";
+import { FairTestDemo } from "@/components/demos/FairTestDemo";
+import { SameToolboxDemo } from "@/components/demos/SameToolboxDemo";
 
 // The interactive demos. Each gets its guide from src/content/demoGuides.ts.
 const demos = {
@@ -183,6 +189,11 @@ const demos = {
   FeatureHuntDemo,
   YoloLookDemo,
   YoloStressDemo,
+  TwoWaysDemo,
+  SecondLookDemo,
+  DetectorCostDemo,
+  FairTestDemo,
+  SameToolboxDemo,
 };
 
 // Every component listed here can be used in any lesson .mdx file without importing it.
@@ -216,7 +227,7 @@ const components = {
   Solution,
   ...withGuides(demos),
   a: ({ href = "", ...props }) =>
-    href.startsWith("http") ? <a href={href} target="_blank" rel="noopener noreferrer" {...props} /> : <a href={href} {...props} />,
+    href.startsWith("http") ? <a href={href} target="_blank" rel="noopener noreferrer" {...props} /> : <a href={pageHref(href)} {...props} />,
   pre: CodeBlock,
   table: TableFrame,
 } satisfies MDXComponents;

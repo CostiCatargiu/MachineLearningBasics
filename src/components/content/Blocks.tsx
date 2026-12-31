@@ -1,3 +1,4 @@
+import { asset } from "@/lib/site";
 import type { ReactNode } from "react";
 
 const styles = {
@@ -56,7 +57,7 @@ export function Figure({
     <figure data-wide className="not-prose my-8 text-center">
       {/* eslint-disable-next-line @next/next/no-img-element */}
       <img
-        src={src}
+        src={asset(src)}
         alt={alt ?? (typeof caption === "string" ? caption : "")}
         style={{ width: width ?? "100%" }}
         className="mx-auto max-w-full rounded-xl border border-border bg-soft"

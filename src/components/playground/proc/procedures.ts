@@ -4,6 +4,7 @@ import { anchors, ap, decode, iou, nms, proposals, roi, sliding } from "./detect
 import { ganStep, noising, patches, positions } from "./generative";
 import { attention, beam, bpe, lmloss, sampling, search } from "./language";
 import { assignCells, ciou, dfl, sppf } from "./yolo";
+import { roiSampling, twoStagePass } from "./stages";
 import { backprop, gd, kfold, kmeans } from "./train";
 import type { AnyProcedure, GroupId } from "./types";
 
@@ -20,7 +21,7 @@ export const PROC_GROUPS: { id: GroupId; label: string; about: string }[] = [
 /** Every procedure, in the order of the lab. */
 export const PROCEDURES: AnyProcedure[] = [
   conv, bnorm, pool,
-  sliding, proposals, iou, anchors, decode, roi, nms, ap,
+  sliding, proposals, iou, anchors, decode, roi, nms, twoStagePass, roiSampling, ap,
   assignCells, sppf, ciou, dfl,
   knn, logreg, svm, split, bayes, softmax, metrics,
   gd, backprop, kfold, kmeans,

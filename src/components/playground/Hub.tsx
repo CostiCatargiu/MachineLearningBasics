@@ -1,5 +1,6 @@
 "use client";
 
+import { pageHref } from "@/lib/site";
 import type { MouseEvent } from "react";
 import { LABS } from "./labs";
 import type { Lab } from "./labs";
@@ -69,7 +70,7 @@ export function Hub({ done, onOpen, onMission, onGo }: { done: Set<string>; onOp
             <span className="text-sm text-foreground/75 tabular-nums">
               {mastered.size} of {COUNT} mastered
             </span>
-            <a href="/playground?tab=proc" onClick={(e) => plain(e) && onOpen(LABS[0])} className="rounded-lg bg-accent px-4 py-1.5 text-sm font-semibold text-white hover:brightness-110">
+            <a href={pageHref("/playground?tab=proc")} onClick={(e) => plain(e) && onOpen(LABS[0])} className="rounded-lg bg-accent px-4 py-1.5 text-sm font-semibold text-white hover:brightness-110">
               See all {COUNT}
             </a>
           </div>
@@ -77,7 +78,7 @@ export function Hub({ done, onOpen, onMission, onGo }: { done: Set<string>; onOp
         <ul className="mt-3 grid grid-cols-2 gap-2.5 lg:grid-cols-4">
           {FEATURED.map((id) => (
             <li key={id} className="min-w-0">
-              <a href={`/playground?tab=proc&proc=${id}`} onClick={(e) => plain(e) && onGo({ tab: "proc", proc: id })} className="flex h-full flex-col overflow-hidden rounded-xl border border-border bg-panel transition hover:-translate-y-0.5 hover:border-accent/60 hover:shadow-lg">
+              <a href={pageHref(`/playground?tab=proc&proc=${id}`)} onClick={(e) => plain(e) && onGo({ tab: "proc", proc: id })} className="flex h-full flex-col overflow-hidden rounded-xl border border-border bg-panel transition hover:-translate-y-0.5 hover:border-accent/60 hover:shadow-lg">
                 <Thumb id={id} className="border-b border-border p-2" />
                 <span className="p-2.5">
                   <span className="block text-base leading-tight font-semibold">{PROC_META[id].name}</span>
@@ -103,7 +104,7 @@ export function Hub({ done, onOpen, onMission, onGo }: { done: Set<string>; onOp
           return (
             <li key={lab.id} className={`min-w-0 ${i < 2 ? "lg:col-span-3" : "lg:col-span-2"}`}>
               <a
-                href={`/playground?tab=${lab.id}`}
+                href={pageHref(`/playground?tab=${lab.id}`)}
                 onClick={(e) => plain(e) && onOpen(lab)}
                 className="group flex h-full min-w-0 items-stretch overflow-hidden rounded-xl border border-border bg-panel/80 transition hover:-translate-y-0.5 hover:border-accent/60 hover:shadow-lg focus-visible:border-accent"
                 data-hub-card={lab.id}

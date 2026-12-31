@@ -1,5 +1,6 @@
 "use client";
 
+import { STATIC_SITE } from "@/lib/site";
 import Link from "next/link";
 import { lessons, modules } from "@/content/lessons";
 import { isLessonDone, useRecords, type Records } from "@/lib/progress";
@@ -38,11 +39,17 @@ export function AccountView() {
       <h1 className="text-4xl font-bold tracking-tight">{user ? `Hi, ${user.name.split(" ")[0]}` : "My progress"}</h1>
       {status !== "loading" && !user && (
         <p className="mt-3 rounded-xl border border-amber-400/30 bg-amber-400/10 px-4 py-3 text-sm text-amber-200">
-          You are not signed in, so this progress is saved in this browser only.{" "}
-          <Link href="/login" className="font-semibold underline">
-            Sign in
-          </Link>{" "}
-          to keep it on every device.
+          {STATIC_SITE ? (
+            "Your progress is saved in this browser only. It stays here until you clear the data of this site."
+          ) : (
+            <>
+              You are not signed in, so this progress is saved in this browser only.{" "}
+              <Link href="/login" className="font-semibold underline">
+                Sign in
+              </Link>{" "}
+              to keep it on every device.
+            </>
+          )}
         </p>
       )}
 

@@ -1,13 +1,14 @@
 "use client";
 
+import { asset } from "@/lib/site";
 import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import type { SearchEntry } from "@/app/api/search-index/route";
+import type { SearchEntry } from "@/app/api/search-index/route.server";
 
 let indexPromise: Promise<SearchEntry[]> | null = null;
 function loadIndex() {
-  indexPromise ??= fetch("/api/search-index").then((r) => r.json());
+  indexPromise ??= fetch(asset("/api/search-index")).then((r) => r.json());
   return indexPromise;
 }
 

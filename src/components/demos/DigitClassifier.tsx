@@ -1,5 +1,6 @@
 "use client";
 
+import { asset } from "@/lib/site";
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { PointerEvent as ReactPointerEvent } from "react";
 import { DemoFrame, Button } from "./ui";
@@ -91,7 +92,7 @@ export function DigitClassifier({
   useEffect(() => {
     if (canvasRef.current) fillBlack(canvasRef.current);
     let alive = true;
-    fetch("/models/mnist-cnn.json")
+    fetch(asset("/models/mnist-cnn.json"))
       .then((r) => {
         if (!r.ok) throw new Error(`HTTP ${r.status}`);
         return r.json() as Promise<ModelJson>;
@@ -104,7 +105,7 @@ export function DigitClassifier({
       .catch(() => {
         if (alive) setStatus("error");
       });
-    fetch("/models/mnist-samples.json")
+    fetch(asset("/models/mnist-samples.json"))
       .then((r) => (r.ok ? (r.json() as Promise<{ samples: Sample[] }>) : null))
       .then((json) => {
         if (alive && json) setSamples(json.samples);

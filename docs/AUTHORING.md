@@ -92,7 +92,8 @@ export function MyAnimDiagram() {
 - Keep it compact: no large empty areas, text at least 12 units high, `size="md"` for small pictures. Same colors and theme rules as static diagrams (`palette.ts` has the five accents).
 - A wide picture without its own phone layout gets `phoneScroll`: on phones it keeps a readable size and scrolls sideways.
 - Every diagram has an Enlarge button. It comes with the frame, so there is nothing to add.
-- The frame always shows a Pause / Play button; a click on the picture does the same, and the arrows stop on a step. "Pause all animations" (bottom right) is remembered in the browser (`src/lib/motion.ts`) and also stops the home preview and the looping CSS decorations. Any new looping animation elsewhere must use `useStartPaused()` from that file and have its own visible pause button.
+- The frame always shows a Pause / Play button; a click on the picture does the same, and the arrows stop on a step. The button in the top bar and "Pause all animations" (bottom right) act on the whole site and are remembered in the browser (`src/lib/motion.ts`).
+- The state is `<html data-motion="on">` or `"paused">`. The system's "reduce motion" only counts until the reader chooses: the animations then wait, and a message offers to play them. So never write `@media (prefers-reduced-motion)`: in CSS use `html[data-motion="paused"]` (or Tailwind's `motion-safe:` and `motion-reduce:`, which follow it), in React `useMotionPaused()`, in other code `isMotionPaused()`. Any new looping animation needs one of them and its own visible pause button.
 - Name it `<Name>AnimDiagram`, export it from `index.ts`, and add it to the table below.
 
 | Diagram | Lesson |
@@ -451,6 +452,11 @@ They take no required props:
 | `<FeatureHuntDemo />` | The strongest pieces for a feature, and what breaks without it | yolo-features |
 | `<YoloLookDemo />` | Occlusion map of a detection of YOLOX-nano | yolo-features |
 | `<YoloStressDemo />` | YOLOX-nano on darker, foggy, blurred, noisy and smaller photos | yolo-experiments |
+| `<TwoWaysDemo />` | A one-stage and a two-stage network on the same picture: stages, boxes, work and time | one-vs-two-stage |
+| `<SecondLookDemo />` | One proposal set by hand; the trained second stage names it and corrects the box | one-vs-two-stage |
+| `<DetectorCostDemo />` | Work and time of Faster R-CNN, RetinaNet and FCOS by part, for 10 to 2,000 proposals | one-vs-two-stage |
+| `<FairTestDemo />` | Five trainings of three small detectors: AP by IoU, size, crowding and proposals | one-vs-two-stage |
+| `<SameToolboxDemo />` | Published AP and work of ten torchvision detectors | one-vs-two-stage |
 | `<ShrinkingObjectDemo />` | An object from 8 to 128 px pooled at strides 8, 16 and 32: cells covered, points inside the box, IoU after a shift | small-object-detection |
 | `<TilingDemo />` | A full-HD frame cut into overlapping tiles: object sizes after resizing, model runs, duplicates and the merge, time against 33 ms | small-object-detection |
 | `<SmallObjectStrategyDemo />` | Questions about the job and the hardware, and a ranked list of small-object remedies with reasons | small-object-detection |

@@ -3,60 +3,87 @@
 import { useSyncExternalStore } from "react";
 
 /**
- * The reader's motion preference, shared by every animation on the site:
- * "auto" follows the operating system's "reduce motion" setting, "paused" stops every animation
- * until the reader plays one by hand. Saved in this browser.
+ * Whether animations play, for the whole site. The state is on <html data-motion="on | paused">, so CSS and JavaScript
+ * read the same thing:
+ *  - the reader's own choice, saved in this browser, always wins;
+ *  - without a choice, animations play, unless the system asks for less motion. Then they wait, and
+ *    <html data-motion-ask> shows a message with a button that starts them (MotionNotice).
+ * Never test prefers-reduced-motion anywhere else: an animation that does would stay still after the reader pressed Play.
  */
-export type MotionPref = "auto" | "paused";
+export type Motion = "on" | "paused";
 
 const KEY = "motion";
+const QUERY = "(prefers-reduced-motion: reduce)";
 const listeners = new Set<() => void>();
+let changes = 0;
 
-function read(): MotionPref {
+/** Runs before the page paints, so nothing flashes. "auto" is what earlier versions of the site saved for "play". */
+export const motionScript = `(function(){var c=null;try{c=localStorage.getItem("${KEY}")}catch(e){}if(c==="auto")c="on";if(c!=="on"&&c!=="paused")c=null;var s=matchMedia("${QUERY}").matches,h=document.documentElement;h.dataset.motion=c||(s?"paused":"on");h.toggleAttribute("data-motion-ask",!c&&s)})()`;
+
+function saved(): Motion | null {
   try {
-    return localStorage.getItem(KEY) === "paused" ? "paused" : "auto";
+    const v = localStorage.getItem(KEY);
+    return v === "paused" ? "paused" : v === "on" || v === "auto" ? "on" : null;
   } catch {
-    return "auto";
+    return null;
   }
 }
 
-export function setMotionPref(pref: MotionPref) {
-  try {
-    localStorage.setItem(KEY, pref);
-  } catch {
-    // private mode: the choice lasts for this page only
-  }
-  document.documentElement.dataset.motion = pref;
+function show(motion: Motion, ask: boolean) {
+  const html = document.documentElement;
+  html.dataset.motion = motion;
+  html.toggleAttribute("data-motion-ask", ask);
+  changes++;
   listeners.forEach((l) => l());
 }
 
+/** The reader's choice: remembered in this browser, stronger than the setting of the system. */
+export function setMotion(motion: Motion) {
+  try {
+    localStorage.setItem(KEY, motion);
+  } catch {
+    // private mode: the choice lasts for this page only
+  }
+  show(motion, false);
+}
+
+export const isMotionPaused = () => document.documentElement.dataset.motion === "paused";
+
+function follow() {
+  const choice = saved();
+  const reduced = window.matchMedia(QUERY).matches;
+  show(choice ?? (reduced ? "paused" : "on"), !choice && reduced);
+}
+// another tab made a choice (key is null when everything was cleared)
+const onStorage = (e: StorageEvent) => {
+  if (e.key === KEY || e.key === null) follow();
+};
+// the system setting changed while the page is open; it only counts without a choice of the reader
+const onSystem = () => {
+  if (!saved() && document.documentElement.hasAttribute("data-motion-ask") !== window.matchMedia(QUERY).matches) follow();
+};
+
 function subscribe(cb: () => void) {
+  if (listeners.size === 0) {
+    window.addEventListener("storage", onStorage);
+    window.matchMedia(QUERY).addEventListener("change", onSystem);
+  }
   listeners.add(cb);
-  const onStorage = (e: StorageEvent) => e.key === KEY && cb();
-  window.addEventListener("storage", onStorage);
   return () => {
     listeners.delete(cb);
-    window.removeEventListener("storage", onStorage);
+    if (listeners.size === 0) {
+      window.removeEventListener("storage", onStorage);
+      window.matchMedia(QUERY).removeEventListener("change", onSystem);
+    }
   };
 }
 
-export function useMotionPref(): MotionPref {
-  return useSyncExternalStore(subscribe, read, () => "auto");
+/** True while the animations of the site are paused. */
+export function useMotionPaused(): boolean {
+  return useSyncExternalStore(subscribe, isMotionPaused, () => false);
 }
 
-const reducedQuery = "(prefers-reduced-motion: reduce)";
-const subscribeReduced = (cb: () => void) => {
-  const mq = window.matchMedia(reducedQuery);
-  mq.addEventListener("change", cb);
-  return () => mq.removeEventListener("change", cb);
-};
-
-/** True when animations should start paused: the reader paused all of them, or the system asks for less motion. */
-export function useStartPaused(): boolean {
-  const pref = useMotionPref();
-  const reduced = useSyncExternalStore(subscribeReduced, () => window.matchMedia(reducedQuery).matches, () => false);
-  return pref === "paused" || reduced;
+/** Goes up with every change of the site-wide state, so an animation can forget that it was played or paused by hand. */
+export function useMotionChanges(): number {
+  return useSyncExternalStore(subscribe, () => changes, () => 0);
 }
-
-/** Sets data-motion on <html> before the page paints, so CSS animations stay still from the start. */
-export const motionScript = `try{if(localStorage.getItem("motion")==="paused")document.documentElement.dataset.motion="paused"}catch(e){}`;

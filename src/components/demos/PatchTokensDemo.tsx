@@ -1,13 +1,14 @@
 "use client";
 
+import { asset } from "@/lib/site";
 import { useState } from "react";
 import { DemoFrame } from "./ui";
 import { Choice, Stat } from "./gen/controls";
 
 const PHOTOS: Record<string, [string, string]> = {
-  dog: ["/models/yolox/samples/dog-walk.jpg", "Dog walk"],
-  bus: ["/models/yolox/samples/street-bus.jpg", "Bus stop"],
-  kitchen: ["/models/yolox/samples/kitchen.jpg", "Kitchen"],
+  dog: [asset("/models/yolox/samples/dog-walk.jpg"), "Dog walk"],
+  bus: [asset("/models/yolox/samples/street-bus.jpg"), "Bus stop"],
+  kitchen: [asset("/models/yolox/samples/kitchen.jpg"), "Kitchen"],
 };
 const n = (v: number) => v.toLocaleString("en-US");
 

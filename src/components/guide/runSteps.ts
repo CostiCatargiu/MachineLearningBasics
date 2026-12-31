@@ -9,6 +9,8 @@
 //
 // A label matches the start of the control's visible text or aria-label.
 
+import { isMotionPaused } from "@/lib/motion";
+
 const clean = (s: string | null | undefined) => (s ?? "").replace(/\s+/g, " ").trim().toLowerCase();
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 const shown = (e: Element) => e.getClientRects().length > 0;
@@ -51,7 +53,7 @@ function flash(e: HTMLElement) {
 }
 
 export async function runSteps(root: HTMLElement, steps: string[], alive: () => boolean) {
-  const calm = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+  const calm = isMotionPaused();
   for (const step of steps) {
     if (!alive()) return;
     const [, verb, rest] = step.match(/^(\w+) (.*)$/) ?? [];

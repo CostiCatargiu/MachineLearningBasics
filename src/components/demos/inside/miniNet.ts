@@ -1,12 +1,13 @@
 // The small trained YOLO for pictures with shapes: five convolutions, 28,000 weights, at seven moments of its training.
 // Trained with PyTorch by scripts/train-mini-yolo.py; the weights are stored as 8-bit integers.
+import { asset } from "@/lib/site";
 import { conv, silu } from "./conv";
 import type { ConvShape } from "./conv";
 
 export const MINI_SIDE = 64;
 export const MINI_STRIDE = 8;
 export const MINI_GRID = 8;
-export const MINI_URL = "/models/mini-yolo.json";
+export const MINI_URL = asset("/models/mini-yolo.json");
 /** After each layer: how many pixels of the picture one cell can depend on. */
 export const SEES = [7, 11, 19, 35, 35];
 

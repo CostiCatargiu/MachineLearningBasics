@@ -1,10 +1,11 @@
+import { STATIC_SITE } from "@/lib/site";
 import Link from "next/link";
 import { lessons } from "@/content/lessons";
 import { HeroAnimation } from "./HeroAnimation";
 
 const sceneLessons = ["the-neuron", "convolutions", "object-detection", "how-llms-generate"];
 
-const trust = ["Free, no sign-up", "Nothing to install", "Python runs in your browser", "Account optional", "Colab notebook for every lesson"];
+const trust = ["Free, no sign-up", "Nothing to install", "Python runs in your browser", STATIC_SITE ? "Progress saved in your browser" : "Account optional", "Colab notebook for every lesson"];
 
 function Check() {
   return (

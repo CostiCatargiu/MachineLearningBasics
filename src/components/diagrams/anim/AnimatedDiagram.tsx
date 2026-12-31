@@ -2,7 +2,7 @@
 
 import { isValidElement, useEffect, useRef, useState, type ReactNode } from "react";
 import { EnlargeButton, EnlargeDialog } from "../../content/Enlarge";
-import { setMotionPref, useMotionPref, useStartPaused } from "@/lib/motion";
+import { setMotion, useMotionChanges, useMotionPaused } from "@/lib/motion";
 
 export type AnimStep = {
   /** Short caption shown under the diagram while this step is on screen. */
@@ -56,19 +56,19 @@ const PlayIcon = () => (
 /**
  * A looping, step-by-step animated diagram: it plays like a GIF while it is on screen and shows a
  * caption for every step. A Pause button in the header (or a click on the picture) stops it; the
- * arrows step through it by hand. It starts paused when the reader chose "Pause all animations"
- * or the operating system asks for reduced motion.
+ * arrows step through it by hand. It waits while the animations of the site are paused (src/lib/motion.ts).
  */
 export function AnimatedDiagram({ steps, children, ariaLabel, title, caption, size = "full", phoneScroll }: Props) {
   const [step, setStep] = useState(0);
-  // null until the reader presses play or pause here; until then the site-wide setting decides.
-  const [paused, setPaused] = useState<boolean | null>(null);
+  // Set when the reader presses play or pause here. It counts until the site-wide setting changes.
+  const changes = useMotionChanges();
+  const [byHand, setByHand] = useState<{ paused: boolean; changes: number } | null>(null);
+  const setPaused = (paused: boolean) => setByHand({ paused, changes });
   const [visible, setVisible] = useState(false);
   const [enlarged, setEnlarged] = useState(false);
-  const startPaused = useStartPaused();
-  const pref = useMotionPref();
+  const sitePaused = useMotionPaused();
   const rootRef = useRef<HTMLElement>(null);
-  const stopped = paused ?? startPaused;
+  const stopped = byHand?.changes === changes ? byHand.paused : sitePaused;
   const playing = visible && !stopped;
   const ms = stepTime(steps[step]);
 
@@ -96,7 +96,7 @@ export function AnimatedDiagram({ steps, children, ariaLabel, title, caption, si
   const btn = "grid h-7 w-7 shrink-0 place-items-center rounded-md text-foreground/70 hover:bg-soft-strong hover:text-foreground";
 
   const frame = (inDialog: boolean) => (
-    <div className="diagram-frame overflow-hidden rounded-2xl border border-border bg-panel/60 text-foreground">
+    <div data-playing={stopped ? undefined : ""} className="diagram-frame overflow-hidden rounded-2xl border border-border bg-panel/60 text-foreground">
       <div className="flex items-center gap-2 border-b border-border px-3 py-2 text-sm font-semibold sm:px-4">
         <span className="hidden rounded-md sm:inline bg-accent-2/15 px-1.5 py-0.5 text-[10px] font-bold tracking-wider text-accent-2 uppercase">Animated</span>
         <span className="min-w-0 flex-1 leading-snug">{title}</span>
@@ -176,11 +176,11 @@ export function AnimatedDiagram({ steps, children, ariaLabel, title, caption, si
         </div>
         <button
           type="button"
-          onClick={() => setMotionPref(pref === "paused" ? "auto" : "paused")}
+          onClick={() => setMotion(sitePaused ? "on" : "paused")}
           className="hidden shrink-0 rounded-md px-2 py-1 text-[11px] text-foreground/50 hover:bg-soft-strong hover:text-foreground sm:block"
           title="Applies to every animation on the site, and is remembered in this browser"
         >
-          {pref === "paused" ? "Autoplay animations" : "Pause all animations"}
+          {sitePaused ? "Play all animations" : "Pause all animations"}
         </button>
       </div>
     </div>

@@ -5,6 +5,7 @@ import { PythonLoaderPanel } from "@/components/python/PythonLoaderPanel";
 import { SearchButton } from "@/components/SearchDialog";
 import { ThemeToggle, themeScript } from "@/components/ThemeToggle";
 import { AccountMenu } from "@/components/AccountMenu";
+import { MotionNotice, MotionToggle } from "@/components/MotionControls";
 import { MobileMenu } from "@/components/MobileMenu";
 import { NavLinks } from "@/components/NavLinks";
 import { CourseSidebar } from "@/components/CourseSidebar";
@@ -82,11 +83,13 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
               <Link href="/guide" className="grid h-8 w-8 place-items-center rounded-lg text-base font-semibold text-foreground/70 hover:bg-soft-strong hover:text-foreground" aria-label="How to use this site" title="How to use this site">
                 ?
               </Link>
+              <MotionToggle />
               <ThemeToggle />
               <AccountMenu />
             </div>
           </nav>
         </header>
+        <MotionNotice />
         <main className="flex-1">{children}</main>
         <PythonLoaderPanel />
         <SiteFooter />

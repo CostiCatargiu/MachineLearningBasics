@@ -11,7 +11,7 @@ function hash(s: string) {
 }
 
 export function lessonSlugFromPath() {
-  const m = window.location.pathname.match(/^\/lessons\/([^/]+)/);
+  const m = window.location.pathname.match(/\/lessons\/([^/]+)/);
   return m?.[1] ?? "other";
 }
 

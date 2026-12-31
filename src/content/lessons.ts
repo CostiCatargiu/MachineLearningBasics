@@ -499,6 +499,17 @@ const course: Omit<Lesson, "week">[] = [
     emoji: "🧪",
     module: "yolo",
   },
+  {
+    slug: "one-vs-two-stage",
+    title: "One stage or two? A fair comparison",
+    summary: "Run a one-stage and a two-stage detector side by side, become the first stage yourself, and see what the second look really buys in accuracy, speed and work.",
+    minutes: 35,
+    level: "Intermediate",
+    tags: ["yolo", "faster r-cnn", "research", "interactive"],
+    emoji: "⚖️",
+    module: "yolo",
+    buildsOn: "choosing-a-detector",
+  },
 ];
 
 export const lessons: Lesson[] = course.map((l, i) => ({ ...l, week: i + 1 }));

@@ -1753,4 +1753,134 @@ export const DEMO_GUIDES: Record<string, DemoGuideData> = {
       },
     ],
   },
+  TwoWaysDemo: {
+    use: "See on one picture what a second stage changes: the boxes, the work and the time.",
+    start: "Go through the four stages from left to right. Then drag a shape and watch both results.",
+    examples: [
+      {
+        label: "The same picture, two results",
+        steps: ["press Mixed sizes", "set Proposals = 20", "press 4. Result"],
+        look: "Both find all 6 shapes. One stage gives the triangle a second, wrong box. The boxes of two stages fit better: 0.94 against 0.90.",
+      },
+      {
+        label: "Small shapes",
+        steps: ["press Small shapes", "set Proposals = 20", "press 4. Result"],
+        look: "One stage misses one of 7 tiny shapes, two stages find all of them, with tighter boxes.",
+      },
+      {
+        label: "Too few proposals",
+        steps: ["press Crowd", "set Proposals = 3", "press 4. Result"],
+        look: "Two stages find only 3 of 10. The boxes are excellent, but nothing was sent for the other seven shapes.",
+      },
+      {
+        label: "From guess to answer",
+        steps: ["press Crowd", "set Proposals = 20", "press 3. Second look"],
+        look: "Coloured boxes were moved onto a shape. Grey dashed ones were called background and are dropped.",
+      },
+      {
+        label: "What does it cost?",
+        steps: ["press Mixed sizes", "set Proposals = 50", "press Measure the time", "wait 2500"],
+        look: "One stage always takes the same time. The violet part grows with the proposals, up to the number that the first stage finds.",
+      },
+    ],
+  },
+  SecondLookDemo: {
+    use: "Understand what RoIAlign and the second stage do with a single proposal.",
+    start: "Drag the dashed box, or pull its round corner. Everything else reacts at once.",
+    examples: [
+      {
+        label: "One look is enough",
+        steps: ["press Shifted"],
+        look: "The proposal is off by 4 pixels in both directions, IoU 0.62. After one look it is 0.98.",
+      },
+      {
+        label: "Two looks",
+        steps: ["press Only a part", "press Look again"],
+        look: "The proposal holds half a circle. The first look brings the IoU from 0.56 to 0.88, the second one to 0.98.",
+      },
+      {
+        label: "Below the limit",
+        steps: ["press Shifted too far"],
+        look: "With an IoU of 0.37, this box counted as background in training. So the network drops it, although a triangle is in it.",
+      },
+      {
+        label: "Nothing there",
+        steps: ["press Empty place"],
+        look: "Background with a probability of 1.00. This answer lets the first stage be generous.",
+      },
+    ],
+  },
+  DetectorCostDemo: {
+    use: "Find out which part of a real detector costs most, and when the second stage matters.",
+    start: "Move the slider for the proposals and watch the violet parts.",
+    examples: [
+      {
+        label: "The usual setting",
+        steps: ["press Multiplications", "press no object", "set Proposals = 7"],
+        look: "1,000 proposals: the second look is only 11 % of the work. RetinaNet, with one stage, needs more in total.",
+      },
+      {
+        label: "The old heavy head",
+        steps: ["press Multiplications", "press no object", "set Proposals = 8"],
+        look: "2,000 proposals: with VGG-16 the second look is now the largest part. The newer head does the same job for an eighth.",
+      },
+      {
+        label: "Masks for a crowd",
+        steps: ["press Multiplications", "press 100 objects", "set Proposals = 7"],
+        look: "The pink part appears: 48 billion multiplications, more than three times the second look.",
+      },
+      {
+        label: "In milliseconds",
+        steps: ["press Time on two", "press no object", "set Proposals = 7"],
+        look: "In time, the second look grows to 21 %. Cutting out and reading 1,000 small pieces is less efficient than one large pass.",
+      },
+    ],
+  },
+  FairTestDemo: {
+    use: "Separate what the second look brings from what the extra work brings.",
+    start: "Click a column. The green model has the same work as the violet one.",
+    examples: [
+      {
+        label: "Is an object found at all?",
+        steps: ["press How exact", "press 0.5"],
+        look: "96.0, 97.0 and 97.4 %: nearly the same. To find objects, a second look is no better than the same work in one stage.",
+      },
+      {
+        label: "Is the box exact?",
+        steps: ["press How exact", "press 0.9"],
+        look: "53.3 % for one stage, 66.1 % with more work, 84.7 % with two stages. The exact boxes come from the second look.",
+      },
+      {
+        label: "Small objects",
+        steps: ["press Size", "press IoU 0.75", "press 5 to 9"],
+        look: "69.8, 78.6 and 89.7 %. For a box of 5 to 9 pixels, an error of one pixel already costs a lot of IoU.",
+      },
+      {
+        label: "How many proposals?",
+        steps: ["press Number of proposals", "press IoU 0.75", "press 10,"],
+        look: "10 proposals are as good as 50. These pictures hold at most 10 objects, so more proposals find nothing new.",
+      },
+    ],
+  },
+  SameToolboxDemo: {
+    use: "Compare published detectors without comparing different toolboxes.",
+    start: "Start with the first view, then click the points.",
+    examples: [
+      {
+        label: "Equal chances",
+        steps: ["press Same backbone", "press FCOS"],
+        look: "One-stage FCOS is best and lightest here, one-stage RetinaNet is last. The two-stage model lies between them.",
+      },
+      {
+        label: "The recipe counts more",
+        steps: ["press Same model", "press Faster R-CNN v2"],
+        look: "Nearly 10 points more for Faster R-CNN, with the same backbone. Its larger head also doubles the work.",
+      },
+      {
+        label: "Light models",
+        steps: ["press All ten", "press Faster R-CNN, MobileNetV3, small"],
+        look: "A two-stage model with 0.7 billion multiplications. Two stages do not have to be heavy; the backbone and the picture size decide.",
+      },
+    ],
+  },
 };

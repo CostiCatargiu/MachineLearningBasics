@@ -1,5 +1,6 @@
 "use client";
 
+import { pageHref } from "@/lib/site";
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import type { KeyboardEvent, ReactNode } from "react";
 import { ImageLab } from "@/components/playground/ImageLab";
@@ -352,7 +353,7 @@ function LabHeader({
           <ol className="flex items-center gap-1.5">
             <li className="text-sm text-foreground/70">
               <a
-                href="/playground"
+                href={pageHref("/playground")}
                 onClick={(e) => {
                   if (e.metaKey || e.ctrlKey || e.shiftKey || e.button !== 0) return;
                   e.preventDefault();

@@ -1,0 +1,451 @@
+Is YOLO better than Faster R-CNN? The usual answers are "one stage is fast, two stages are exact" and "that was in 2015". Both are only half right, because most published comparisons change the backbone, the training and the detector at the same time. In this lesson only one thing changes: whether the network looks once or twice.
+
+You know the parts already: lessons 17 and 18 explain both families, and lesson 19 helps you to choose. Here you run both side by side, measure them, and find out **why** they differ.
+
+## Two ways to the same boxes
+
+Both networks below have the same design of backbone. They learned from the same 12,000 pictures, with the same rule for which cell learns which object, the same box loss and 4,000 steps. Go through the four stages.
+
+<TwoWaysDemo />
+
+<Columns>
+<Column>
+
+<Steps title="One stage, in use">
+<Step title="One pass">
+
+The backbone turns the picture into maps.
+
+</Step>
+<Step title="Every cell answers everything">
+
+A score, a class and four sides, for all places at once.
+
+</Step>
+<Step title="Clean up">
+
+Remove weak boxes and doubles with <Term id="nms">NMS</Term>. Done.
+
+</Step>
+</Steps>
+
+</Column>
+<Column>
+
+<Steps title="Two stages, in use">
+<Step title="One pass">
+
+The same: the backbone turns the picture into maps.
+
+</Step>
+<Step title="Propose">
+
+Every cell says only "maybe an object" and gives a rough box. The best ones go on, after a first NMS.
+
+</Step>
+<Step title="Look again">
+
+<Term id="roi-align">RoIAlign</Term> cuts each proposal out of the maps. A second small network says what it is, or "background", and corrects the box.
+
+</Step>
+<Step title="Clean up">
+
+A second NMS, now per class.
+
+</Step>
+</Steps>
+
+</Column>
+</Columns>
+
+[Follow a picture through both stages, step by step](/playground?tab=proc&proc=two-stage-pass), with the numbers of each box.
+
+## What the second look adds
+
+Be the first stage yourself. Put the dashed box roughly on a shape and see what the second stage makes of it.
+
+<SecondLookDemo />
+
+<Columns>
+<Column>
+
+**Why does it help?** A one-stage cell always looks from the same place, its own middle, and guesses how far away the four sides are. The second stage looks **inside the box**: its 5 × 5 values always cover the whole proposal, whether the object is large or small. If the left side is too far out, the left column of the crop shows background, and the correction is easy to read off.
+
+On our test pictures, proposals that lie on an object have a mean IoU of **0.84**. After one look it is **0.94**.
+
+</Column>
+<Column>
+
+**And a third look?** 0.95 after the second look, 0.95 after the third. Here one look is enough.
+
+Cascade R-CNN goes further: several second stages in a row, each one trained for better boxes than the one before. Its authors showed that a detector trained with a loose IoU limit gives loose boxes. Try "Shifted too far": this proposal has an IoU of 0.37, and our second stage was trained to call everything below 0.5 background. It drops the box, although its correction would have been good.
+
+</Column>
+</Columns>
+
+<Quiz
+  id="two-stage-lost"
+  question="A two-stage detector finds 48 of 60 people in a crowd. All 48 boxes fit well. Without a proposal: 11 of the 12 missed people. What helps?"
+  options={["A larger second stage", "More proposals, or a looser first NMS", "A lower IoU limit in the final NMS", "Longer training of the class scores"]}
+  answer={1}
+  explanation="The second stage only sees what the first one sends. Eleven people were never sent, so nothing behind that point can bring them back."
+/>
+
+## Learning when almost everything is background
+
+The two families also learn differently, and for years this mattered more than the second look.
+
+<Columns>
+<Column>
+
+**One stage learns from all places at once.** In our test pictures only 8 % of the cells belong to an object, although the pictures are full. In a photo with three objects, 8,400 cells and ten cells per object it is less than half a percent. Thousands of easy "nothing here" answers can drown the few that matter.
+
+**The second stage chooses.** The first stage has already thrown most of the background away: of the 20 proposals that go on, 7 lie on an object. For training, a fixed share is drawn, usually at most one in four with an object. [See how the draw works](/playground?tab=proc&proc=roi-sampling).
+
+</Column>
+<Column>
+
+<Callout type="info" title="What closed the gap">
+
+In 2017 the authors of RetinaNet named this imbalance as the main reason why one-stage detectors were less accurate. Their <Term id="focal-loss">focal loss</Term> turns easy answers down, and their one-stage detector passed the two-stage ones of its time.
+
+In 2019 the ATSS paper went one step further: the difference between detectors with and without anchors came mostly from **which places count as an object** in training. That is why newer YOLOs changed their label assignment again and again (lesson 41).
+
+</Callout>
+
+</Column>
+</Columns>
+
+<Exercise id="sample-rois" title="Draw the training boxes of the second stage">
+
+Write `sample_rois(overlap, n, share, limit)`. `overlap` is an array with the best IoU of each proposal. Return two lists of indices, `(with_object, background)`:
+
+- `with_object`: the first indices with an IoU of at least `limit`, but no more than `int(n * share)`;
+- `background`: the first indices with an IoU below `limit`, as many as are needed to have `n` boxes together, or all of them if there are fewer.
+
+Real code draws at random. Here the first ones count, so that the result can be checked.
+
+<Starter>
+
+```python
+import numpy as np
+
+def sample_rois(overlap, n, share, limit):
+    # your code here
+    return [], []
+```
+
+</Starter>
+
+<Tests>
+
+```python
+o = np.array([0.8, 0.1, 0.6, 0.0, 0.7, 0.3, 0.2, 0.55])
+check(lambda: [list(map(int, v)) for v in sample_rois(o, 4, 0.25, 0.5)] == [[0], [1, 3, 5]], "4 boxes, at most 1 with an object")
+check(lambda: [list(map(int, v)) for v in sample_rois(o, 4, 0.5, 0.5)] == [[0, 2], [1, 3]], "4 boxes, at most 2 with an object")
+check(lambda: [list(map(int, v)) for v in sample_rois(o, 4, 0.5, 0.75)] == [[0], [1, 2, 3]], "a stricter limit: background fills the empty place")
+check(lambda: [list(map(int, v)) for v in sample_rois(o, 20, 0.25, 0.5)] == [[0, 2, 4, 7], [1, 3, 5, 6]], "more places than boxes: take what is there")
+```
+
+</Tests>
+
+<Hint>`np.where(overlap >= limit)[0]` gives the indices of the good boxes.</Hint>
+
+<Hint>Cut the good ones first. The number of background boxes is `n` minus the number of good ones that you really took.</Hint>
+
+<Solution>
+
+```python
+import numpy as np
+
+def sample_rois(overlap, n, share, limit):
+    good = np.where(overlap >= limit)[0][:int(n * share)]
+    bad = np.where(overlap < limit)[0][:n - len(good)]
+    return list(good), list(bad)
+```
+
+</Solution>
+
+</Exercise>
+
+## Speed: where the time goes
+
+"Two stages are slow, because the second stage is slow." Check it with real detectors.
+
+<DetectorCostDemo />
+
+<Columns>
+<Column>
+
+**In 2015 there was some truth in it.** With VGG-16, one proposal costs 120 million multiplications. A thousand of them are 37 % of all the work, and the usual 300 are still 15 %.
+
+**With a feature pyramid it is not.** The second stage is about eight times lighter per proposal. With 1,000 proposals it takes only 11 % of the work. The expensive parts are the finest map and the layers that score all places. RetinaNet has no second stage and still needs more work, because its head runs over every place of five maps.
+
+**Masks change it again.** The mask branch costs 481 million multiplications per object. With 100 objects it needs more than three times as much as the second look at 1,000 proposals.
+
+</Column>
+<Column>
+
+**Work is not time.** On two processor cores we measured 1,184 ms for Faster R-CNN with 1,000 proposals, 1,106 ms for RetinaNet and 974 ms for FCOS. The second look is 11 % of the work but 21 % of the time: many small tasks are less efficient than one large one. With 100 proposals Faster R-CNN takes 964 ms, about as long as FCOS.
+
+**The time depends on the picture.** An empty street sends few good proposals, a crowd sends many, and masks are only made for objects that were found. In a one-stage network only NMS depends on the picture. For a fixed budget per frame (lesson 19) a steady time can be worth more than a short average.
+
+**Export is harder.** A one-stage network is one chain of layers with fixed sizes. RoIAlign and a changing number of boxes are supported by ONNX and TensorRT, but not by every small chip.
+
+</Column>
+</Columns>
+
+### How many proposals?
+
+The number of proposals is a dial for speed that a one-stage detector does not have. In our small test, pictures hold up to 10 objects. With 5 proposals the two-stage network reaches an AP of 73 % at an IoU of 0.75, with 10 it is 95 %, and 50 bring nothing more.
+
+Huang and colleagues saw the same with real detectors in 2016: a Faster R-CNN with 50 instead of 300 proposals kept 96 % of its accuracy and ran about three times faster. So count your objects first. [Try it with a simulation](/playground?tab=python#proposal-recall), or [count the work for your own picture size](/playground?tab=python#detector-cost).
+
+<Exercise id="most-proposals" title="How many proposals fit into the budget?">
+
+A detector needs `fixed` milliseconds for everything except the second stage, and `each` milliseconds for one proposal. Write `most_proposals(budget, fixed, each, top)`: the largest whole number of proposals for which the total time is at most `budget`. Never return more than `top` or less than 0.
+
+<Starter>
+
+```python
+def most_proposals(budget, fixed, each, top):
+    # your code here
+    return 0
+```
+
+</Starter>
+
+<Tests>
+
+```python
+check(lambda: most_proposals(33, 25, 0.125, 1000) == 64, "8 ms are left: 64 proposals of 0.125 ms")
+check(lambda: most_proposals(100, 25, 0.125, 300) == 300, "plenty of time: stop at top")
+check(lambda: most_proposals(20, 25, 0.125, 300) == 0, "the budget is too small even without a second stage")
+check(lambda: most_proposals(30, 25, 2, 300) == 2, "2.5 proposals do not exist: round down")
+```
+
+</Tests>
+
+<Hint>The time that is left is `budget - fixed`. How often does `each` fit into it?</Hint>
+
+<Hint>`int(...)` rounds down for positive numbers. Use `min` and `max` for the two limits.</Hint>
+
+<Solution>
+
+```python
+def most_proposals(budget, fixed, each, top):
+    return max(0, min(top, int((budget - fixed) / each)))
+```
+
+</Solution>
+
+</Exercise>
+
+## Accuracy, tested fairly
+
+A second stage makes a network larger. If it wins, is it the second look, or only the extra work? So there is a third network: **one stage with a larger head**, which needs the same number of multiplications as the two-stage network with 20 proposals (12.5 million). Each of the three was trained five times with different random numbers and tested on 600 new pictures.
+
+<FairTestDemo />
+
+<Compare title="Mean AP of five trainings" options={["One stage", "One stage, same work as two", "Two stages"]}
+  rows={[["IoU at least 0.5", "96.0 %", "97.4 %", "97.0 %"], ["IoU at least 0.75", "86.8 %", "91.3 %", "95.4 %"], ["IoU at least 0.9", "53.3 %", "66.1 %", "84.7 %"], ["Small objects, IoU 0.5", "90.4 %", "93.7 %", "93.0 %"], ["Small objects, IoU 0.75", "69.8 %", "78.6 %", "89.7 %"], ["8 to 10 objects, IoU 0.75", "82.5 %", "87.6 %", "93.8 %"], ["Weights", "27,956", "52,792", "60,593"]]}
+  verdict="Finding objects: a tie for the same work. Drawing exact boxes: the second look wins clearly, most of all for small objects." />
+
+<Columns>
+<Column>
+
+**Finding.** At an IoU of 0.5 the one-stage network with the same work is as good as the two-stage one: 97.4 against 97.0. The point that two stages win over the plain one-stage network comes from the extra work, not from the second look.
+
+**Exact boxes.** At 0.9 the picture is different: 84.7 against 66.1, with the same work, and in all five trainings. This gain comes from the second look itself.
+
+**Small objects.** For a box 6 pixels wide, an error of one pixel already costs a lot of IoU. So the exactness of the second stage shows here first.
+
+</Column>
+<Column>
+
+<Callout type="warning" title="What this test cannot tell you">
+
+These are tiny networks and simple shapes, trained by us with one recipe. The test shows a **mechanism**: where a gain comes from. It does not show how large the gain is on photos. Modern YOLOs also use finer maps, better assignment and a distribution for each side, which all make boxes more exact.
+
+</Callout>
+
+</Column>
+</Columns>
+
+Now real detectors, trained on COCO by one team with one toolbox:
+
+<SameToolboxDemo />
+
+<Compare title="torchvision, ResNet-50 with a feature pyramid, 26 epochs" options={["Faster R-CNN (two stages)", "RetinaNet (one stage)", "FCOS (one stage)"]}
+  rows={[["COCO AP", "37.0 %", "36.4 %", "39.2 %"], ["Multiplications", "134 G", "152 G", "128 G"], ["Weights", "41.8 M", "34.0 M", "32.3 M"], ["Version 2: better recipe, changed layers", "46.7 %", "41.5 %", "not published"]]}
+  verdict="With equal chances the two-stage model lies between the two one-stage models. A better recipe with some changed layers moves the numbers more than the number of stages." />
+
+### Is a difference real?
+
+Compare runs with the same random numbers in pairs, as in lesson 43. These are the five trainings from above.
+
+<CodeCell title="paired_test.py">
+
+```python
+import numpy as np
+
+# AP of five trainings each; the same seed stands at the same place
+runs = {
+    "IoU 0.5": ([97.6, 97.4, 97.4, 97.4, 97.0], [97.2, 96.9, 96.9, 96.8, 97.4]),
+    "IoU 0.9": ([66.2, 66.7, 67.2, 66.3, 64.2], [84.6, 84.5, 84.2, 84.9, 85.2]),
+}
+
+for name, (wide, two) in runs.items():
+    d = np.array(two) - np.array(wide)
+    half = 2.776 * d.std(ddof=1) / np.sqrt(len(d))    # 95 % range for 5 runs (t distribution)
+    low, high = d.mean() - half, d.mean() + half
+    answer = "real" if low > 0 or high < 0 else "not proven"
+    print(f"{name}: two stages {d.mean():+.1f} points, 95 % range {low:+.1f} to {high:+.1f}: {answer}")
+```
+
+</CodeCell>
+
+At 0.5 the difference can be chance, because the range contains 0. At 0.9 it cannot. A single training of each network would have shown the same numbers, but not how sure you may be.
+
+## Advantages and disadvantages
+
+The last column says where a line comes from, so you can check it before you cite it.
+
+| | One stage | Two stages | See |
+| --- | --- | --- | --- |
+| **Finding objects** | as good, with equal work | as good | Test, IoU 0.5 |
+| **Exact boxes** | weaker with a plain head | better: each box is looked at again | Test, IoU 0.9 |
+| **Small objects** | need a fine map (P2) or larger pictures | gain from the second look, also need a fine map | Test, size; lesson 22 |
+| **Work** | the same for each picture | grows with the proposals; masks grow with the objects | Section 4 |
+| **Light models** | from 2 to 3 million weights | possible, but larger | Section 5 |
+| **Training** | one loss for all places; needs a good assignment or a focal loss | two sets of losses and settings, balanced by drawing | Section 3 |
+| **Settings** | few | more: proposals, two NMS limits, IoU limits, share | lesson 17 |
+| **Extra answers per object** | from maps for the whole picture | easy: one more branch on the crop (masks, keypoints) | lesson 24 |
+| **Export** | simple | RoIAlign and a changing number of boxes | lesson 19 |
+
+<Cards cols={3}>
+<Card title="Take one stage when" icon="⚡">The camera is live, the chip is small, the time per frame must be steady, or you want one simple file to export.</Card>
+<Card title="Take two stages when" icon="🔎">Exact boxes count more than time, you need masks or other answers per object, or you work offline on large pictures.</Card>
+<Card title="Test both when" icon="⚖️">Your data is unusual or the choice is part of a paper. Use the same backbone, picture size, epochs and data.</Card>
+</Cards>
+
+## The border is disappearing
+
+- **Deformable DETR (2020)** has a version that its authors call two-stage: an encoder proposes boxes at every place, and the best ones start the decoder, which refines them. There is no NMS in between.
+- **RT-DETR (2023)** picks the 300 best places of its encoder as starting points for a decoder. It proposes and looks again, but runs in real time and without NMS.
+- **Modern YOLOs** took over the idea from the other side: they rank the cells of each object in training and let only the best ones learn (lesson 41).
+
+So ask better questions than "how many stages?". How many places are scored? How are the training places chosen? Is a box looked at again, and with which features? Does the time depend on the picture?
+
+## Build a second stage
+
+This adds a second look to any backbone in PyTorch. The box correction uses the same four numbers as in lesson 17.
+
+```python
+import torch
+import torch.nn as nn
+import torch.nn.functional as F
+from torchvision.ops import box_iou, roi_align
+
+class SecondStage(nn.Module):
+    """Boxes in, classes and better boxes out."""
+    def __init__(self, maps=64, classes=3, size=5, stride=8):
+        super().__init__()
+        self.size, self.stride = size, stride
+        self.net = nn.Sequential(nn.Flatten(), nn.Linear(maps * size * size, 128), nn.SiLU())
+        self.cls = nn.Linear(128, classes + 1)      # class 0 is background
+        self.fix = nn.Linear(128, 4)
+        nn.init.zeros_(self.fix.weight); nn.init.zeros_(self.fix.bias)   # start with "no correction"
+
+    def forward(self, features, boxes):             # boxes: one n x 4 tensor per picture
+        crops = roi_align(features, boxes, self.size, 1 / self.stride, sampling_ratio=2, aligned=True)
+        h = self.net(crops)
+        b, t = torch.cat(boxes), self.fix(h) * 0.2
+        size = b[:, 2:] - b[:, :2]
+        centre = (b[:, 2:] + b[:, :2]) / 2 + t[:, :2] * size
+        size = size * t[:, 2:].clamp(-2, 2).exp()
+        return self.cls(h), torch.cat([centre - size / 2, centre + size / 2], 1)
+
+torch.manual_seed(0)
+stage = SecondStage()
+features = torch.randn(1, 64, 12, 12)               # maps of a 96 x 96 picture with stride 8
+truth, label = torch.tensor([[20., 24., 60., 56.]]), torch.tensor([2])
+proposals = torch.tensor([[16., 28., 58., 60.], [22., 20., 66., 50.], [70., 8., 90., 30.], [4., 70., 30., 92.]])
+
+overlap, which = box_iou(proposals, truth).max(1)
+target = torch.where(overlap >= 0.5, label[which], 0)          # what each proposal must say
+opt = torch.optim.Adam(stage.parameters(), 1e-3)
+for step in range(61):
+    scores, boxes = stage(features, [proposals])
+    good = target > 0
+    fit = box_iou(boxes[good], truth)[:, 0]
+    loss = F.cross_entropy(scores, target) + (1 - fit).mean()  # the box loss only counts for real objects
+    opt.zero_grad(); loss.backward(); opt.step()
+    if step % 20 == 0:
+        print(f"step {step:2d}: loss {loss.item():.2f}, IoU of the two good boxes {fit.mean().item():.2f}")
+print("answers:", scores.argmax(1).tolist(), " wanted:", target.tolist())
+```
+
+It learns four boxes by heart, which only shows that the parts fit together. The full experiment of this lesson is in `scripts/train-one-vs-two.py`: three detectors, five seeds, about an hour and a half on two processor cores.
+
+## If this goes into a thesis
+
+<Columns>
+<Column>
+
+**Sentences that hold**
+
+- "With equal work, the second stage improved AP at IoU 0.9 by … points, but not at 0.5."
+- "At equal backbone and schedule, the one-stage model reached … and the two-stage model … ."
+- "Time was measured with batch size 1, with NMS, on … ."
+
+**Sentences to avoid**
+
+- "Two-stage detectors are more accurate." More than which, at which IoU, with which training?
+- "YOLO is faster than Faster R-CNN", with times from two papers and two graphics cards.
+
+</Column>
+<Column>
+
+**A plan for a fair chapter**
+
+1. Choose one backbone, one picture size, one data set and one number of epochs for both.
+2. Train each detector at least three times.
+3. Report AP at 0.5, 0.75 and 0.5 to 0.95, and AP for small, medium and large objects.
+4. Measure the time yourself, for empty and for crowded pictures.
+5. Add a control with equal work, as in this lesson.
+6. Show pictures in which each one fails.
+
+</Column>
+</Columns>
+
+| Question | Paper |
+| --- | --- |
+| Proposals from a network | [Faster R-CNN](https://arxiv.org/abs/1506.01497), Ren and others, 2015 |
+| One toolbox, many settings, fewer proposals | [Speed/accuracy trade-offs for modern convolutional object detectors](https://arxiv.org/abs/1611.10012), Huang and others, 2016 |
+| Why one stage was behind | [Focal Loss for Dense Object Detection](https://arxiv.org/abs/1708.02002), Lin and others, 2017 |
+| Several looks, better boxes | [Cascade R-CNN](https://arxiv.org/abs/1712.00726), Cai and Vasconcelos, 2017 |
+| What really differs in training | [ATSS](https://arxiv.org/abs/1912.02424), Zhang and others, 2019 |
+| Two stages without NMS | [Deformable DETR](https://arxiv.org/abs/2010.04159), Zhu and others, 2020 |
+| Real time with a second look | [DETRs Beat YOLOs on Real-time Object Detection](https://arxiv.org/abs/2304.08069), Zhao and others, 2023 |
+
+The torchvision numbers are stored with its weights and listed in its [training recipes](https://github.com/pytorch/vision/tree/main/references/detection).
+
+<Quiz
+  id="fair-comparison"
+  question="A paper compares its new one-stage model (ResNet-101, 100 epochs) with Faster R-CNN (ResNet-50, 26 epochs) and wins by 4 points. What do you learn about one stage against two?"
+  options={["One stage is better by 4 points", "One stage is better, but by less than 4 points", "Nothing certain, because three things changed at once", "Two stages would win with the same time"]}
+  answer={2}
+  explanation="Backbone, training time and detector all changed. In torchvision, a better recipe and a larger head gave Faster R-CNN 9.7 points more with the same backbone."
+/>
+
+<KeyIdeas>
+
+- One stage: every place gives class and box at once. Two stages: propose places, then look at each one again.
+- With equal work, both find objects equally well in our test. The second look makes boxes more exact.
+- An object without a proposal is lost. The number of proposals is a dial between speed and accuracy.
+- In modern two-stage detectors the second look is a small part of the work, but it makes the time depend on the picture.
+- Imbalance, label assignment and the training recipe can explain more of a published difference than the number of stages.
+- Compare with the same backbone, data and training, several seeds, and a control with equal work.
+
+</KeyIdeas>

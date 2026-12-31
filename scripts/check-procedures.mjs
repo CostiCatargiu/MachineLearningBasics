@@ -12,7 +12,7 @@ const out = path.join(root, "node_modules", ".cache", "check-procedures");
 rmSync(out, { recursive: true, force: true });
 mkdirSync(out, { recursive: true });
 const src = path.join(root, "src", "components");
-const files = [...readdirSync(path.join(src, "playground", "proc")).filter((f) => /^(types|meta|kit|cnn|detection|classify|train|language|generative|yolo|procedures)\.tsx?$/.test(f)).map((f) => path.join(src, "playground", "proc", f)), path.join(src, "diagrams", "palette.ts")];
+const files = [...readdirSync(path.join(src, "playground", "proc")).filter((f) => /^(types|meta|kit|cnn|detection|classify|train|language|generative|yolo|stages|procedures)\.tsx?$/.test(f)).map((f) => path.join(src, "playground", "proc", f)), path.join(src, "diagrams", "palette.ts")];
 for (const f of files) {
   const js = ts.transpileModule(readFileSync(f, "utf8"), { compilerOptions: { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2022, jsx: ts.JsxEmit.ReactJSX } }).outputText;
   writeFileSync(path.join(out, path.basename(f).replace(/\.tsx?$/, ".mjs")), js.replace(/from "(?:\.\.?\/)+(?:diagrams\/)?(\w+)"/g, 'from "./$1.mjs"'));

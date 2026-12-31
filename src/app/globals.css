@@ -2,6 +2,9 @@
 @plugin "@tailwindcss/typography";
 
 /* The theme is set on <html data-theme="dark|light"> before the page paints. */
+/* motion-safe: and motion-reduce: follow the choice on the site (src/lib/motion.ts), not the system directly */
+@custom-variant motion-safe (html:not([data-motion="paused"]) &);
+@custom-variant motion-reduce (html[data-motion="paused"] &);
 @custom-variant dark (&:where([data-theme="dark"], [data-theme="dark"] *));
 @custom-variant light (&:where([data-theme="light"], [data-theme="light"] *));
 
@@ -124,14 +127,19 @@ input[type="range"] {
   }
 }
 
-@media (prefers-reduced-motion: reduce) {
-  .anim-stage svg :where(*) {
-    transition: none;
-  }
-  .diagram-frame svg animate,
-  .diagram-frame svg animateMotion {
-    display: none;
-  }
+/*
+ * Animations paused for the whole site (src/lib/motion.ts). These rules use data-motion and never
+ * prefers-reduced-motion, so the Play button works on a system that asks for less motion.
+ * A diagram that the reader plays by hand has data-playing and moves as usual.
+ */
+html[data-motion="paused"] .diagram-frame:not([data-playing]) .anim-stage svg :where(*) {
+  transition: none;
+}
+html[data-motion="paused"] .diagram-frame:not([data-playing]) svg :is(animate, animateMotion, animateTransform) {
+  display: none;
+}
+html:not([data-motion-ask]) .motion-ask {
+  display: none;
 }
 
 /* Headings jump below the sticky header. */
@@ -415,24 +423,8 @@ article :is(h2, h3) {
   display: none;
 }
 
-@media (prefers-reduced-motion: reduce) {
-  .hero-pulse,
-  .hero-node,
-  .pop-in {
-    animation: none;
-  }
-}
-
-/*
- * "Pause all animations" (data-motion="paused" on <html>, set by the button on animated diagrams):
- * the looping decorations stop too. Animated diagrams and the home preview pause themselves.
- */
-html[data-motion="paused"] :is(.hero-pulse, .hero-node, .home-blink, .home-flow, .anim-progress) {
-  animation-play-state: paused;
-}
-
-html[data-motion="paused"] .diagram-frame svg :is(animate, animateMotion) {
-  display: none;
+html[data-motion="paused"] :is(.hero-pulse, .hero-node, .pop-in) {
+  animation: none;
 }
 
 /* Home page */
@@ -511,17 +503,11 @@ html[data-motion="paused"] .diagram-frame svg :is(animate, animateMotion) {
     grid-column: 1 / -1;
   }
 }
-@media (prefers-reduced-motion: reduce) {
-  .home-anim svg :where(*),
-  .home-anim span {
-    transition: none !important;
-  }
-  .home-scene,
-  .home-blink,
-  .home-rise,
-  .home-flow {
-    animation: none;
-  }
+html[data-motion="paused"] .home-anim:not([data-playing="true"]) :is(svg *, span) {
+  transition: none !important;
+}
+html[data-motion="paused"] :is(.home-scene, .home-blink, .home-rise, .home-flow):not([data-playing="true"] *) {
+  animation: none;
 }
 /*
  * Light theme: SVG text dimmed with opacity 0.35 to 0.5 is readable on the navy panels of the dark

@@ -1,11 +1,12 @@
 // Turns a picture into 384 numbers with the first layers of YOLOX-nano (Megvii, Apache 2.0). The layers are frozen:
 // they were trained on 80 kinds of objects, and here they only describe what a picture looks like.
+import { asset } from "@/lib/site";
 import type { InferenceSession } from "onnxruntime-web";
 import { WASM_URL, download, startRuntime } from "../live/runtime";
 import type { Ort } from "../live/runtime";
 
 export const SIDE = 224;
-export const MODEL_URL = "/models/yolox/yolox_nano_features.onnx";
+export const MODEL_URL = asset("/models/yolox/yolox_nano_features.onnx");
 const MID = 128;
 const DEEP = 256;
 export const N_FEATURES = MID + DEEP;

@@ -206,6 +206,9 @@ export const glossary: GlossaryTerm[] = [
   { id: "weight-decay", term: "Weight decay", definition: "A small pull of every weight towards 0 in each training step. Weights that help nobody fade away, which reduces overfitting and makes filters smooth.", lesson: "overfitting" },
   { id: "ablation", term: "Ablation study", definition: "An experiment that removes or adds one part at a time and keeps the rest the same, to see what that part contributes.", lesson: "yolo-experiments" },
   { id: "occlusion-map", term: "Occlusion map", definition: "A map of what a prediction depends on: cover one piece of the picture after another and record how much the score falls.", lesson: "yolo-features" },
+  { id: "proposal", term: "Proposal (region of interest, RoI)", definition: "A box that may hold an object, without a class. The first stage of a two-stage detector makes proposals, the second one checks and corrects them.", lesson: "one-vs-two-stage" },
+  { id: "cascade-r-cnn", term: "Cascade R-CNN", definition: "A two-stage detector with several second stages in a row. Each one starts from the better boxes of the one before and is trained with a stricter IoU limit.", lesson: "one-vs-two-stage" },
+  { id: "query-selection", term: "Query selection", definition: "In detectors of the DETR family: the best places of the encoder become the starting points of the decoder. It is a relative of the proposals of a two-stage detector.", lesson: "one-vs-two-stage" },
 
   // History
   { id: "perceptron", term: "Perceptron", definition: "Frank Rosenblatt's learning machine from 1958: one artificial neuron with a step activation and a simple rule to adjust its weights.", lesson: "the-neuron" },

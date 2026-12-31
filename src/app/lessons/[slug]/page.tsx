@@ -1,3 +1,4 @@
+import { STATIC_SITE } from "@/lib/site";
 import type { CSSProperties } from "react";
 import type { Metadata } from "next";
 import Link from "next/link";
@@ -178,7 +179,7 @@ async function LessonBody({ params }: { params: PageProps<"/lessons/[slug]">["pa
 
         <div data-hide-in-slides className="mt-16 border-t border-border pt-10">
           {Content && (
-            <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.3fr)]">
+            <div className={STATIC_SITE ? "grid gap-6" : "grid gap-6 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.3fr)]"}>
               <div className="flex flex-col justify-between gap-4 rounded-2xl border border-border bg-panel/60 p-6">
                 <div>
                   <p className="text-xs font-semibold tracking-wider text-foreground/50 uppercase">Finished?</p>
@@ -189,7 +190,7 @@ async function LessonBody({ params }: { params: PageProps<"/lessons/[slug]">["pa
                   <MarkComplete slug={slug} />
                 </div>
               </div>
-              <FeedbackBox lesson={slug} />
+              {!STATIC_SITE && <FeedbackBox lesson={slug} />}
             </div>
           )}
           <nav className="mt-6 grid gap-4 sm:grid-cols-2">

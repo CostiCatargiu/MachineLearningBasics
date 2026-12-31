@@ -225,4 +225,81 @@ for name in ("IoU", "GIoU", "CIoU"):
 plt.xlabel("training step"); plt.ylabel("mean IoU"); plt.legend(); plt.show()
 `,
   },
+  {
+    id: "detector-cost",
+    title: "The work of one stage and two stages",
+    about: "Count the multiplications of Faster R-CNN, RetinaNet and FCOS for any picture size and any number of proposals.",
+    topic: "yolo",
+    level: "intermediate",
+    lesson: "one-vs-two-stage",
+    tryThis: "Set FC = 25088 * 4096 + 4096 * 4096, the second stage of 2015 with VGG-16. With 1,000 proposals it now costs as much as everything else together.",
+    code: String.raw`import numpy as np
+import matplotlib.pyplot as plt
+
+SIDE, CLASSES = 800, 91               # picture side in pixels, classes (with background)
+FC = 256 * 7 * 7 * 1024 + 1024 * 1024 # the two layers of the second stage, for one proposal
+
+def places(strides):                  # how many cells do the maps have together?
+    return sum(int(np.ceil(SIDE / s)) ** 2 for s in strides)
+
+scale = (SIDE / 800) ** 2
+body = 52.1e9 * scale                 # ResNet-50, counted once at 800 x 800
+conv = 256 * 256 * 9                  # one 3 x 3 layer with 256 maps, for one place
+
+fine = places([4, 8, 16, 32, 64])     # Faster R-CNN also uses the finest map
+rest = places([8, 16, 32, 64, 128])
+rpn = fine * (conv + 256 * 15)        # one layer, then 3 scores and 12 box numbers
+retina = rest * (8 * conv + 256 * 9 * (9 * CLASSES + 36))
+fcos = rest * (8 * conv + 256 * 9 * (CLASSES + 5))
+each = FC + 1024 * (CLASSES + 4 * CLASSES)
+
+print(f"{SIDE} x {SIDE} pixels, in billions of multiplications")
+print(f"places: Faster R-CNN {fine:,}, RetinaNet and FCOS {rest:,}")
+print(f"RetinaNet: {(body + 10.2e9 * scale + retina) / 1e9:6.1f}")
+print(f"FCOS:      {(body + 10.2e9 * scale + fcos) / 1e9:6.1f}")
+counts = [10, 50, 100, 300, 1000, 2000]
+total = [body + 36.2e9 * scale + rpn + n * each for n in counts]
+for n, t in zip(counts, total):
+    print(f"Faster R-CNN with {n:5,} proposals: {t / 1e9:6.1f}, second stage {100 * n * each / t:4.1f} %")
+
+plt.plot(counts, np.array(total) / 1e9, "o-", color="tab:purple", label="Faster R-CNN")
+plt.axhline((body + 10.2e9 * scale + retina) / 1e9, color="tab:blue", label="RetinaNet")
+plt.axhline((body + 10.2e9 * scale + fcos) / 1e9, color="tab:green", label="FCOS")
+plt.xlabel("proposals"); plt.ylabel("billions of multiplications"); plt.ylim(0); plt.legend(); plt.show()
+`,
+  },
+  {
+    id: "proposal-recall",
+    title: "How many proposals are enough?",
+    about: "A made-up first stage scores 1,000 places. How many must go on so that no object is lost?",
+    topic: "yolo",
+    level: "beginner",
+    lesson: "one-vs-two-stage",
+    tryThis: "Set OBJECTS = 30, a crowded street. The number of proposals that you need grows with it. Then set SKILL = 1.5, a poor first stage.",
+    code: String.raw`import numpy as np
+import matplotlib.pyplot as plt
+
+OBJECTS, SKILL = 6, 3.0        # objects per picture; how well the first stage scores them
+PLACES, PICTURES = 1000, 400
+rng = np.random.default_rng(0)
+
+counts = [1, 2, 5, 10, 20, 50, 100, 300]
+kept = np.zeros(len(counts))
+for _ in range(PICTURES):
+    score = rng.normal(0, 1, PLACES)
+    score[:OBJECTS] += SKILL                      # the first places hold the objects
+    rank = np.empty(PLACES, int)
+    rank[np.argsort(-score)] = np.arange(PLACES)  # 0: the best score of the picture
+    kept += [(rank[:OBJECTS] < n).mean() for n in counts]
+kept /= PICTURES
+
+print(f"{OBJECTS} objects per picture")
+for n, k in zip(counts, kept):
+    print(f"{n:4d} proposals: {100 * k:5.1f} % of the objects reach the second stage")
+print("The second stage can never find more than that, however good it is.")
+
+plt.plot(counts, 100 * kept, "o-"); plt.xscale("log"); plt.ylim(0, 102)
+plt.xlabel("proposals"); plt.ylabel("% of objects that go on"); plt.show()
+`,
+  },
 ];

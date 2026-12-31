@@ -1,5 +1,6 @@
 "use client";
 
+import { asset } from "@/lib/site";
 import { CopyBlock } from "../detlab/CopyBlock";
 
 /** The loss after some rounds of training; held is empty without kept-back pictures. */
@@ -118,7 +119,7 @@ export function PythonCode() {
       <summary className="cursor-pointer text-sm font-semibold">The same in Python, with your own folders of photos</summary>
       <p className="my-2 text-sm text-foreground/80">
         Download{" "}
-        <a href="/models/yolox/yolox_nano_features.onnx" download className="font-medium text-accent-2 underline-offset-2 hover:underline">
+        <a href={asset("/models/yolox/yolox_nano_features.onnx")} download className="font-medium text-accent-2 underline-offset-2 hover:underline">
           yolox_nano_features.onnx
         </a>{" "}
         (1.6 MB): the first layers of YOLOX-nano by Megvii, Apache License 2.0.

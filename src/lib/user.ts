@@ -1,5 +1,6 @@
 "use client";
 
+import { STATIC_SITE } from "@/lib/site";
 import { useSyncExternalStore } from "react";
 
 export type User = { id: number; email: string; name: string; role: "student" | "teacher" };
@@ -18,6 +19,7 @@ function set(next: State) {
 }
 
 export async function refreshUser() {
+  if (STATIC_SITE) return set({ status: "anonymous", user: null });
   try {
     const res = await fetch("/api/auth/me", { cache: "no-store" });
     const { user } = (await res.json()) as { user: User | null };

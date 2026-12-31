@@ -1,5 +1,6 @@
 "use client";
 
+import { asset } from "@/lib/site";
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { MouseEvent as ReactMouseEvent } from "react";
 import { DemoFrame, Slider, Button } from "./ui";
@@ -112,7 +113,7 @@ export function HogDemo({
   useEffect(() => {
     if (!showLearned) return;
     let alive = true;
-    fetch("/models/mnist-cnn.json")
+    fetch(asset("/models/mnist-cnn.json"))
       .then((r) => {
         if (!r.ok) throw new Error(`HTTP ${r.status}`);
         return r.json() as Promise<ModelJson>;

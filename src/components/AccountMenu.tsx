@@ -1,5 +1,6 @@
 "use client";
 
+import { STATIC_SITE } from "@/lib/site";
 import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
 import { signOut, useUser } from "@/lib/user";
@@ -18,6 +19,14 @@ export function AccountMenu() {
     document.addEventListener("mousedown", close);
     return () => document.removeEventListener("mousedown", close);
   }, [open]);
+
+  if (STATIC_SITE)
+    return (
+      <Link href="/account" className="rounded-lg bg-accent px-3 py-1.5 text-sm font-semibold whitespace-nowrap text-white hover:brightness-110" aria-label="My progress">
+        <span className="hidden sm:inline">My progress</span>
+        <span className="sm:hidden">Progress</span>
+      </Link>
+    );
 
   if (status === "loading") return <span className="h-8 w-8 animate-pulse rounded-full bg-soft-strong" />;
 

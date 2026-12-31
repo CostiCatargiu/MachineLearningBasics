@@ -1,3 +1,4 @@
+import { STATIC_SITE } from "@/lib/site";
 import Link from "next/link";
 import { lessons, modules } from "@/content/lessons";
 
@@ -69,11 +70,13 @@ export function SiteFooter() {
                 My progress
               </Link>
             </li>
-            <li>
-              <Link href="/login" className="hover:text-foreground">
-                Sign in or create a free account
-              </Link>
-            </li>
+            {!STATIC_SITE && (
+              <li>
+                <Link href="/login" className="hover:text-foreground">
+                  Sign in or create a free account
+                </Link>
+              </li>
+            )}
           </ul>
         </div>
       </div>

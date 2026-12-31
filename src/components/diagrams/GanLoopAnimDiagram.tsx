@@ -1,5 +1,6 @@
 "use client";
 
+import { asset } from "@/lib/site";
 import { AnimatedDiagram, type AnimStep } from "./anim/AnimatedDiagram";
 
 const steps: AnimStep[] = [
@@ -53,7 +54,7 @@ export function GanLoopAnimDiagram() {
             <g opacity={on(s >= 1)}>
               <rect x={378} y={180} width={112} height={86} rx={8} fill="#000" stroke={A} strokeWidth={2.5} />
               <svg x={388} y={184} width={92} height={78} viewBox="112 140 28 28" preserveAspectRatio="xMidYMid meet">
-                <image href="/images/gan-digits.png" width={280} height={168} />
+                <image href={asset("/images/gan-digits.png")} width={280} height={168} />
               </svg>
               <text x={434} y={288} textAnchor="middle" fill="currentColor">
                 fake

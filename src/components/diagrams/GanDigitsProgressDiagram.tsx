@@ -1,3 +1,4 @@
+import { asset } from "@/lib/site";
 import { DiagramFrame } from "../content/Layout";
 
 const ROWS = ["0", "50", "200", "780", "3,120", "9,360"];
@@ -14,7 +15,7 @@ export function GanDigitsProgressDiagram() {
             {r}
           </text>
         ))}
-        <image href="/images/gan-digits.png" x={150} y={34} width={800} height={480} style={{ imageRendering: "pixelated" }} />
+        <image href={asset("/images/gan-digits.png")} x={150} y={34} width={800} height={480} style={{ imageRendering: "pixelated" }} />
       </svg>
     </DiagramFrame>
   );

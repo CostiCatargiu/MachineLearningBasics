@@ -1,3 +1,4 @@
+import { pageHref } from "@/lib/site";
 import type { ReactNode } from "react";
 import { getTerm } from "@/content/glossary";
 
@@ -8,7 +9,7 @@ export function Term({ id, children }: { id: string; children?: ReactNode }) {
   return (
     <span className="group/term relative inline-block">
       <a
-        href={`/glossary#${t.id}`}
+        href={pageHref(`/glossary#${t.id}`)}
         className="cursor-help !text-inherit !no-underline decoration-accent-2/70 decoration-dotted underline-offset-4 [text-decoration-line:underline]"
       >
         {children ?? t.term}

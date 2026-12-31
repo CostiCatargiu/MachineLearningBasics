@@ -42,6 +42,7 @@ import YoloBlocks from "./lessons/yolo-blocks.mdx";
 import YoloTraining from "./lessons/yolo-training.mdx";
 import YoloFeatures from "./lessons/yolo-features.mdx";
 import YoloExperiments from "./lessons/yolo-experiments.mdx";
+import OneVsTwoStage from "./lessons/one-vs-two-stage.mdx";
 
 // Static imports keep every lesson's interactive components in the page's module graph.
 // When you add a lesson, import its .mdx file here too.
@@ -89,4 +90,5 @@ export const lessonContent: Record<string, ComponentType | undefined> = {
   "yolo-training": YoloTraining,
   "yolo-features": YoloFeatures,
   "yolo-experiments": YoloExperiments,
+  "one-vs-two-stage": OneVsTwoStage,
 };

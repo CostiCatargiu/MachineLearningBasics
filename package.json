@@ -11,6 +11,8 @@
     "prebuild": "node --no-warnings scripts/build-notebooks.mjs && node scripts/check-gallery.mjs && node scripts/check-guides.mjs && node scripts/copy-ort.mjs",
     "build": "next build",
     "start": "next start",
+    "build:pages": "node scripts/build-pages.mjs",
+    "preview:pages": "node scripts/preview-pages.mjs",
     "lint": "eslint"
   },
   "dependencies": {

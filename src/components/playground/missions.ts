@@ -1088,6 +1088,24 @@ const ALL: Mission[] = [
       why: "IoU is 0 for them, and also after any small move. A flat loss gives no direction.",
     },
   },
+  {
+    id: "two-lost-objects",
+    title: "Where did the second stage lose the objects?",
+    lesson: "one-vs-two-stage",
+    anchor: "how-many-proposals",
+    tab: "python",
+    example: "proposal-recall",
+    level: "starter",
+    minutes: 4,
+    steps: ["Press Run and read the line for 50 proposals.", "Set OBJECTS to 30 in the fourth line and run again.", "Set OBJECTS back to 6 and SKILL to 1.5."],
+    lookFor: "With 6 objects, 50 proposals let 91 % of them through. With 30 objects it is 85 %, and with a poor first stage only 45 %.",
+    check: {
+      question: "A two-stage detector misses many people in a crowd. All boxes that it does give are right. What do you check first?",
+      options: ["Whether the missed people had a proposal at all", "Whether the second stage has enough layers", "Whether the final score threshold is too low"],
+      answer: 0,
+      why: "An object without a proposal cannot come back. Raise the number of proposals, or improve the first stage, before you touch the second one.",
+    },
+  },
 ];
 
 const exampleIds = new Set(examples.map((e) => e.id));

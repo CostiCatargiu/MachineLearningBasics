@@ -1,5 +1,6 @@
 "use client";
 
+import { asset } from "@/lib/site";
 import { useSyncExternalStore } from "react";
 
 export type Phase = "idle" | "runtime" | "packages" | "ready" | "error";
@@ -98,7 +99,7 @@ function onDownload(file: string, loaded: number, done: boolean) {
 
 function getWorker() {
   if (worker) return worker;
-  worker = new Worker("/pyodide-worker.mjs", { type: "module" });
+  worker = new Worker(asset("/pyodide-worker.mjs"), { type: "module" });
   worker.onerror = (e) => {
     const msg = `Python could not start${e.message ? `: ${e.message}` : "."} Check your internet connection and reload the page.`;
     onStage("error", msg);

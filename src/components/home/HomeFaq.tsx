@@ -1,3 +1,4 @@
+import { STATIC_SITE } from "@/lib/site";
 import { lessons } from "@/content/lessons";
 import { SectionHeading } from "./SectionHeading";
 
@@ -12,8 +13,15 @@ export function HomeFaq() {
       q: "How long does it take?",
       a: `A lesson takes ${Math.min(...minutes)} to ${Math.max(...minutes)} minutes, about ${total} hours for the whole course. Go at your own pace.`,
     },
-    { q: "Why create an account?", a: "To keep your progress, quiz answers and exercise scores on every device. It is optional." },
-    { q: "Can I use it to teach?", a: "Yes. Present mode turns any lesson into slides, and a dashboard shows the progress of learners who sign in." },
+    STATIC_SITE
+      ? { q: "Where is my progress saved?", a: "In this browser, on this device. Nothing is sent anywhere. If you clear the data of this site, it is gone." }
+      : { q: "Why create an account?", a: "To keep your progress, quiz answers and exercise scores on every device. It is optional." },
+    {
+      q: "Can I use it to teach?",
+      a: STATIC_SITE
+        ? "Yes. Present mode turns any lesson into slides, and every demo runs in the browser of your students."
+        : "Yes. Present mode turns any lesson into slides, and a dashboard shows the progress of learners who sign in.",
+    },
   ];
 
   return (

@@ -1,5 +1,6 @@
 "use client";
 
+import { asset } from "@/lib/site";
 import Link from "next/link";
 import type { ReactNode, RefObject } from "react";
 import { lessonNumber } from "@/content/lessons";
@@ -85,7 +86,7 @@ export function TeachingStrip({ model, nums, previewRef }: { model: StripModel; 
       <p className="mt-3 text-xs text-foreground/75">
         YOLOX (Megvii, 2021) is an anchor-free YOLO: each cell predicts its box directly, with no anchor shapes to tune, and a decoupled head keeps the class scores and the box in separate
         branches. The three models offered here (nano, tiny and s) are released under the{" "}
-        <a href="/models/yolox/LICENSE" className="text-accent-2 underline-offset-2 hover:underline">
+        <a href={asset("/models/yolox/LICENSE")} className="text-accent-2 underline-offset-2 hover:underline">
           Apache 2.0 licence
         </a>
         .
