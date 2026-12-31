@@ -9,7 +9,7 @@ import type { Lib, Stage, Task } from "./toolbox/cvLibraries";
 function LibCard({ lib, open, onToggle }: { lib: Lib; open: boolean; onToggle: () => void }) {
   return (
     <div className="flex min-w-0 flex-col rounded-xl border border-border bg-panel p-4">
-      <div className="flex items-start justify-between gap-2">
+      <div className="flex items-start justify-between gap-2 flex-wrap">
         <h5 className="leading-tight font-semibold">{lib.name}</h5>
         <span
           className={`shrink-0 rounded px-1.5 py-0.5 text-[10px] font-semibold uppercase ${
@@ -119,10 +119,12 @@ export function CvStackExplorer() {
             Nothing matches. Most deep learning libraries need a real Python install or Colab; switch off the browser filter or pick another stage.
           </p>
         ) : (
-          <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
+          <div className="@container">
+            <div className="grid gap-3 @xl:grid-cols-2 @4xl:grid-cols-3">
             {shown.map((l) => (
               <LibCard key={l.id} lib={l} open={!!open[l.id]} onToggle={() => setOpen((o) => ({ ...o, [l.id]: !o[l.id] }))} />
             ))}
+            </div>
           </div>
         )}
         <p className="text-xs text-foreground/50">

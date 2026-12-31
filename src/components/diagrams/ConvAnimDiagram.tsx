@@ -54,6 +54,7 @@ export function ConvAnimDiagram() {
   const oY = inY + C;
   return (
     <AnimatedDiagram
+      phoneScroll
       title="The window slides over the image"
       steps={steps}
       ariaLabel="Animation: a 3 by 3 vertical-edge kernel slides over a 6 by 6 image, one pixel at a time. At each of the 16 positions it multiplies and adds the 9 overlapping numbers and writes the sum into the 4 by 4 feature map. The largest values appear where the image changes from dark to bright."

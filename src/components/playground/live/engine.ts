@@ -3,11 +3,8 @@
 import type * as OrtTypes from "onnxruntime-web";
 import { decode, positionsFor } from "./postprocess";
 import type { Cand } from "./postprocess";
-
-type Ort = typeof OrtTypes;
-
-export const RUNTIME_URL = "/ort/ort.wasm.bundle.min.mjs";
-export const WASM_URL = "/ort/ort-wasm-simd-threaded.wasm";
+import { WASM_URL, download, startRuntime } from "./runtime";
+import type { Ort } from "./runtime";
 
 export type Progress = { stage: "download" | "start"; loaded: number; total: number };
 export type Loaded = {
@@ -33,30 +30,6 @@ let loading: { url: string; promise: Promise<Loaded> } | null = null;
 /** The frame being processed, so a model is never released in the middle of a run. */
 let running: Promise<unknown> = Promise.resolve();
 
-/** Downloads a file and reports the bytes received so far. */
-async function download(url: string, onBytes: (loaded: number, total: number) => void): Promise<Uint8Array> {
-  const res = await fetch(url);
-  if (!res.ok || !res.body) throw new Error(`Could not download ${url} (HTTP ${res.status})`);
-  const total = Number(res.headers.get("content-length")) || 0;
-  const reader = res.body.getReader();
-  const parts: Uint8Array[] = [];
-  let loaded = 0;
-  for (;;) {
-    const { done, value } = await reader.read();
-    if (done) break;
-    parts.push(value);
-    loaded += value.length;
-    onBytes(loaded, total);
-  }
-  const all = new Uint8Array(loaded);
-  let at = 0;
-  for (const p of parts) {
-    all.set(p, at);
-    at += p.length;
-  }
-  return all;
-}
-
 const dims = (m: OrtTypes.InferenceSession.ValueMetadata) => (m.isTensor ? m.shape.map((d) => (typeof d === "number" ? d : -1)) : []);
 
 async function start(url: string, hint: number, onProgress: (p: Progress) => void): Promise<Loaded> {
@@ -75,16 +48,7 @@ async function start(url: string, hint: number, onProgress: (p: Progress) => voi
   wasmBytes = wasm;
   onProgress({ stage: "start", loaded: fresh + model.length, total: fresh + model.length });
 
-  if (!ort) {
-    const origin = self.location.origin;
-    const mod = (await import(/* webpackIgnore: true */ /* turbopackIgnore: true */ origin + RUNTIME_URL)) as Ort;
-    // one thread: several threads need cross-origin isolation (COOP and COEP headers), which this site does not set
-    mod.env.wasm.numThreads = 1;
-    mod.env.wasm.proxy = false;
-    mod.env.wasm.wasmPaths = `${origin}/ort/`;
-    mod.env.wasm.wasmBinary = wasm;
-    ort = mod;
-  }
+  ort ??= await startRuntime(wasm);
   // free the previous model before the next one takes its memory, after its last frame is done
   const old = session;
   session = null;

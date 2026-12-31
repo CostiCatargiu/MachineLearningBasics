@@ -4,6 +4,8 @@ import { notFound } from "next/navigation";
 import { Suspense } from "react";
 import { getModule, lessonsOf, modules } from "@/content/lessons";
 import { moduleTests } from "@/content/moduleTests";
+import { PageGuide } from "@/components/guide/PageGuide";
+import { PAGE_GUIDES } from "@/content/pageGuides";
 import { ModuleTest } from "@/components/tests/ModuleTest";
 
 export function generateStaticParams() {
@@ -42,9 +44,9 @@ async function TestBody({ params }: { params: PageProps<"/lessons/module/[module
       </p>
       <h1 className="mt-1 text-3xl font-bold tracking-tight md:text-4xl">{m.title}</h1>
       <p className="mt-3 text-foreground/70">
-        One question or more on each lesson of the module. Pick an answer for every question, then press the button at the bottom
-        to see your score, the right answers and a link to the part of the lesson that explains each one. Your best score is saved.
+        One question or more on each lesson of the module. Your best score is saved.
       </p>
+      <PageGuide id="test" what="this test" {...PAGE_GUIDES.test} className="mt-5" />
       <ModuleTest moduleId={moduleId} color={m.color} />
     </>
   );

@@ -1,0 +1,269 @@
+In lesson 13 you saw filters that people designed, such as Sobel and HOG. A YOLO has none of them. It starts with random numbers, and in the end its first layer looks for edges anyway. Who told it to?
+
+Nobody did. This lesson shows features at the moment they appear, asks single features what they learned, and maps which parts of a photo a real YOLO needs.
+
+## From noise to edges
+
+The network of this lesson finds circles, squares and triangles in small colour pictures. It has 27,956 weights and was trained for 6,000 steps. Seven times during the training, its weights were saved.
+
+<YoloFilterGrowthDiagram />
+
+<Columns>
+<Column>
+
+**Why do filters change at all?** Every weight gets a small push in each step, in the direction that would have made the boxes and classes a little better. A filter that happens to react to a border by chance helps the layers behind it. So it is pushed to react more.
+
+**Why edges?** An object of any colour on a background of any colour has one thing in common with all others: its border. A network with few filters cannot waste them on single colours.
+
+</Column>
+<Column>
+
+**Why do they look smooth?** Random weights that help nobody only cost. A small penalty on all weights, called <Term id="weight-decay">weight decay</Term>, lets them fade away.
+
+The table on the right of the picture tells the second half of the story. At step 100, the filters still look like noise, and the network finds nothing. At step 300 they begin to have sides, and it finds most shapes.
+
+</Column>
+</Columns>
+
+<FeatureBirthDemo />
+
+<Callout type="exercise" title="Experiments" wide>
+
+1. Play the training and watch one filter. At which step can you say what it looks for?
+2. After 6,000 steps, make a shape much smaller than 9 pixels or larger than 30. The training never showed such sizes. What happens?
+3. Put two shapes on top of each other. Which one is found?
+4. Compare layer 1 and layer 4. In which one can you still see the shapes?
+
+</Callout>
+
+You can see the same effect with a single filter. This program starts with noise and learns to answer one question: does an object begin here, dark on the left and bright on the right?
+
+<CodeCell title="filter_from_noise.py">
+
+```python
+import numpy as np
+
+rng = np.random.default_rng(0)
+S = 7
+
+def patch():                        # one in four shows the left border of an object
+    img = rng.normal(0, 0.3, (S, S))
+    kind = rng.integers(4)          # 0: left border, 1: right border, 2: top, 3: nothing
+    k = rng.integers(2, 6)
+    if kind == 0: img[:, k:] += 1
+    if kind == 1: img[:, :k] += 1
+    if kind == 2: img[k:, :] += 1
+    return img, float(kind == 0)
+
+def show(w, title):
+    print(title)
+    for row in w / abs(w).max():
+        print("  ", " ".join("##" if v > 0.35 else "++" if v > 0.1 else "--" if v < -0.35 else ". " if v < -0.1 else "  " for v in row))
+
+w, b = rng.normal(0, 0.3, (S, S)), 0.0
+show(w, "the filter at the start")
+for step in range(3000):
+    x, y = zip(*[patch() for _ in range(32)])
+    x, y = np.array(x), np.array(y)
+    p = 1 / (1 + np.exp(-((x * w).sum((1, 2)) + b)))
+    w -= 0.1 * (((p - y)[:, None, None] * x).mean(0) + 0.01 * w)     # 0.01: weight decay
+    b -= 0.1 * (p - y).mean()
+show(w, "after 3,000 steps")
+test = [patch() for _ in range(2000)]
+right = np.mean([((x * w).sum() + b > 0) == (y > 0.5) for x, y in test])
+print(f"right on new patches: {100 * right:.0f} %")
+```
+
+</CodeCell>
+
+`##` and `++` are positive weights, `--` and `. ` negative ones. The learned filter is positive on the right and mostly negative on the left: a cousin of the Sobel filter, found by gradient descent.
+
+<InShort>Nobody programs the features. The labels and the loss make useful filters stronger, and useless weights fade away.</InShort>
+
+## What did this feature learn?
+
+Filters of the first layer can be read like small pictures. Deeper ones cannot, because they look at other maps and not at pixels. Two experiments help:
+
+<Columns>
+<Column>
+
+**Look for what excites it.** Show the network many pictures and collect the pieces with the strongest answer. If they all show the same thing, you have found out what the feature looks for. Zeiler and Fergus made such picture sheets famous in 2014.
+
+</Column>
+<Column>
+
+**Switch it off.** Replace its map by a constant and test again. If the results fall, the network needed it. This is an <Term id="ablation">ablation</Term>, the most common experiment in papers about detectors.
+
+</Column>
+</Columns>
+
+<FeatureHuntDemo />
+
+<Compare title="Layer 3, tested on 60 new pictures" options={["All features", "Without the 6 circle specialists", "Without the 7 square specialists", "Without the 8 triangle specialists"]}
+  rows={[["Circles found (of 38)", "38", "35", "38", "38"], ["Squares found (of 56)", "55", "54", "54", "56"], ["Triangles found (of 58)", "56", "55", "56", "23"], ["Wrong boxes", "2", "27", "24", "38"]]}
+  verdict="Only triangles really depend on their specialists. Circles and squares are still found, but with many more wrong boxes." />
+
+<Columns>
+<Column>
+
+Two lessons for real networks:
+
+- **Work is shared.** A single feature can almost always be removed. Damage only shows when a whole group is gone.
+- **A name is a guess.** We called these features "specialists" because of nine pictures. The test shows that the name says little about what happens without them.
+
+</Column>
+<Column>
+
+<Callout type="info" title="From pictures to numbers">
+
+Looking at nine pieces is quick but subjective. Network Dissection (Bau and colleagues, 2017) measures it: it compares each map with thousands of hand-drawn masks of objects, parts, materials and colours, and counts how well they overlap.
+
+</Callout>
+
+</Column>
+</Columns>
+
+<Exercise id="strongest-places" title="Find the strongest places">
+
+Write `strongest(maps, k)`. `maps` is an array of shape `(pictures, rows, columns)`: one feature's map for each picture. For each picture take only its strongest cell. Return a list with the `k` strongest of them, as tuples `(picture, row, column)`, the strongest first.
+
+<Starter>
+
+```python
+import numpy as np
+
+def strongest(maps, k):
+    # your code here
+    return []
+```
+
+</Starter>
+
+<Tests>
+
+```python
+_m = np.zeros((4, 3, 3)); _m[0, 1, 2] = 5; _m[1, 0, 0] = 9; _m[1, 0, 1] = 8; _m[2, 2, 2] = 1; _m[3, 2, 0] = 7
+check(lambda: [tuple(int(v) for v in t) for t in strongest(_m, 1)] == [(1, 0, 0)], "the single strongest place")
+check(lambda: [tuple(int(v) for v in t) for t in strongest(_m, 3)] == [(1, 0, 0), (3, 2, 0), (0, 1, 2)], "one place for each picture, not two of picture 1")
+check(lambda: len(strongest(_m, 4)) == 4, "k = 4 returns four places")
+```
+
+</Tests>
+
+<Hint>`m.argmax()` counts through the flattened map; `np.unravel_index(i, m.shape)` turns that number back into row and column.</Hint>
+
+<Solution>
+
+```python
+import numpy as np
+
+def strongest(maps, k):
+    best = []
+    for p, m in enumerate(maps):
+        r, c = np.unravel_index(m.argmax(), m.shape)
+        best.append((m[r, c], p, r, c))
+    best.sort(reverse=True)
+    return [(p, r, c) for _, p, r, c in best[:k]]
+```
+
+</Solution>
+
+</Exercise>
+
+## What a real YOLO needs to see
+
+For a real network, you can ask the question from the outside, without opening it. Cover a piece of the photo, run the network again, and see how much the score falls. Do this for every place, and you get a map of what the detection depends on. This is called <Term id="occlusion-map">occlusion</Term>, also from the paper by Zeiler and Fergus.
+
+<YoloLookDemo />
+
+<Columns>
+<Column>
+
+**How to read it.** Bright places matter. If they lie on the object, the network looks at the right thing. If they lie beside it, it uses the surroundings: a boat is found because of the water, a tie because of the shirt.
+
+This is how people find shortcuts, for example a detector for weapons that in truth reacts to hands.
+
+</Column>
+<Column>
+
+<Callout type="warning" title="Three traps">
+
+- The grey square is itself something new in the photo, with edges of its own.
+- A small cover may miss everything, because the rest of the object is enough. Try two sizes.
+- One photo proves nothing. Average over many before you write a sentence about "the model".
+
+</Callout>
+
+</Column>
+</Columns>
+
+<Exercise id="occlusion-exercise" title="Build an occlusion map">
+
+Write `occlusion_map(score, img, size)`. `score` is a function that takes a picture and returns a number. Cut the picture into squares of `size × size`. For each square, set these pixels to 0.5 in a **copy** of the picture and compute how much the score falls compared with the original. Return an array with one drop per square.
+
+<Starter>
+
+```python
+import numpy as np
+
+def occlusion_map(score, img, size):
+    rows, cols = img.shape[0] // size, img.shape[1] // size
+    drop = np.zeros((rows, cols))
+    # your code here
+    return drop
+```
+
+</Starter>
+
+<Tests>
+
+```python
+_img = np.zeros((8, 8)); _img[2:4, 4:6] = 1
+_score = lambda x: x[2:4, 4:6].mean()
+check(lambda: close(occlusion_map(_score, _img, 2), np.where(np.arange(16).reshape(4, 4) == 6, 0.5, 0)), "only the square with the bright spot matters")
+check(lambda: occlusion_map(_score, _img, 4).argmax() == 1, "with larger squares it is the one at the top right")
+check(lambda: (occlusion_map(_score, _img, 2) is not None) and _img[2, 4] == 1, "the original picture must stay as it was")
+```
+
+</Tests>
+
+<Hint>`copy = img.copy()` and then `copy[r*size:(r+1)*size, c*size:(c+1)*size] = 0.5`.</Hint>
+
+<Solution>
+
+```python
+import numpy as np
+
+def occlusion_map(score, img, size):
+    rows, cols = img.shape[0] // size, img.shape[1] // size
+    drop = np.zeros((rows, cols))
+    base = score(img)
+    for r in range(rows):
+        for c in range(cols):
+            copy = img.copy()
+            copy[r * size:(r + 1) * size, c * size:(c + 1) * size] = 0.5
+            drop[r, c] = base - score(copy)
+    return drop
+```
+
+</Solution>
+
+</Exercise>
+
+<Quiz
+  id="yolo-shortcut"
+  question="Your detector finds forklifts in a warehouse with high scores. The occlusion map is dark on the forklift and bright on the yellow lines on the floor. What does this suggest?"
+  options={["The detector works perfectly", "It has learned to recognise the floor of this warehouse, and may fail elsewhere", "The map is wrong, because the boxes are right", "The score threshold is too low"]}
+  answer={1}
+  explanation="The detection depends on the lines, not on the vehicle. In another building without yellow lines it may find nothing. Test it there, and add training pictures with other floors."
+/>
+
+<KeyIdeas>
+
+- Features are not programmed. They grow out of random numbers, because the loss makes useful filters stronger.
+- First-layer filters become edges and colour borders. Deeper features react to parts and shapes.
+- To learn what a feature does, search what excites it, then switch it off and test.
+- Networks share work. One missing feature rarely hurts, a missing group can.
+- Occlusion shows which parts of a photo a detection depends on, and can reveal shortcuts.
+
+</KeyIdeas>

@@ -4,11 +4,12 @@ import { Quiz } from "@/components/content/Quiz";
 import { Tex } from "@/components/content/Tex";
 import { Term } from "@/components/content/Term";
 import { Step, Steps } from "@/components/content/Steps";
-import { Card, Cards, Column, Columns, KeyIdeas } from "@/components/content/Layout";
+import { Card, Cards, Column, Columns, KeyIdeas, Reference, TableFrame } from "@/components/content/Layout";
 import { UseCase, UseCases } from "@/components/content/UseCases";
 import { Analogy, Compare, InShort } from "@/components/content/Explain";
 import { CodeBlock } from "@/components/content/CodeBlock";
 import * as Diagrams from "@/components/diagrams";
+import { withGuides } from "@/components/guide/withGuides";
 import { CodeCell } from "@/components/python/CodeCell";
 import { Exercise, Hint, Solution, Starter, Tests } from "@/components/exercises/Exercise";
 import { NeuronPlayground } from "@/components/demos/NeuronPlayground";
@@ -77,35 +78,27 @@ import { PromptSegmentDemo } from "@/components/demos/PromptSegmentDemo";
 import { MaskMetricsDemo } from "@/components/demos/MaskMetricsDemo";
 import { ClipMatchDemo } from "@/components/demos/ClipMatchDemo";
 import { OpenVocabDetectDemo } from "@/components/demos/OpenVocabDetectDemo";
+import { TinyTransformerDemo } from "@/components/demos/TinyTransformerDemo";
+import { PatchTokensDemo } from "@/components/demos/PatchTokensDemo";
+import { VitDigitDemo } from "@/components/demos/VitDigitDemo";
+import { GanPlayground } from "@/components/demos/GanPlayground";
+import { DigitGeneratorDemo } from "@/components/demos/DigitGeneratorDemo";
+import { DiffusionDemo } from "@/components/demos/DiffusionDemo";
+import { YoloXrayDemo } from "@/components/demos/YoloXrayDemo";
+import { YoloCellDemo } from "@/components/demos/YoloCellDemo";
+import { YoloFunnelDemo } from "@/components/demos/YoloFunnelDemo";
+import { YoloBlocksDemo } from "@/components/demos/YoloBlocksDemo";
+import { YoloAnatomyDemo } from "@/components/demos/YoloAnatomyDemo";
+import { MiniYoloTrainDemo } from "@/components/demos/MiniYoloTrainDemo";
+import { BoxLossDemo } from "@/components/demos/BoxLossDemo";
+import { DflDemo } from "@/components/demos/DflDemo";
+import { FeatureBirthDemo } from "@/components/demos/FeatureBirthDemo";
+import { FeatureHuntDemo } from "@/components/demos/FeatureHuntDemo";
+import { YoloLookDemo } from "@/components/demos/YoloLookDemo";
+import { YoloStressDemo } from "@/components/demos/YoloStressDemo";
 
-// Every component listed here can be used in any lesson .mdx file without importing it.
-const components = {
-  Callout,
-  ColabButton,
-  Figure,
-  YouTube,
-  Quiz,
-  Tex,
-  Term,
-  Steps,
-  Step,
-  Cards,
-  Card,
-  Columns,
-  Column,
-  KeyIdeas,
-  UseCases,
-  UseCase,
-  Analogy,
-  Compare,
-  InShort,
-  ...Diagrams,
-  CodeCell,
-  Exercise,
-  Starter,
-  Tests,
-  Hint,
-  Solution,
+// The interactive demos. Each gets its guide from src/content/demoGuides.ts.
+const demos = {
   NeuronPlayground,
   ActivationExplorer,
   GradientDescent,
@@ -172,9 +165,60 @@ const components = {
   MaskMetricsDemo,
   ClipMatchDemo,
   OpenVocabDetectDemo,
+  TinyTransformerDemo,
+  PatchTokensDemo,
+  VitDigitDemo,
+  GanPlayground,
+  DigitGeneratorDemo,
+  DiffusionDemo,
+  YoloXrayDemo,
+  YoloCellDemo,
+  YoloFunnelDemo,
+  YoloBlocksDemo,
+  YoloAnatomyDemo,
+  MiniYoloTrainDemo,
+  BoxLossDemo,
+  DflDemo,
+  FeatureBirthDemo,
+  FeatureHuntDemo,
+  YoloLookDemo,
+  YoloStressDemo,
+};
+
+// Every component listed here can be used in any lesson .mdx file without importing it.
+const components = {
+  Callout,
+  ColabButton,
+  Figure,
+  YouTube,
+  Quiz,
+  Tex,
+  Term,
+  Steps,
+  Step,
+  Cards,
+  Card,
+  Columns,
+  Column,
+  KeyIdeas,
+  Reference,
+  UseCases,
+  UseCase,
+  Analogy,
+  Compare,
+  InShort,
+  ...Diagrams,
+  CodeCell,
+  Exercise,
+  Starter,
+  Tests,
+  Hint,
+  Solution,
+  ...withGuides(demos),
   a: ({ href = "", ...props }) =>
     href.startsWith("http") ? <a href={href} target="_blank" rel="noopener noreferrer" {...props} /> : <a href={href} {...props} />,
   pre: CodeBlock,
+  table: TableFrame,
 } satisfies MDXComponents;
 
 export function useMDXComponents(): MDXComponents {

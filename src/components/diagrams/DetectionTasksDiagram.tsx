@@ -64,7 +64,7 @@ export function DetectionTasksDiagram() {
     <DiagramFrame caption="One scene, four tasks. Each step to the right says more about where the objects are.">
       <svg
         viewBox="0 0 1200 292"
-        className="h-auto w-full min-w-[760px]"
+        className="h-auto w-full max-sm:min-w-[760px]!"
         role="img"
         aria-label="The same street scene with a car and a person, four ways. Classification gives one label, car. Localization draws one box around the car. Object detection draws a box with a class and a score for each object: car 0.94 and person 0.88. Segmentation colours the pixels of the car and of the person as separate masks."
         fontSize={14}

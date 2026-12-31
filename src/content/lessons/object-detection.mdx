@@ -380,6 +380,10 @@ Deep-learning detectors fix this in two ways, and both come back in the next les
 <Card title="Fixed starting boxes" icon="⚓">Instead of trying every window, put a small fixed set of boxes, called <Term id="anchor-box">anchor boxes</Term>, at each position of the feature map. The network learns to say which anchors contain an object and how to shift and stretch them onto it.</Card>
 </Cards>
 
+The animation counts the windows first, then shows the single pass that replaces them.
+
+<SlidingWindowAnimDiagram />
+
 <Columns>
 <Column>
 
@@ -722,7 +726,13 @@ Which family fits which product is the topic of lesson 19, One-stage or two-stag
 
 ## How detectors are scored
 
-A detector is tested on images with ground-truth boxes. Each predicted box is matched to a ground-truth box of the same class with IoU at least 0.5. A matched prediction is a true positive, an unmatched prediction is a false positive (including a second box on an object that is already matched), and an object without a match is a false negative. From these counts you get <Term id="precision">precision</Term> and <Term id="recall">recall</Term>, as in lesson 15, Measuring a model: precision, recall and F1.
+A detector is tested on images with ground-truth boxes. Each predicted box is matched to a ground-truth box of the same class with IoU at least 0.5:
+
+- a matched prediction is a **true positive**;
+- an unmatched prediction is a **false positive**, including a second box on an object that is already matched;
+- an object without a match is a **false negative**.
+
+From these counts you get <Term id="precision">precision</Term> and <Term id="recall">recall</Term>, as in lesson 15, Measuring a model.
 
 <Columns>
 <Column>

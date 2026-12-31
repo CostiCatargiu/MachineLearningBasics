@@ -26,7 +26,7 @@ export function ChartFrame({
 }) {
   return (
     <figure aria-labelledby={id} className={`flex min-w-0 flex-col rounded-2xl border border-border bg-panel/50 p-4 sm:p-6 ${className}`}>
-      <h3 id={id} className="text-lg leading-snug font-semibold text-balance">
+      <h3 id={id} className="scroll-mt-32 text-lg leading-snug font-semibold text-balance">
         {title}
       </h3>
       {takeaway && (

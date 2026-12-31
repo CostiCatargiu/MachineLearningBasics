@@ -7,6 +7,8 @@ export type Lesson = {
   tags: string[];
   emoji: string;
   module: string;
+  /** The lesson it builds on, when that is not the one before it. */
+  buildsOn?: string;
   /** Position in the course, starting at 1. Computed from the order below. */
   week: number;
 };
@@ -45,6 +47,18 @@ export const modules: Module[] = [
     title: "Tools and libraries",
     summary: "The libraries behind real projects: NumPy and scikit-learn, PyTorch, TensorFlow and Keras, OpenCV, the computer vision toolkit, and the datasets everything is trained on.",
     color: "#60a5fa",
+  },
+  {
+    id: "generative",
+    title: "Transformers and generative models",
+    summary: "Inside a transformer, transformers that see, and networks that create: GANs, conditional generators and diffusion.",
+    color: "#e879f9",
+  },
+  {
+    id: "yolo",
+    title: "Inside YOLO",
+    summary: "A real YOLO, opened up: one pass from pixels to boxes, its building blocks, how it learns, the features nobody programmed, and experiments for a thesis or a project.",
+    color: "#a3e635",
   },
 ];
 
@@ -150,6 +164,7 @@ const course: Omit<Lesson, "week">[] = [
     level: "Beginner",
     tags: ["generalization", "regularization", "interactive"],
     emoji: "🎭",
+    buildsOn: "cnn-architectures",
     module: "training",
   },
   {
@@ -270,6 +285,7 @@ const course: Omit<Lesson, "week">[] = [
     level: "Intermediate",
     tags: ["detection", "small objects", "sahi", "drones", "interactive"],
     emoji: "🔬",
+    buildsOn: "attention",
     module: "detection",
   },
   {
@@ -391,6 +407,97 @@ const course: Omit<Lesson, "week">[] = [
     tags: ["datasets", "labelling", "licenses", "interactive"],
     emoji: "🗃️",
     module: "tools",
+  },
+  {
+    slug: "transformers",
+    title: "Inside a transformer",
+    summary: "Positions, blocks and masks, table by table: watch a small trained transformer solve a puzzle, count the weights of GPT-2, and train one yourself.",
+    minutes: 30,
+    level: "Intermediate",
+    tags: ["transformers", "positions", "interactive"],
+    emoji: "🔬",
+    module: "generative",
+  },
+  {
+    slug: "vision-transformers",
+    title: "Vision transformers: pictures as sentences",
+    summary: "How ViT cuts a picture into patches and reads them like words, what it looks at, and when a CNN is still the better choice.",
+    minutes: 25,
+    level: "Intermediate",
+    tags: ["vit", "patches", "interactive"],
+    emoji: "🧩",
+    module: "generative",
+  },
+  {
+    slug: "gans",
+    title: "GANs: two networks that compete",
+    summary: "A generator learns to draw by fooling a judge. Train a GAN live, see mode collapse happen, and write a complete one in 30 lines.",
+    minutes: 30,
+    level: "Intermediate",
+    tags: ["gan", "generative", "interactive"],
+    emoji: "🎭",
+    module: "generative",
+  },
+  {
+    slug: "image-generation",
+    title: "Generating images: from conditional GANs to diffusion",
+    summary: "Ask a generator for a digit, measure how good its pictures are, and see how diffusion turns noise into images one step at a time.",
+    minutes: 30,
+    level: "Intermediate",
+    tags: ["diffusion", "generative", "interactive"],
+    emoji: "🎨",
+    module: "generative",
+  },
+  {
+    slug: "yolo-one-pass",
+    title: "One pass: from pixels to boxes",
+    summary: "Open a real YOLO in your browser: follow a photo through its layers, ask single cells what they see, and watch 3,549 answers become a few boxes.",
+    minutes: 30,
+    level: "Intermediate",
+    tags: ["yolo", "feature maps", "interactive"],
+    emoji: "🩻",
+    module: "yolo",
+    buildsOn: "one-stage-detectors",
+  },
+  {
+    slug: "yolo-blocks",
+    title: "The building blocks of a YOLO",
+    summary: "Convolutions, residual blocks, CSP, C2f and SPPF: what each block does, what it costs, and how they form YOLOv8, YOLO11, YOLOv12 and YOLO26.",
+    minutes: 30,
+    level: "Intermediate",
+    tags: ["yolo", "architecture", "interactive"],
+    emoji: "🧱",
+    module: "yolo",
+  },
+  {
+    slug: "yolo-training",
+    title: "How a YOLO learns",
+    summary: "Train a tiny YOLO live from random numbers. Which cell learns which object, what the three losses do, and why IoU alone is not enough.",
+    minutes: 35,
+    level: "Intermediate",
+    tags: ["yolo", "loss", "interactive"],
+    emoji: "🏋️",
+    module: "yolo",
+  },
+  {
+    slug: "yolo-features",
+    title: "Features that nobody programmed",
+    summary: "Watch noise turn into edge filters, find out what a feature learned, switch features off, and map what a real YOLO needs to see.",
+    minutes: 30,
+    level: "Intermediate",
+    tags: ["yolo", "features", "interactive"],
+    emoji: "🧬",
+    module: "yolo",
+  },
+  {
+    slug: "yolo-experiments",
+    title: "Experiments with YOLO: stress tests, ablations and sources",
+    summary: "Break a real YOLO on purpose, plan an ablation, report results honestly, and find the papers behind each idea of this module.",
+    minutes: 30,
+    level: "Intermediate",
+    tags: ["yolo", "research", "interactive"],
+    emoji: "🧪",
+    module: "yolo",
   },
 ];
 

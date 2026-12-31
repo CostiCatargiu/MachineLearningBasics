@@ -63,8 +63,8 @@ export function Extras() {
     },
     {
       href: "/playground",
-      title: "Python playground",
-      text: "An empty notebook in your browser with NumPy, pandas, Matplotlib and scikit-learn ready to import.",
+      title: "Playground",
+      text: "Train a model with your camera, repair broken ones, and run algorithms, image labs and a real detector in your browser.",
       cta: "Open the playground",
       Art: PlaygroundArt,
     },

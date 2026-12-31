@@ -2,6 +2,8 @@ import type { Metadata } from "next";
 import { ApplicationsExplorer } from "@/components/applications/ApplicationsExplorer";
 import { ApplicationsHero } from "@/components/applications/ApplicationsHero";
 import { useCases } from "@/components/applications/data";
+import { PageGuide } from "@/components/guide/PageGuide";
+import { PAGE_GUIDES } from "@/content/pageGuides";
 import { HardParts } from "@/components/applications/HardParts";
 import { ProblemToModel } from "@/components/applications/ProblemToModel";
 import { UseCaseCard } from "@/components/applications/UseCaseCard";
@@ -17,6 +19,9 @@ export default function ApplicationsPage() {
   return (
     <div className="overflow-x-clip pb-20">
       <ApplicationsHero />
+      <div className="mx-auto max-w-[1600px] px-5 pt-6 sm:px-8">
+        <PageGuide id="applications" {...PAGE_GUIDES.applications} className="" />
+      </div>
       <ApplicationsExplorer cards={cards} />
       <ProblemToModel />
       <HardParts />

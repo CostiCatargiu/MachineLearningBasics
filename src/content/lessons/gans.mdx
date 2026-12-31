@@ -1,0 +1,383 @@
+Every model so far answers a question about data: what is this, where is it, which word comes next? A **generative** model makes new data: a face that belongs to nobody, a digit that nobody wrote.
+
+How do you train a network to draw, when there is no single right drawing to compare with? In 2014, Ian Goodfellow and colleagues proposed a surprising answer: train a second network to be the judge. This lesson explains these <Term id="gan">generative adversarial networks</Term>, lets you train one live, and shows honestly what can go wrong.
+
+## A forger and an expert
+
+<Analogy title="A forger and an art expert" icon="🖼️" limits="A forger knows what a painting is. A generator starts with noise, and it never sees a real picture. All it ever gets is the judge's reaction.">A forger paints fakes, an expert tries to spot them. The expert learns from every fake, so the forger must improve. In the end the fakes are so good that the expert can only guess.</Analogy>
+
+<Columns>
+<Column>
+
+The **<Term id="generator">generator</Term>** $G$ takes a list of random numbers $\mathbf{z}$ and turns it into a picture. Different numbers give different pictures.
+
+</Column>
+<Column>
+
+The **<Term id="discriminator">discriminator</Term>** $D$ is an ordinary classifier. It gets a picture and answers with a number from 0 (surely fake) to 1 (surely real).
+
+</Column>
+</Columns>
+
+<GanLoopAnimDiagram />
+
+The last step is the clever part. The discriminator is a network, so <Term id="backpropagation">backpropagation</Term> can go through it. It tells the generator, for each pixel of its fake, which change would make the picture look more real.
+
+<InShort>The discriminator is a loss function that learns.</InShort>
+
+<Quiz
+  id="generator-sees"
+  question="What does the generator of a GAN see of the real pictures?"
+  options={["All of them, one after another", "A few, as examples to copy", "Nothing: it only gets the gradient that comes through the discriminator", "Only their labels"]}
+  answer={2}
+  explanation="Its input is random numbers. Real pictures only go to the discriminator, and the generator learns from the discriminator's reaction to its fakes."
+/>
+
+## The game in numbers
+
+Both networks use the <Term id="cross-entropy">cross-entropy</Term> loss of lesson 7, Loss functions and softmax. Only the labels are special.
+
+<Columns>
+<Column>
+
+<Callout type="math" title="Two losses">
+
+The discriminator wants 1 for real and 0 for fake:
+
+$$
+L_D = -\log D(\mathbf{x}_{\text{real}}) - \log\big(1 - D(G(\mathbf{z}))\big)
+$$
+
+The generator wants its fake to get a 1:
+
+$$
+L_G = -\log D(G(\mathbf{z}))
+$$
+
+Each loss changes only the weights of its own network.
+
+</Callout>
+
+</Column>
+<Column>
+
+<Steps title="One round by hand">
+<Step title="The judge">
+
+The discriminator gives a real picture 0.9 and a fake 0.2. $L_D = -\ln 0.9 - \ln 0.8 = 0.105 + 0.223 = 0.329$. A small loss: it does well.
+
+</Step>
+<Step title="The forger">
+
+$L_G = -\ln 0.2 = 1.609$. A large loss: its fake was recognised.
+
+</Step>
+<Step title="Later in the training">
+
+The discriminator gives 0.5 to everything. Then $L_D = 2 \cdot 0.693 = 1.386$ and $L_G = 0.693$. Nobody has an advantage.
+
+</Step>
+</Steps>
+
+</Column>
+</Columns>
+
+<GanDensityAnimDiagram />
+
+<Callout type="math" title="Where the game ends" wide>
+
+If real pictures $\mathbf{x}$ occur with density $p(\mathbf{x})$ and generated ones with density $q(\mathbf{x})$, the best possible discriminator is
+
+$$
+D^*(\mathbf{x}) = \frac{p(\mathbf{x})}{p(\mathbf{x}) + q(\mathbf{x})}
+$$
+
+When the generator makes every picture just as often as reality does, $p = q$ and $D^* = 0.5$ everywhere.
+
+</Callout>
+
+<Callout type="info" title="Why not simply the opposite loss?">
+
+The generator could also minimise $\log(1 - D(G(\mathbf{z})))$, the exact opposite of the discriminator's goal. But early in the training $D$ is almost 0 for fakes. For $D = 0.01$ this loss has a slope of only 0.01, while $-\log D$ has a slope of 0.99. So the version above is used: it teaches most when the fakes are worst.
+
+</Callout>
+
+<Exercise id="gan-losses" title="Compute both losses">
+
+Write `gan_losses(d_real, d_fake)`. Both arguments are arrays with the discriminator's answers for a batch of real and of generated pictures. Return a pair `(loss_d, loss_g)`:
+
+- `loss_d` is the mean of $-\log D$ over the real ones plus the mean of $-\log(1 - D)$ over the fakes;
+- `loss_g` is the mean of $-\log D$ over the fakes.
+
+<Starter>
+
+```python
+import numpy as np
+
+def gan_losses(d_real, d_fake):
+    # your code here
+    return 0.0, 0.0
+```
+
+</Starter>
+
+<Tests>
+
+```python
+check(lambda: close(gan_losses(np.array([0.9]), np.array([0.2])), [0.328504, 1.609438], tol=1e-4), "answers 0.9 and 0.2 give about 0.329 and 1.609")
+check(lambda: close(gan_losses(np.full(4, 0.5), np.full(4, 0.5)), [1.386294, 0.693147], tol=1e-4), "a judge that always says 0.5 gives 1.386 and 0.693")
+check(lambda: gan_losses(np.array([0.99]), np.array([0.01]))[1] > 4, "a fake that is spotted at once costs the generator a lot")
+check(lambda: close(gan_losses(np.array([0.8, 0.6]), np.array([0.5]))[0], -np.log([0.8, 0.6]).mean() + np.log(2), tol=1e-6), "take the mean over each batch")
+```
+
+</Tests>
+
+<Hint>`-np.log(d_real).mean()` is the first part of the discriminator's loss.</Hint>
+
+<Solution>
+
+```python
+import numpy as np
+
+def gan_losses(d_real, d_fake):
+    loss_d = -np.log(d_real).mean() - np.log(1 - d_fake).mean()
+    loss_g = -np.log(d_fake).mean()
+    return loss_d, loss_g
+```
+
+</Solution>
+
+</Exercise>
+
+## Watch a GAN learn
+
+Pictures have thousands of numbers, so you cannot see where a generator is wrong. Here each "picture" is only a point with two numbers. The real data forms eight groups on a circle. Both networks are small and train in your browser.
+
+<GanPlayground />
+
+<Columns>
+<Column>
+
+Watch the colours. The discriminator paints the empty places pink, and the orange points run to where it is blue. When they arrive, it changes its mind, and the hunt goes on.
+
+The dashed line in the chart is 0.69, the loss of a judge that can only guess. A discriminator loss a little below it is a **good** sign: the game is balanced.
+
+</Column>
+<Column>
+
+<Callout type="exercise" title="Experiments">
+
+1. Train with the standard settings. How many groups are covered after 500, 1,000 and 1,500 rounds?
+2. Start again with 5 generator steps per round. What do the orange points do now?
+3. Give the discriminator a rate of 0.01 and 3 steps, and the generator a rate of 0.0003. Which losses do you see, and how many groups are found?
+
+</Callout>
+
+</Column>
+</Columns>
+
+## What goes wrong
+
+In normal training the loss falls and you stop when it no longer does. A GAN has two losses that work against each other, so there is no such valley. Three problems come up again and again.
+
+<Cards cols={3}>
+<Card title="Mode collapse" icon="🎯">The generator finds one kind of picture that fools the judge and makes only that. In the demo, all points jump to one group. When the judge catches up, they all jump to the next.</Card>
+<Card title="The judge is too strong" icon="🧑‍⚖️">If every fake is spotted with certainty, the generator hardly learns what to improve. In the demo it stays with a few groups and never finds the others.</Card>
+<Card title="No end in sight" icon="🔄">The losses go up and down and do not tell you how good the pictures are. You have to look at samples, or measure them as in lesson 38.</Card>
+</Cards>
+
+<Callout type="tip" title="Rules that help" wide>
+
+- Keep the two networks about equally strong, and give each one step per round.
+- Use Adam with a small momentum, for example `betas=(0.5, 0.999)`.
+- Use strided convolutions and batch normalisation, ReLU in the generator, leaky ReLU in the discriminator and tanh for the output. This recipe is known as DCGAN (2015).
+- Limit how steep the discriminator can be, with spectral normalisation or a gradient penalty. The Wasserstein GAN (2017) made this idea popular.
+- Save sample pictures from the same noise during training, and look at them.
+
+</Callout>
+
+<Quiz
+  id="mode-collapse"
+  question="You train a GAN on photos of dogs. The generated photos look real, but all of them show the same brown poodle. What is this called?"
+  options={["Overfitting", "Mode collapse", "Underfitting", "Data leakage"]}
+  answer={1}
+  explanation="The generator found one output that fools the discriminator and ignores the variety of the real data. Each picture alone looks fine; the collection does not."
+/>
+
+## A complete GAN in 30 lines
+
+This GAN makes single numbers. The real data has mean 4 and spread 0.8. The generator has two weights, the discriminator three, and all gradients are written out by hand.
+
+<CodeCell title="gan_1d.py">
+
+```python
+import numpy as np
+
+rng = np.random.default_rng(0)
+sigmoid = lambda s: 1 / (1 + np.exp(-s))
+features = lambda x: np.stack([np.ones_like(x), x - 2, (x - 2) ** 2], axis=1)
+
+a, b = 1.0, 0.0            # the generator: x = a * z + b
+w = np.zeros(3)            # the discriminator: D(x) = sigmoid(features(x) @ w)
+
+for step in range(3001):
+    for _ in range(3):     # 1. the discriminator learns: real -> 1, fake -> 0
+        real = rng.normal(4, 0.8, 256)
+        fake = a * rng.normal(size=256) + b
+        slope = features(real).T @ (sigmoid(features(real) @ w) - 1)
+        slope += features(fake).T @ sigmoid(features(fake) @ w)
+        w -= 0.05 * (slope / 256 + 0.03 * w)      # weight decay keeps the game calm
+    # 2. the generator learns: it wants D(fake) = 1
+    z = rng.normal(size=256)
+    x = a * z + b
+    D = sigmoid(features(x) @ w)
+    dx = (D - 1) * (w[1] + 2 * w[2] * (x - 2))    # how the loss changes when x moves
+    a -= 0.02 * np.mean(dx * z)
+    b -= 0.02 * np.mean(dx)
+    if step % 500 == 0:
+        print(f"step {step:4d}: fakes have mean {b:.2f} and spread {abs(a):.2f}, D(fake) = {D.mean():.2f}")
+
+print("the real data:      mean 4.00 and spread 0.80")
+```
+
+</CodeCell>
+
+<Columns>
+<Column>
+
+The generator never sees a real number, and yet it ends at mean 4.00 and spread 0.80. The discriminator ends at 0.50, just as the theory says.
+
+On the way it goes too far: after 500 steps the spread is only 0.43. Such swings are normal for a game between two players.
+
+</Column>
+<Column>
+
+<Callout type="exercise" title="Try this">
+
+Change `range(3)` to `range(1)` and the weight decay from 0.03 to 0. Does it still settle? Then make the real data wider, for example a spread of 2.
+
+</Callout>
+
+</Column>
+</Columns>
+
+<Exercise id="generator-step" title="The generator's step">
+
+For one generated number $x = a z + b$, the generator's loss is $-\log D(x)$ with $D(x) = \text{sigmoid}(s(x))$. Its slope with respect to $x$ is $(D(x) - 1) \cdot s'(x)$. By the chain rule, the slope for $a$ is that number times $z$, and the slope for $b$ is that number itself.
+
+Write `generator_step(a, b, z, D, ds, rate)` that returns the new `(a, b)` after one step of gradient descent. `z`, `D` and `ds` are arrays with one value per generated number (`ds` is $s'(x)$). Use the mean over the batch.
+
+<Starter>
+
+```python
+import numpy as np
+
+def generator_step(a, b, z, D, ds, rate):
+    # your code here
+    return a, b
+```
+
+</Starter>
+
+<Tests>
+
+```python
+check(lambda: close(generator_step(1.0, 0.0, np.array([1.0]), np.array([0.5]), np.array([2.0]), 0.1), [1.1, 0.1]), "D = 0.5, s' = 2, z = 1, rate 0.1: both weights grow by 0.1")
+check(lambda: close(generator_step(1.0, 3.0, np.array([1.0, -1.0]), np.array([0.5, 0.5]), np.array([2.0, 2.0]), 0.1), [1.0, 3.1]), "with z = 1 and z = -1 the changes of a cancel, and b still grows")
+check(lambda: close(generator_step(2.0, 1.0, np.array([0.3, 0.9]), np.array([1.0, 1.0]), np.array([5.0, 5.0]), 0.1), [2.0, 1.0]), "if D already believes everything, nothing changes")
+```
+
+</Tests>
+
+<Hint>First compute `dx = (D - 1) * ds`.</Hint>
+
+<Hint>Then `a - rate * np.mean(dx * z)` and `b - rate * np.mean(dx)`.</Hint>
+
+<Solution>
+
+```python
+import numpy as np
+
+def generator_step(a, b, z, D, ds, rate):
+    dx = (D - 1) * ds
+    return a - rate * np.mean(dx * z), b - rate * np.mean(dx)
+```
+
+</Solution>
+
+</Exercise>
+
+### The same with pictures
+
+This is a DCGAN for handwritten digits in PyTorch, for Google Colab. Choose a GPU there under Runtime, Change runtime type. The two steps of the loop are the same as above.
+
+```python
+import torch
+import torch.nn as nn
+import torch.nn.functional as F
+from torchvision import datasets, transforms
+
+torch.manual_seed(0)
+device = "cuda" if torch.cuda.is_available() else "cpu"
+to_tensor = transforms.Compose([transforms.ToTensor(), transforms.Normalize(0.5, 0.5)])   # values from -1 to 1
+digits = datasets.MNIST("data", train=True, download=True, transform=to_tensor)
+loader = torch.utils.data.DataLoader(digits, batch_size=128, shuffle=True, drop_last=True)
+
+Z = 64                                                         # random numbers per picture
+G = nn.Sequential(
+    nn.Linear(Z, 128 * 7 * 7), nn.Unflatten(1, (128, 7, 7)), nn.BatchNorm2d(128), nn.ReLU(),
+    nn.ConvTranspose2d(128, 64, 4, 2, 1), nn.BatchNorm2d(64), nn.ReLU(),        # 14 x 14
+    nn.ConvTranspose2d(64, 1, 4, 2, 1), nn.Tanh(),                              # 28 x 28
+).to(device)
+D = nn.Sequential(
+    nn.Conv2d(1, 64, 4, 2, 1), nn.LeakyReLU(0.2),                               # 14 x 14
+    nn.Conv2d(64, 128, 4, 2, 1), nn.BatchNorm2d(128), nn.LeakyReLU(0.2),        # 7 x 7
+    nn.Flatten(), nn.Linear(128 * 7 * 7, 1),
+).to(device)
+opt_g = torch.optim.Adam(G.parameters(), 2e-4, betas=(0.5, 0.999))
+opt_d = torch.optim.Adam(D.parameters(), 2e-4, betas=(0.5, 0.999))
+
+def loss(scores, target):                                      # target 1: real, 0: fake
+    return F.binary_cross_entropy_with_logits(scores, torch.full_like(scores, target))
+
+for epoch in range(5):
+    for real, _ in loader:
+        real = real.to(device)
+        fake = G(torch.randn(len(real), Z, device=device))
+        loss_d = loss(D(real), 1.0) + loss(D(fake.detach()), 0.0)     # detach: G stays frozen
+        opt_d.zero_grad(); loss_d.backward(); opt_d.step()
+
+        loss_g = loss(D(fake), 1.0)                                   # G wants to be believed
+        opt_g.zero_grad(); loss_g.backward(); opt_g.step()
+    print(epoch + 1, round(loss_d.item(), 2), round(loss_g.item(), 2))
+
+import matplotlib.pyplot as plt
+with torch.no_grad():
+    pictures = G(torch.randn(32, Z, device=device)).cpu()[:, 0]
+plt.figure(figsize=(8, 4))
+plt.imshow(torch.cat([torch.cat(list(row), 1) for row in pictures.view(4, 8, 28, 28)]), cmap="gray")
+plt.axis("off"); plt.show()
+```
+
+<Callout type="info" title="The word detach">
+
+`fake.detach()` cuts the connection to the generator, so the discriminator's step cannot change it. Forgetting it is a classic bug: the generator would then be trained to be recognised.
+
+</Callout>
+
+<UseCases title="What GANs are used for">
+<UseCase sector="Photography" icon="🔍" title="Sharper pictures" realtime impact="Turns a small, blurred picture into a larger, crisp one.">In super-resolution, a discriminator pushes the network to add believable fine detail, such as hair or leaves. The detail is invented, so it is not evidence.</UseCase>
+<UseCase sector="Manufacturing" icon="🏭" title="Rare defects" impact="More examples of faults that almost never happen.">A GAN trained on the few known scratches can make more of them for training an inspection system. A test with real defects is still needed.</UseCase>
+<UseCase sector="Audio" icon="🔊" title="Natural voices" realtime impact="Turns the plan of a sentence into sound quickly.">In several speech systems, a GAN generator makes the final sound wave, because it needs only one pass.</UseCase>
+<UseCase sector="Healthcare" icon="🩺" title="Changing the kind of scan" impact="Helps when one kind of picture is missing.">Research systems turn one type of scan into another. Doctors must know that such a picture was generated.</UseCase>
+</UseCases>
+
+<KeyIdeas>
+
+- A GAN trains two networks against each other: a generator that turns noise into pictures and a discriminator that tells real from fake.
+- The generator never sees real data. It learns from the gradient that comes through the discriminator.
+- The game is won when the generated data has the same distribution as the real data. The discriminator then answers 0.5 everywhere.
+- Typical failures are mode collapse, a judge that is too strong, and losses that say nothing about the quality.
+- Balance, a small Adam momentum and limits on the discriminator make the training calmer.
+
+</KeyIdeas>

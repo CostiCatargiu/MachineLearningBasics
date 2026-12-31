@@ -1,6 +1,6 @@
 # Learn ML: interactive machine learning course
 
-A free website that teaches machine learning, computer vision, object detection and large language models to anyone who is curious. It has 34 lessons in 7 modules, from "what is machine learning" to CNNs, YOLO, segmentation, zero-shot detection, LLMs and datasets. School math is enough to start, and nothing needs to be installed to read it: Python runs in the browser.
+A free website that teaches machine learning, computer vision, object detection and large language models to anyone who is curious. It has 43 lessons in 9 modules, from "what is machine learning" to CNNs, YOLO, segmentation, zero-shot detection, LLMs, transformers, GANs and diffusion. School math is enough to start, and nothing needs to be installed to read it: Python runs in the browser.
 
 ![The home page of Learn ML](docs/images/home.png)
 
@@ -8,11 +8,12 @@ A free website that teaches machine learning, computer vision, object detection 
 
 | | |
 |---|---|
-| 34 lessons in 7 modules | Foundations, neural networks, training, computer vision, detection and segmentation, language models, tools and libraries |
-| 67 interactive demos and 126 diagrams and animations | Drag, slide and step through each idea; every animation has a Pause button |
+| 43 lessons in 9 modules | Foundations, neural networks, training, computer vision, detection and segmentation, language models, tools and libraries, transformers and generative models, inside YOLO |
+| 67 interactive demos and 138 diagrams and animations | Drag, slide and step through each idea; every animation has a Pause button |
 | 73 coding exercises and 83 quizzes | Exercises are checked by hidden tests that run in the browser |
-| 34 Google Colab notebooks | One per lesson, built from the lesson text by `npm run notebooks` |
-| Playground | Image operations step by step with editable numbers and NumPy code, an image lab, a detection lab, a real YOLOX detector running in the browser, Python examples, all lesson demos, and 50 guided missions |
+| 43 Google Colab notebooks | One per lesson, built from the lesson text by `npm run notebooks` |
+| Guides | A short "How to use" at the top of every page and lesson, 195 ready-made examples that move the controls of the 66 interactive demos and say what to look at, and a map of the site at `/guide` |
+| Playground | 36 core algorithms step by step (convolution, sliding window, region proposals, IoU, RoI pooling, NMS, AP, k-NN, SVM, softmax, backpropagation, attention, tokenization, vector search, a GAN step, diffusion, the box losses of YOLO and more) with the running line of Python and a Predict mode, six classifiers side by side, a lab that trains a model on your own camera pictures, twelve broken models to diagnose and repair, image operations with editable numbers, an image lab, a detection lab, a real YOLOX detector running in the browser, 61 Python examples, all lesson demos, 50 guided missions, and a search over all of it |
 | Learning paths and module tests | 6 paths by goal, and a test at the end of every module |
 | Also | Overview, real-world applications, an illustrated history of AI, a glossary of 170 terms, search, dark and light themes |
 
@@ -61,6 +62,13 @@ Behind a company proxy, tell npm about it first: `npm config set proxy http://ho
 | `npm run lint` | ESLint |
 | `npm run notebooks` | Rebuilds the Colab notebooks in `public/notebooks/` |
 | `node scripts/check-lessons.mjs <slug>` | Runs every code cell and exercise of a lesson in Edge (site must be running; set `BASE_URL` for another port) |
+| `node scripts/check-procedures.mjs` | Runs every procedure of the Playground at every setting and compares its animation with its Python code (needs Python with NumPy) |
+| `python scripts/build-cases.py` | Runs the experiments behind the "Fix the model" lab and writes their numbers (needs NumPy and scikit-learn) |
+| `python scripts/train-small-models.py` | Trains the small transformers, the vision transformer, the GAN and the diffusion model of module 8 (needs PyTorch) |
+| `python scripts/train-mini-yolo.py` | Trains the small YOLO of module 9 and saves it at seven moments (needs PyTorch) |
+| `python scripts/build-xray.py` | Adds the maps inside YOLOX-nano as outputs, for the demos of module 9 (needs onnx) |
+| `python scripts/build-features.py` | Cuts the feature network of the "Train your own" lab out of `yolox_nano.onnx` (needs `onnx`) |
+| `node scripts/check-guides.mjs` | Checks that every interactive demo has a guide and that the links of the page guides exist (also runs before each build) |
 | `node scripts/check-gallery.mjs` | Checks that every lesson demo is in the Playground gallery (also runs before each build) |
 
 ## Settings (`.env.local`)

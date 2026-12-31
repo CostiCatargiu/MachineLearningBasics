@@ -82,6 +82,8 @@ export function writePlaygroundUrl(tab: TabId, mission: string | null, push = fa
   if (mission) url.searchParams.set("mission", mission);
   else url.searchParams.delete("mission");
   if (tab !== "python") url.hash = "";
+  if (tab !== "gallery") url.searchParams.delete("demo");
+  if (tab !== "fix") url.searchParams.delete("case");
   if (push) history.pushState(history.state, "", url);
   else history.replaceState(history.state, "", url);
   window.dispatchEvent(new Event(URL_EVENT));

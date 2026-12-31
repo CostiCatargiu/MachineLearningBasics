@@ -6,6 +6,8 @@ export const moduleIcons: Record<string, string> = {
   detection: "📦",
   sequences: "💬",
   tools: "🧰",
+  generative: "🎨",
+  yolo: "🩻",
 };
 
 /** What a learner can do after each module, completing the sentence "You will be able to ...". */
@@ -17,4 +19,6 @@ export const moduleOutcomes: Record<string, string> = {
   detection: "read a detector's output: boxes, scores, IoU, NMS and mAP.",
   sequences: "explain embeddings and attention, and how an LLM writes one token at a time.",
   tools: "do the same work in NumPy, scikit-learn, PyTorch, Keras and OpenCV.",
+  generative: "look inside a transformer, and explain how GANs and diffusion make new pictures.",
+  yolo: "explain every part of a YOLO, watch one learn, and test what a real one needs to see.",
 };

@@ -16,8 +16,8 @@ const STAGES: { title: string[]; does: string[]; libs: string[]; color: string }
   { title: ["Export and", "deploy"], does: ["fast inference", "on the target"], libs: ["ONNX Runtime", "TensorRT", "OpenVINO", "LiteRT", "Core ML"], color: PINK },
 ];
 
-const BW = 150;
-const GAP = 28;
+const BW = 134;
+const GAP = 16;
 const TOP = 20;
 const BOX_H = 104;
 const LIB_TOP = TOP + BOX_H + 40;
@@ -29,7 +29,7 @@ export function CvProjectDiagram() {
     <DiagramFrame caption="The stages of a vision project, left to right, with the libraries typically used at each stage. Evaluation often sends you back: to label more data, to change the augmentation or to train longer.">
       <svg
         viewBox={`0 0 ${width} ${height}`}
-        className="h-auto w-full min-w-[900px]"
+        className="h-auto w-full max-sm:min-w-[900px]!"
         role="img"
         aria-label="Seven stages from left to right. 1, collect and label, with Label Studio, CVAT and FiftyOne. 2, load and decode, with Pillow, OpenCV and imageio. 3, augment, with Albumentations, torchvision transforms v2 and OpenCV. 4, pretrained model, with torchvision, timm, Hugging Face and Ultralytics. 5, train, with PyTorch, Keras, Ultralytics and Detectron2. 6, evaluate, with scikit-learn, pycocotools, TorchMetrics and FiftyOne. 7, export and deploy, with ONNX Runtime, TensorRT, OpenVINO, LiteRT and Core ML. A dashed arrow goes from evaluate back to the first stages."
       >
@@ -54,7 +54,7 @@ export function CvProjectDiagram() {
                 </text>
               ))}
               {s.does.map((t, k) => (
-                <text key={k} x={cx} y={TOP + 72 + k * 16} textAnchor="middle" fill="currentColor" fontSize={12} opacity={0.7}>
+                <text key={k} x={cx} y={TOP + 72 + k * 16} textAnchor="middle" fill="currentColor" fontSize={13} opacity={0.75}>
                   {t}
                 </text>
               ))}

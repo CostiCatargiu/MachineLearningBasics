@@ -4,7 +4,7 @@ import path from "node:path";
 
 export type LessonStats = { demos: number; diagrams: number; code: number; exercises: number; quizzes: number };
 
-const DEMO = /<\w+(?:Demo|Playground|Stepper|Race|Classifier|Explorer|Math|Pipelines|Stages|Compare|Lab)\b/g;
+const DEMO = /<(?:GradientDescent|\w+(?:Demo|Chooser|Playground|Stepper|Race|Classifier|Explorer|Math|Pipelines|Stages|Compare|Lab))\b/g;
 
 /** Counts the interactive parts of a lesson from its MDX source (read at build time). */
 export function lessonStats(slug: string): LessonStats {

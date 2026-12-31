@@ -20,7 +20,8 @@ The lesson page is wide. Text paragraphs keep a readable width (46rem, about 80 
 - **Text next to a picture.** Put explanation and a diagram or math callout side by side with `<Columns>`. On small screens the columns stack.
 - **Parallel items as cards.** Three to six items of the same kind (types of learning, activation functions, detector families, training stages) go in `<Cards>` instead of a long bullet list.
 - **Short margin notes.** Keep `info`/`tip`/`warning` callouts under about 60 words. On wide screens a note floats to the right of the content that comes after it, so put it just before the paragraph it belongs to. Add `wide` to a callout that should span the full width instead.
-- **Short paragraphs.** At most four sentences. Use a bullet list for enumerations and a table for comparisons.
+- **Reference material folds away.** Put long tables and link lists that readers look up rather than read in `<Reference title="…" note="13 rows">`. Say in the text before it what to take from the table.
+- **Short paragraphs.** At most four sentences and about 60 words. Use a bullet list for enumerations and a table for comparisons.
 - **End with `<KeyIdeas>`** (a bullet list inside), not a tip callout.
 - The header already lists the lesson's objectives (in `src/content/objectives.ts`), so the opening paragraph stays short: two or three sentences on why the topic matters.
 
@@ -87,8 +88,10 @@ export function MyAnimDiagram() {
 
 - Draw the whole picture for step `s`. Between steps, changes to `opacity`, `fill`, `stroke` and CSS `transform` glide (the frame adds the transitions). To move a shape, keep its `x`/`y` fixed and set `style={{ transform: "translate(40px, 0px)" }}`. Changing `x`, `y` or `d` directly makes it jump.
 - Transforms are measured from the shape's own box (`transform-box: fill-box`), so `rotate()` turns around the shape's top-left corner. Add `transformOrigin: "center"` to the style to turn it around its middle.
-- 4 to 16 steps, each with a one-sentence caption that says what changed and the numbers involved. Default step time is 1.8 s; use `ms` for steps that need longer.
-- Keep it compact: no large empty areas, text at least 12 units high, `size="md"` for small pictures. Same colors and theme rules as static diagrams.
+- 4 to 16 steps, each with a one-sentence caption that says what changed and the numbers involved. A step stays on screen for 1.8 s, or longer when its caption takes longer to read; use `ms` only for steps that need even more time.
+- Keep it compact: no large empty areas, text at least 12 units high, `size="md"` for small pictures. Same colors and theme rules as static diagrams (`palette.ts` has the five accents).
+- A wide picture without its own phone layout gets `phoneScroll`: on phones it keeps a readable size and scrolls sideways.
+- Every diagram has an Enlarge button. It comes with the frame, so there is nothing to add.
 - The frame always shows a Pause / Play button; a click on the picture does the same, and the arrows stop on a step. "Pause all animations" (bottom right) is remembered in the browser (`src/lib/motion.ts`) and also stops the home preview and the looping CSS decorations. Any new looping animation elsewhere must use `useStartPaused()` from that file and have its own visible pause button.
 - Name it `<Name>AnimDiagram`, export it from `index.ts`, and add it to the table below.
 
@@ -201,6 +204,24 @@ export function MyAnimDiagram() {
 | `<TransformerBlockDiagram />` | attention |
 | `<LlmLoopDiagram />` | how-llms-generate |
 | `<LlmTrainingPipelineDiagram />` | how-llms-are-trained |
+| `<WeightedSumAnimDiagram />` (animated) | linear-regression |
+| `<TreeSplitAnimDiagram />` (animated) | classic-classifiers |
+| `<WeightDecayAnimDiagram />` (animated) | overfitting |
+| `<PrecisionRecallAnimDiagram />` (animated) | classification-metrics |
+| `<SlidingWindowAnimDiagram />` (animated) | object-detection |
+| `<RcnnEvolutionAnimDiagram />` (animated) | two-stage-detectors |
+| `<FpnAnimDiagram />` (animated) | two-stage-detectors, small-object-detection |
+| `<ApToMapAnimDiagram />` (animated) | detection-metrics |
+| `<FineTuneAnimDiagram />`, `<ExportCheckAnimDiagram />` (animated) | computer-vision-libraries |
+| `<DatasetJourneyAnimDiagram />`, `<KappaAnimDiagram />` (animated) | datasets |
+| `<PositionCodeDiagram />`, `<BlockShapesAnimDiagram />` (animated), `<TransformerFamiliesDiagram />` | transformers |
+| `<PatchesAnimDiagram />` (animated) | vision-transformers |
+| `<GanLoopAnimDiagram />`, `<GanDensityAnimDiagram />` (animated) | gans |
+| `<ConditionalGanDiagram />`, `<GanDigitsProgressDiagram />`, `<DiffusionDigitsDiagram />` | image-generation |
+| `<CellSeesDiagram />` | yolo-one-pass |
+| `<C2fAnimDiagram />`, `<SppfAnimDiagram />` (animated) | yolo-blocks |
+| `<YoloStepAnimDiagram />` (animated) | yolo-training |
+| `<YoloFilterGrowthDiagram />` | yolo-features |
 
 ## Explaining clearly
 
@@ -412,6 +433,24 @@ They take no required props:
 | `<KMeansDemo />` | k-means step by step, with the within-cluster sum of squares and an elbow chart | classic-classifiers |
 | `<BagOfWordsDemo />` | Sentences to vocabulary, count or TF-IDF vectors, cosine similarity, and a tiny spam filter | classic-classifiers |
 | `<SegmentationTypesDemo />` | One street scene as original, boxes, semantic, instance and panoptic segmentation, with class and object id on hover | image-segmentation |
+| `<TinyTransformerDemo />` | Four trained one-block transformers reverse or sort six digits, with and without positions; attention arcs and a score on 200 inputs | transformers |
+| `<PatchTokensDemo />` | Patch size and picture size against the number of tokens and attention scores | vision-transformers |
+| `<VitDigitDemo />` | A trained vision transformer reads a drawn digit; attention of the class token; shuffled patches | vision-transformers |
+| `<GanPlayground />` | A GAN on points in the plane, trained live; balance, mode collapse, a judge that is too strong | gans |
+| `<DigitGeneratorDemo />` | A trained conditional GAN draws a requested digit; noise interpolation; the CNN reads the results | image-generation |
+| `<DiffusionDemo />` | Noise added to points and removed again in 1, 3, 10 or 40 steps | image-generation |
+| `<YoloXrayDemo />` | A photo goes through YOLOX-nano; the maps of every stage and the view of one cell | yolo-one-pass |
+| `<YoloCellDemo />` | Any of the 3,549 cells of YOLOX-nano: its scores, its raw numbers and its box | yolo-one-pass |
+| `<YoloFunnelDemo />` | Score threshold and NMS on all answers of YOLOX-nano | yolo-one-pass |
+| `<YoloBlocksDemo />` | Conv, residual block, C3, C2f and SPPF with their maps and weights | yolo-blocks |
+| `<YoloAnatomyDemo />` | Every layer of YOLOv8, YOLO11, YOLOv12 and YOLO26 in five sizes | yolo-blocks |
+| `<MiniYoloTrainDemo />` | A tiny YOLO trains live in a worker; losses, boxes and filters | yolo-training |
+| `<BoxLossDemo />` | IoU, GIoU, DIoU and CIoU push a box to its target | yolo-training |
+| `<DflDemo />` | One side of a box as 16 probabilities, trained on sharp, blurred or two-way edges | yolo-training |
+| `<FeatureBirthDemo />` | A small YOLO at seven moments of its training, on shapes you can drag | yolo-features |
+| `<FeatureHuntDemo />` | The strongest pieces for a feature, and what breaks without it | yolo-features |
+| `<YoloLookDemo />` | Occlusion map of a detection of YOLOX-nano | yolo-features |
+| `<YoloStressDemo />` | YOLOX-nano on darker, foggy, blurred, noisy and smaller photos | yolo-experiments |
 | `<ShrinkingObjectDemo />` | An object from 8 to 128 px pooled at strides 8, 16 and 32: cells covered, points inside the box, IoU after a shift | small-object-detection |
 | `<TilingDemo />` | A full-HD frame cut into overlapping tiles: object sizes after resizing, model runs, duplicates and the merge, time against 33 ms | small-object-detection |
 | `<SmallObjectStrategyDemo />` | Questions about the job and the hardware, and a ranked list of small-object remedies with reasons | small-object-detection |
@@ -447,10 +486,30 @@ To check the notebooks, run `node scripts/check-notebooks.mjs [slug ...]`. It ru
 
 To look at a page: `node scripts/screenshot.mjs /lessons/<slug> out.png [dark|light]`.
 
+## The "How to use" guides
+
+Every page tells the reader what it is for, how to start and what to look for, with examples to press. Keep the texts short: a reader should get it in ten seconds.
+
+- **A demo** gets its guide from `src/content/demoGuides.ts`, under its component name: `use` (the question it answers), `start`, and 1 to 4 `examples`. An example puts the demo back in its starting state and then moves its real controls, for example `steps: ["press Moons", "set k, the number = 1"]`. The verbs are listed in `src/components/guide/runSteps.ts`; a label matches the start of the control's visible text. `look` says what to notice, with the numbers the demo really shows: press the example and compare. The guide appears in the lesson and in the gallery by itself, inside `DemoFrame`.
+- **A page** gets its guide from `src/content/pageGuides.ts` through `<PageGuide>`. Closing it is remembered per page.
+- **A lesson** needs nothing: `LessonGuide` picks its examples from the lesson's demos and animations.
+- **A Playground lab** has its examples in `src/components/playground/labGuides.ts`.
+- `/guide` lists all of them. `node scripts/check-guides.mjs` fails when a demo has no guide, a step uses an unknown verb or a link leads nowhere.
+
 ## The Playground
 
-The Playground (`/playground`) collects the course's examples in five tabs: Image operations, Image lab, Detection lab, Python examples, and All lesson demos.
+The Playground (`/playground`) collects the course's examples in nine labs: Procedures, Train your own, Fix the model, Image operations, Image lab, Detection lab, Live detector, Python examples, and All lesson demos. Its start page searches all of them (`src/components/playground/hub/finder.ts`); new procedures, cases, operations, filters, examples, missions and demos appear in the search by themselves.
 
-- **New demo or diagram in a lesson:** add it to the gallery too, with one entry in `src/components/playground/gallery/catalog.ts` (title, one sentence, lesson slug, section and anchor) and one in `gallery/registry.tsx` (a `dynamic` import, so it loads only when opened). `node scripts/check-gallery.mjs` fails if a lesson uses a component the gallery lacks; `npm run build` runs it first.
+- **New demo or diagram in a lesson:** give a demo its guide (see above), and add it to the gallery too, with one entry in `src/components/playground/gallery/catalog.ts` (title, one sentence, lesson slug, section and anchor) and one in `gallery/registry.tsx` (a `dynamic` import, so it loads only when opened). `node scripts/check-gallery.mjs` fails if a lesson uses a component the gallery lacks; `npm run build` runs it first.
+- **New procedure:** an algorithm shown step by step. Add its name, sentence, lesson and search words to `src/components/playground/proc/meta.ts`, and the procedure itself to `cnn.tsx`, `detection.tsx`, `classify.tsx`, `train.tsx`, `language.tsx`, `generative.tsx` or `yolo.tsx` with `define()`, then list it in `procedures.ts`. It has these parts:
+  - `code(p)`: the whole Python program for the current settings. End a line with `#@name` to mark it; the mark is not shown.
+  - `run(p)`: the frames. Each has `at` (the marked line that runs), `note` (one sentence, `**bold**` allowed), `vars`, the state `s` for the picture, and for key steps an `ask` (a question for Predict mode).
+  - `View`: the picture of one state. Keep its size the same in every frame, so nothing jumps.
+  - `tries`: 2 to 5 examples worth a click, each with what to look for. Check the text against the real result.
+  - `check`: a Python expression, such as `out.ravel()`. After the program runs, it must equal the `result` that `run(p)` returns.
+
+  Run `node scripts/check-procedures.mjs`: it plays every setting and compares the animation with real Python. The lesson named in `meta.ts` links to the procedure automatically.
+- **New case for "Fix the model":** train a small model with a real fault in `scripts/build-cases.py`, and really try every repair you offer, the wrong ones too. Then add the story, four clues, four faults and three repairs to `src/components/playground/fix/cases.ts`, taking the numbers from `results.json`. Clues that show a healthy part are welcome. The lesson named in the case links to it automatically.
+- **"Train your own"** (`src/components/playground/teach/`): `features.ts` runs the frozen network, `head.ts` trains the small layer, `sets.ts` draws the ready-made pictures. The emoji look different on each system, so its texts must not promise exact scores.
 - **New worked example:** consider a mission in `src/components/playground/missions.ts` (a question, steps, what to look for with the lesson's numbers, and one check question). Lessons with missions get a "Practice this in the Playground" card automatically.
 - **Python worked examples:** put them under the "From the lessons" topic in `src/components/playground/python/lessons.ts`, printing exactly the lesson's numbers.

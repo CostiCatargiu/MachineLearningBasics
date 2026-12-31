@@ -503,7 +503,12 @@ In the bottom row the direction is 0°, so 20.14 is compared with its left and r
 </Step>
 <Step title="4. Two thresholds and hysteresis">
 
-Pixels above a high threshold (21 in the animation) are edges for sure. Pixels between a low threshold (10) and the high one are weak: they count as edges only if they connect to an edge pixel. This growing along connected pixels is called hysteresis. The edge column grows from its two strong pixels down to the bottom, while the two weak pixels left by the noise connect to nothing and are dropped.
+Two thresholds sort the pixels:
+
+- above the high one (21 in the animation), a pixel is an edge for sure;
+- between the low one (10) and the high one it is weak, and counts only if it connects to an edge pixel.
+
+This growing along connected pixels is called **hysteresis**. The edge column grows from its two strong pixels down to the bottom, while the two weak pixels left by the noise connect to nothing and are dropped.
 
 </Step>
 </Steps>
@@ -1204,7 +1209,9 @@ A detector slides the window over the photo at several sizes and reports the win
 </Column>
 </Columns>
 
-**Bag of visual words: classifying whole images.** A detector asks "where is the object?". To ask "what is in this photo?", you need one feature vector for the whole image. SIFT gives each image a different number of 128-number descriptors, but a classifier needs an input of fixed length. The <Term id="bag-of-visual-words">bag of visual words</Term> (2004) borrows an idea from text classification, where a document is described by how often each word of a vocabulary appears in it.
+**Bag of visual words: classifying whole images.** A detector asks "where is the object?". To ask "what is in this photo?", you need one feature vector for the whole image, but SIFT gives each image a different number of 128-number descriptors.
+
+The <Term id="bag-of-visual-words">bag of visual words</Term> (2004) borrows an idea from text classification, where a document is described by how often each word of a vocabulary appears in it.
 
 <Cards cols={3}>
 <Card title="Build a vocabulary" icon="📚">Collect descriptors from many training images and group them with k-means into $k$ clusters. Each cluster centre is a "visual word", such as a typical corner or a typical patch of fur.</Card>
@@ -1284,7 +1291,9 @@ The panel at the bottom of the HOG demo shows the 8 first-layer kernels of the s
 <Columns>
 <Column>
 
-**An idea from biology.** In the 1950s and 1960s, David Hubel and Torsten Wiesel found that neurons in the visual cortex of the cat respond to an edge of one particular orientation in a small region of the visual field, the neuron's receptive field. Simple cells respond to an edge at a precise position, complex cells to the same edge over a slightly larger region. Gabor filters, on the right, turned out to be a good model of simple cells, and this hierarchy of small detectors inspired the layers of a CNN.
+**An idea from biology.** In the 1950s and 1960s, David Hubel and Torsten Wiesel found neurons in the visual cortex of the cat that respond to an edge of one orientation, in one small region of the visual field: the neuron's receptive field. Simple cells respond to an edge at a precise position, complex cells to the same edge over a slightly larger region.
+
+Gabor filters, on the right, are a good model of simple cells, and this hierarchy of small detectors inspired the layers of a CNN.
 
 </Column>
 <Column>

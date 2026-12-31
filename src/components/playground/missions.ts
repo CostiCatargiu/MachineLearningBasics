@@ -8,7 +8,7 @@ import type { OpsPreset } from "./OpsLab";
 import type { LivePreset } from "./LiveDetector";
 import { examples } from "./python/examples";
 
-export type TabId = "images" | "detection" | "python" | "ops" | "gallery" | "live";
+export type TabId = "proc" | "teach" | "fix" | "images" | "detection" | "python" | "ops" | "gallery" | "live";
 
 type Base = {
   id: string;
@@ -998,6 +998,96 @@ const ALL: Mission[] = [
       why: "Precision at each rank counts all boxes above it, so an early false positive is in every count.",
     },
   },
+  {
+    id: "gan-collapse",
+    title: "Can you make a GAN collapse?",
+    lesson: "gans",
+    anchor: "what-goes-wrong",
+    tab: "python",
+    example: "gan-ring",
+    level: "deeper",
+    minutes: 5,
+    steps: ["Press Run and read how many of the 8 groups are covered.", "Set G_STEPS to 10 in the third line and run again.", "Compare the last picture of both runs."],
+    lookFor: "With one step each, the fakes spread over all eight groups. With ten generator steps for each step of the judge, they crowd into one place and cover at most one group.",
+    check: {
+      question: "Why does the generator crowd into one place?",
+      options: ["One good spot fools a judge that learns too slowly", "It has too few neurons for eight groups", "The real data has only one group"],
+      answer: 0,
+      why: "The same network covers all eight groups with a balanced training. Without a quick answer from the judge, one spot is enough to win.",
+    },
+  },
+  {
+    id: "shuffled-places",
+    title: "What is a picture without the places of its pieces?",
+    lesson: "vision-transformers",
+    anchor: "what-the-model-looks-at",
+    tab: "python",
+    example: "patches-shuffled",
+    level: "starter",
+    minutes: 3,
+    steps: ["Press Run and read the four scores.", "Compare the second and the third one.", "Set P = 4 and run again."],
+    lookFor: "In order: 96 %. Shuffled test pictures: 9 %, as bad as guessing. Trained on the same shuffle: 96 % again, because each place still means the same thing every time.",
+    check: {
+      question: "Why does the model score 96 % again when training and test pictures are shuffled in the same way?",
+      options: ["Each place holds the same part of the digit in every picture", "Shuffling makes digits easier", "The model puts the patches back in order"],
+      answer: 0,
+      why: "The model does not need the usual order, only a consistent one. A position tells it which piece it is looking at.",
+    },
+  },
+  {
+    id: "yolo-low-threshold",
+    title: "How many boxes does a careless threshold let through?",
+    lesson: "yolo-one-pass",
+    anchor: "from-all-answers-to-a-few-boxes",
+    tab: "python",
+    example: "yolo-output",
+    level: "starter",
+    minutes: 4,
+    steps: ["Press Run: 3,549 answers become 16, then 3 boxes.", "Set CONF to 0.05 in the fourth line and run again.", "Set CONF back to 0.3 and IOU to 0.9."],
+    lookFor: "A low threshold lets weak false boxes in, all with scores near 0.05. A high IoU limit keeps the doubles of real objects, with good scores.",
+    check: {
+      question: "A colleague sees five good boxes on the same dog. Which number should change?",
+      options: ["The IoU limit of NMS should be lower", "The score threshold should be lower", "The network needs more classes"],
+      answer: 0,
+      why: "The doubles overlap a lot. With a lower limit, NMS treats them as the same object. Their scores are fine.",
+    },
+  },
+  {
+    id: "yolo-one-class",
+    title: "Does a YOLO for one class get much smaller?",
+    lesson: "yolo-blocks",
+    anchor: "the-whole-network",
+    tab: "python",
+    example: "yolo-weights",
+    level: "starter",
+    minutes: 3,
+    steps: ["Press Run and note the total of size n.", "Set classes = 1 in the third line and run again.", "Compare backbone, neck and head."],
+    lookFor: "Only the head changes: from 897,664 to 751,507 weights for size n. The total falls by less than 5 %.",
+    check: {
+      question: "Why does the total hardly change?",
+      options: ["The backbone and the neck do not depend on the classes", "One class needs as many labels as 80", "The box needs 80 numbers"],
+      answer: 0,
+      why: "The classes only appear in the last layers of the head. Everything before finds features that serve all classes.",
+    },
+  },
+  {
+    id: "yolo-iou-stuck",
+    title: "Why do 143 of 200 boxes never move?",
+    lesson: "yolo-training",
+    anchor: "the-loss-for-the-box",
+    tab: "python",
+    example: "box-loss-race",
+    level: "deeper",
+    minutes: 5,
+    steps: ["Press Run and read the line for IoU.", "Compare with GIoU and CIoU.", "Change -0.8, 0.8 to -0.3, 0.3 and run again."],
+    lookFor: "With plain IoU, the 143 boxes that do not touch their target stay where they are. GIoU and CIoU bring all 200 home. When almost all boxes overlap at the start, the three losses end nearly the same.",
+    check: {
+      question: "What is special about the 143 boxes?",
+      options: ["They do not overlap their target, so the IoU loss has no slope", "They are too large", "Their targets have another class"],
+      answer: 0,
+      why: "IoU is 0 for them, and also after any small move. A flat loss gives no direction.",
+    },
+  },
 ];
 
 const exampleIds = new Set(examples.map((e) => e.id));
@@ -1007,7 +1097,7 @@ export const MISSIONS: Mission[] = ALL.filter((m) => m.tab !== "python" || examp
 
 export const MISSION_BY_ID: Record<string, Mission> = Object.fromEntries(MISSIONS.map((m) => [m.id, m]));
 
-export const TAB_LABELS: Record<TabId, string> = { images: "Image lab", detection: "Detection lab", python: "Python", ops: "Image operations", gallery: "All lesson demos", live: "Live detector" };
+export const TAB_LABELS: Record<TabId, string> = { proc: "Procedures", teach: "Train your own", fix: "Fix the model", images: "Image lab", detection: "Detection lab", python: "Python", ops: "Image operations", gallery: "All lesson demos", live: "Live detector" };
 
 export function missionsOf(tab: TabId) {
   return MISSIONS.filter((m) => m.tab === tab);

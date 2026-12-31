@@ -1,4 +1,6 @@
-In lesson 18, One-stage detectors, you met YOLOv1: a grid over the image and one forward pass that predicts every box. Ten years later, "YOLO" is a family of more than fifteen versions from at least six groups, and it is the detector you are most likely to run in a real product. This lesson follows the family from YOLOv1 to YOLO26, explains the ideas each era added, and shows how to adapt a recent model to small objects.
+In lesson 18, One-stage detectors, you met YOLOv1: a grid over the image and one forward pass that predicts every box. Ten years later, "YOLO" is a family of more than fifteen versions from at least six groups, and the detector you are most likely to run in a real product.
+
+This lesson follows the family from YOLOv1 to YOLO26, explains the ideas each era added, and shows how to adapt a recent model to small objects.
 
 ## YOLO in action
 
@@ -129,7 +131,9 @@ $x_1 = 209.6 - 156.6 / 2 = 131.3$, $y_1 = 140.8 - 81.4 / 2 = 100.1$, $x_2 = 287.
 <Columns>
 <Column>
 
-**Anchor-free (YOLOX, YOLOv8 and later).** The head drops the anchors and predicts from **anchor points**, the centers of the feature-map cells. As in FCOS from lesson 18, each point predicts the distances $l, t, r, b$ from itself to the four sides of the box. There are no anchor shapes to tune for a new dataset. YOLOX and YOLOv8 also use a <Term id="decoupled-head">decoupled head</Term>: one branch for the class scores and another for the box.
+**Anchor-free (YOLOX, YOLOv8 and later).** The head drops the anchors and predicts from **anchor points**, the centers of the feature-map cells. As in FCOS from lesson 18, each point predicts the distances $l, t, r, b$ from itself to the four sides of the box, so there are no anchor shapes to tune for a new dataset.
+
+YOLOX and YOLOv8 also use a <Term id="decoupled-head">decoupled head</Term>: one branch for the class scores and another for the box.
 
 **Distributions (YOLOv8 to YOLOv12).** Instead of one number per side, the head outputs 16 probabilities, one for each distance of 0, 1, ..., 15 feature-map cells. The distance is their expected value. The loss that trains this, the <Term id="dfl">distribution focal loss</Term> (DFL), pushes the probability onto the two whole numbers next to the true distance. A blurry edge can then show up as a wider distribution.
 
@@ -226,7 +230,12 @@ A 640 × 640 image gives 8,400 prediction points, and an image may hold three ob
 <Columns>
 <Column>
 
-The <Term id="task-aligned-assigner">task-aligned assigner</Term> looks at every point inside an object's box. For each point it takes two numbers from the current network: $s$, the predicted score for the object's class, and $u$, the IoU of the predicted box with the true box. It combines them into one alignment score and keeps the $k$ best points as positives. A point that is good at both tasks is trained further on both, so the boxes with high scores are also the precise ones.
+The <Term id="task-aligned-assigner">task-aligned assigner</Term> looks at every point inside an object's box and takes two numbers from the current network:
+
+- $s$, the predicted score for the object's class;
+- $u$, the IoU of the predicted box with the true box.
+
+It combines them into one alignment score and keeps the $k$ best points as positives. A point that is good at both tasks is trained further on both, so the boxes with high scores are also the precise ones.
 
 The exponents decide which task counts more. With YOLOv12's defaults, $\alpha = 0.5$, $\beta = 6.0$ and $k = 10$, the IoU dominates: a small gain in $u$ raised to the sixth power beats a large gain in $s$.
 
@@ -509,7 +518,9 @@ plt.show()
 <Columns>
 <Column>
 
-To train on your own data, you describe the dataset in a small YAML file: the folders of the images and labels, and the class names. `coco8.yaml` is a built-in example with 8 images, which the package downloads by itself. Three epochs on it take a minute and show the whole loop. Validation then computes the COCO metrics of lesson 20, Evaluating detectors: `map` is AP averaged over IoU thresholds 0.50 to 0.95, and `map50` is AP at IoU 0.5.
+To train on your own data, you describe the dataset in a small YAML file: the folders of the images and labels, and the class names. `coco8.yaml` is a built-in example with 8 images, which the package downloads by itself. Three epochs on it take a minute and show the whole loop.
+
+Validation then computes the COCO metrics of lesson 20, Evaluating detectors: `map` is AP averaged over IoU thresholds 0.50 to 0.95, and `map50` is AP at IoU 0.5.
 
 </Column>
 <Column>
@@ -686,7 +697,9 @@ Consecutive video frames are almost identical. A random split puts near-copies o
 <Columns>
 <Column>
 
-**The loss.** In YOLOv12's standard loss every positive has about the same weight, so large objects, which produce stronger IoU gradients, dominate training. The study weights positive $j$ at epoch $t$ with a **curriculum**: small objects count most at the start, and the weights even out towards the end. The weights multiply the IoU and DFL terms, which are also capped, with caps that depend on the epoch, so that wrong labels cannot cause loss spikes.
+**The loss.** In YOLOv12's standard loss every positive has about the same weight, so large objects, which produce stronger IoU gradients, dominate training. The study weights positive $j$ at epoch $t$ with a **curriculum**: small objects count most at the start, and the weights even out towards the end.
+
+The weights multiply the IoU and DFL terms. Both are also capped, with caps that depend on the epoch, so that wrong labels cannot cause loss spikes.
 
 The assigner changed too: $k$ from 10 to 13 and $\alpha, \beta$ from 0.5, 6.0 to 0.7, 4.0, so small objects get more positive points, as in the demo of section 21.4. An extra L1 loss on the centers of small objects brought no gain and was dropped.
 

@@ -35,6 +35,11 @@ export function SiteFooter() {
           <p className="mb-3 text-xs font-semibold tracking-wider text-foreground/50 uppercase">Explore</p>
           <ul className="space-y-2 text-sm text-foreground/70">
             <li>
+              <Link href="/guide" className="hover:text-foreground">
+                How to use this site
+              </Link>
+            </li>
+            <li>
               <Link href="/lessons" className="hover:text-foreground">
                 All {lessons.length} lessons
               </Link>
@@ -46,7 +51,7 @@ export function SiteFooter() {
             </li>
             <li>
               <Link href="/playground" className="hover:text-foreground">
-                Python playground
+                Playground
               </Link>
             </li>
             <li>

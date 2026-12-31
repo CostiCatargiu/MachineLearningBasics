@@ -1,0 +1,308 @@
+YOLO stands for "you only look once". Lesson 18 explained the idea, and lesson 21 followed the family from the first version to the latest. This module opens one up.
+
+The network on this page is YOLOX-nano, a published YOLO with 0.9 million weights. It runs in your browser, so you can stop it at any layer, ask single cells what they see, and use your own photos. Nothing is uploaded.
+
+## A photo goes in once
+
+Before YOLO, many detectors looked at a photo thousands of times: once for every region that might hold an object. A YOLO sends the whole photo through one network a single time. All boxes and all classes come out together.
+
+<Analogy title="Reading a page or taking it in" icon="👁️" limits="Your eyes still jump from place to place. The network does not: every place of the photo is processed by the same filters, at the same time.">You can search a crowd for a friend by checking one face after another. Or you can take in the whole scene, and a red jacket catches your eye at once. A YOLO works the second way.</Analogy>
+
+<YoloXrayDemo />
+
+<Columns>
+<Column>
+
+The network has three parts, and you can see each of them at work:
+
+- The **backbone** (stem to stage 5) turns the photo into maps. From stage to stage they get smaller, and each cell stands for more of the photo.
+- The **neck** mixes coarse maps, which know *what* is there, with fine maps, which know *where*.
+- The **head** reads three maps, P3, P4 and P5, and turns every cell into an answer.
+
+</Column>
+<Column>
+
+A <Term id="feature-map">feature map</Term> is a grid of numbers: one number for each place, which says how strongly one learned pattern was found there. The stem has 16 maps, stage 5 has 256.
+
+The deeper you go, the less the maps look like the photo. They stop describing light and dark and start describing parts and objects.
+
+</Column>
+</Columns>
+
+### It does not scan the photo
+
+People often imagine that the network moves over the photo like a reader over a page. A convolution does the same work at every place, and all places share the results in between. This program shows it with a tiny network: the answer of one cell is the same, whether you give it the whole picture or only the piece that this cell can see.
+
+<CodeCell title="one_pass.py">
+
+```python
+import numpy as np
+
+rng = np.random.default_rng(0)
+work = 0                                   # counts multiplications
+
+def conv(x, w):                            # 3 x 3 window, stride 2, no padding
+    global work
+    c, n = x.shape[0], (x.shape[1] - 3) // 2 + 1
+    y = np.zeros((len(w), n, n))
+    for i in range(n):
+        for j in range(n):
+            y[:, i, j] = (w * x[:, 2*i:2*i+3, 2*j:2*j+3]).sum((1, 2, 3))
+            work += w.size
+    return np.maximum(y, 0)
+
+layers = [rng.normal(size=(8, 1, 3, 3)), rng.normal(size=(16, 8, 3, 3)), rng.normal(size=(16, 16, 3, 3))]
+def network(x):
+    for w in layers:
+        x = conv(x, w)
+    return x
+
+picture = rng.random((1, 127, 127))
+whole = network(picture)
+one_pass = work
+print("one pass:", whole.shape[1], "x", whole.shape[2], "cells,", f"{one_pass:,} multiplications")
+
+# cell (4, 7) sees 15 x 15 pixels, and its neighbour starts 8 pixels further
+piece = picture[:, 4*8:4*8+15, 7*8:7*8+15]
+work = 0
+alone = network(piece)
+print("the same cell from its piece alone:", np.allclose(whole[:, 4, 7], alone[:, 0, 0]))
+print(f"one piece: {work:,} multiplications, all {15*15} pieces: {work * 15 * 15:,}")
+print(f"one pass needs {work * 225 / one_pass:.1f} times less work")
+```
+
+</CodeCell>
+
+Here the saving is small, because three layers see only a little. In a deep network the pieces are almost as large as the picture and overlap nearly completely, so sharing saves far more.
+
+<InShort>A YOLO does not look at places one after another. It computes the answers for all places together and shares the work.</InShort>
+
+<Quiz
+  id="yolo-once"
+  question="A photo shows 3 people, another one 50. How does the time for YOLO's pass through the network change?"
+  options={["It is about 17 times longer", "It stays the same", "It is a little longer for every person", "It is shorter, because there is less background"]}
+  answer={1}
+  explanation="The network does the same multiplications for every photo of the same size. Only the clean-up after it, non-maximum suppression, depends on the number of boxes."
+/>
+
+## What one cell can see
+
+A cell of a deep map depends on a square of the photo: its <Term id="receptive-field">receptive field</Term>. Every layer with a window larger than 1 × 1 makes it grow, and every step with stride 2 makes it grow faster.
+
+<Columns>
+<Column>
+
+<Callout type="math" title="How the receptive field grows">
+
+Start with $r = 1$ and a step of $j = 1$ pixel. For each layer with window $k$ and stride $s$:
+
+$$
+r \leftarrow r + (k - 1) \cdot j, \qquad j \leftarrow j \cdot s
+$$
+
+$r$ is the side of the square a cell can see, and $j$ is the distance in pixels between two neighbouring cells.
+
+</Callout>
+
+</Column>
+<Column>
+
+<Steps title="The first layers of YOLOX-nano">
+<Step title="Focus">
+
+The first step joins blocks of 2 × 2 pixels: $r = 2$, $j = 2$.
+
+</Step>
+<Step title="Stem: a 3 × 3 window">
+
+$r = 2 + 2 \cdot 2 = 6$. That is the 6 of the X-ray above.
+
+</Step>
+<Step title="Stage 2: 3 × 3 with stride 2">
+
+$r = 6 + 2 \cdot 2 = 10$, and then $j = 4$.
+
+</Step>
+<Step title="Stage 2: another 3 × 3 window">
+
+$r = 10 + 2 \cdot 4 = 18$.
+
+</Step>
+</Steps>
+
+</Column>
+</Columns>
+
+This number is only an upper limit. Pixels in the middle reach the cell on many ways through the layers, pixels at the rim on very few. Luo and colleagues showed in 2016 that the *effective* receptive field looks like a bell curve and covers only a part of the possible one. The picture shows the same for a real YOLO:
+
+<CellSeesDiagram />
+
+<Callout type="info" title="Why this matters for your own detector">
+
+A cell can only name an object if it sees enough of it. For large objects you need deep layers, a block such as SPPF (lesson 40) or attention. For small objects you need fine maps, because on a coarse one the object is a fraction of a cell.
+
+</Callout>
+
+<Exercise id="receptive-field-yolo" title="Compute a receptive field">
+
+Write `receptive_field(layers)`. `layers` is a list of pairs `(window, stride)`, in the order in which the picture passes them. Return the pair `(r, j)` after the last layer.
+
+<Starter>
+
+```python
+def receptive_field(layers):
+    r, j = 1, 1
+    # your code here
+    return r, j
+```
+
+</Starter>
+
+<Tests>
+
+```python
+check(lambda: receptive_field([(3, 1)]) == (3, 1), "one 3 x 3 layer sees 3 pixels")
+check(lambda: receptive_field([(2, 2), (3, 1), (3, 2), (3, 1)]) == (18, 4), "the first layers of YOLOX-nano see 18 pixels, with 4 pixels between cells")
+check(lambda: receptive_field([(3, 2)] * 5) == (63, 32), "five 3 x 3 layers with stride 2 see 63 pixels")
+check(lambda: receptive_field([(1, 1)] * 10) == (1, 1), "1 x 1 layers see nothing new")
+```
+
+</Tests>
+
+<Hint>Go through the layers with `for k, s in layers:` and update `r` before `j`.</Hint>
+
+<Solution>
+
+```python
+def receptive_field(layers):
+    r, j = 1, 1
+    for k, s in layers:
+        r += (k - 1) * j
+        j *= s
+    return r, j
+```
+
+</Solution>
+
+</Exercise>
+
+## Ask a cell
+
+The head gives 85 numbers for every cell of P3, P4 and P5: four for a box, one for "there is an object here", and 80 for the classes of the COCO dataset. The three grids together have $52^2 + 26^2 + 13^2 = 3{,}549$ cells.
+
+<YoloCellDemo />
+
+<Columns>
+<Column>
+
+Things to try:
+
+- Click the head and then the feet of a person. Different cells, almost the same box.
+- Click the sky. The cell gives a box and a class too, but the first number says "nothing here".
+- Switch the grid. Each size of object lives on its own level.
+
+The class and the box come out of the same pass, from the same cell. There is no second step that looks at the box and decides what is in it.
+
+</Column>
+<Column>
+
+<Callout type="math" title="From four numbers to a box">
+
+For the cell in column $c_x$ and row $c_y$ of a grid with stride $s$, YOLOX reads its raw numbers $(a, b, w, h)$ as
+
+$$
+\begin{aligned}
+x &= (a + c_x) \cdot s, & y &= (b + c_y) \cdot s, \\
+\text{width} &= e^{w} \cdot s, & \text{height} &= e^{h} \cdot s
+\end{aligned}
+$$
+
+The score is objectness times class probability. YOLOv8 and later have no objectness; the class score alone says how sure they are.
+
+</Callout>
+
+</Column>
+</Columns>
+
+<Exercise id="decode-yolox-cell" title="Turn one cell into a detection">
+
+Write `decode_cell(row, cx, cy, stride)`. `row` is an array: 4 raw box numbers, the objectness, then one probability for each class. Return a tuple `(x1, y1, x2, y2, score, class_index)`, with the corners in pixels and the score as objectness times the best class probability.
+
+<Starter>
+
+```python
+import numpy as np
+
+def decode_cell(row, cx, cy, stride):
+    # your code here
+    return (0, 0, 0, 0, 0, 0)
+```
+
+</Starter>
+
+<Tests>
+
+```python
+check(lambda: close(decode_cell(np.array([0.5, 0.5, 0, 0, 1.0, 0.2, 0.8]), 0, 0, 8), (0, 0, 8, 8, 0.8, 1)), "raw size 0 gives a box of one cell")
+check(lambda: close(decode_cell(np.array([0.61, 0.34, 0.31, 1.48, 0.99, 0.85, 0.0]), 9, 14, 16), (142.854, 194.293, 164.666, 264.587, 0.8415, 0), tol=0.01), "the person of the demo: about 22 x 70 pixels, score 0.84")
+check(lambda: decode_cell(np.array([0, 0, 0, 0, 0.0, 0.3, 0.9]), 3, 3, 32)[4] == 0, "no object, no score, whatever the class says")
+check(lambda: decode_cell(np.array([0, 0, 1, 1, 0.5, 0.1, 0.2, 0.7, 0.3]), 1, 1, 8)[5] == 2, "the class with the highest probability wins")
+```
+
+</Tests>
+
+<Hint>The centre is `(row[0] + cx) * stride`, the width `np.exp(row[2]) * stride`. The corners are half a width and half a height away from the centre.</Hint>
+
+<Hint>`k = int(np.argmax(row[5:]))` gives the class, and `row[4] * row[5 + k]` the score.</Hint>
+
+<Solution>
+
+```python
+import numpy as np
+
+def decode_cell(row, cx, cy, stride):
+    x, y = (row[0] + cx) * stride, (row[1] + cy) * stride
+    w, h = np.exp(row[2]) * stride, np.exp(row[3]) * stride
+    k = int(np.argmax(row[5:]))
+    return (x - w / 2, y - h / 2, x + w / 2, y + h / 2, row[4] * row[5 + k], k)
+```
+
+</Solution>
+
+</Exercise>
+
+## From all answers to a few boxes
+
+After the pass there are always 3,549 answers. Two steps turn them into a result: drop the cells that are not sure, then keep only the best of several boxes for the same object. The second step is <Term id="nms">non-maximum suppression</Term>, which you know from lesson 16.
+
+<YoloFunnelDemo />
+
+<Compare title="The same network, four photos" options={["Bus stop", "Sidewalk", "Kitchen", "Dog walk"]}
+  rows={[["Answers of the network", "3,549", "3,549", "3,549", "3,549"], ["Score of at least 0.3", "94", "69", "38", "10"], ["Boxes after NMS (IoU 0.45)", "14", "12", "6", "3"]]}
+  verdict="The network's part never changes. Only the clean-up depends on the scene." />
+
+In the photo of the dog walk, two of the three boxes lie on the dog. One says "dog" (0.34), the other "person" (0.31). NMS works class by class, so it keeps both. The dog is only 12 pixels wide here: a single pass is fast, not perfect.
+
+<Callout type="info" title="Where does the work go?">
+
+One pass of YOLOX-nano takes 523 million multiplications: 51 % in the backbone, 29 % in the neck and 20 % in the head. The backbone alone has half of the 0.9 million weights.
+
+</Callout>
+
+<Quiz
+  id="yolo-3549"
+  question="YOLOX-nano gets a 640 × 640 picture instead of 416 × 416. The strides stay 8, 16 and 32. How many cells answer now?"
+  options={["3,549, the network is the same", "5,460", "8,400", "25,200"]}
+  answer={2}
+  explanation="640 / 8 = 80, 640 / 16 = 40 and 640 / 32 = 20. 80² + 40² + 20² = 6,400 + 1,600 + 400 = 8,400. The weights do not change, only the number of places where they are used."
+/>
+
+<KeyIdeas>
+
+- A YOLO sends the whole picture through one network once. The work is the same for every picture of the same size.
+- It does not scan. Convolutions compute all places together and share everything in between.
+- The backbone finds patterns, the neck mixes meaning with position, and the head turns every cell into a box, a score and a class.
+- A cell can see a large square, but it uses mainly the middle of it.
+- A score threshold and NMS turn thousands of answers into a few boxes.
+
+</KeyIdeas>

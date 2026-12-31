@@ -55,7 +55,7 @@ export function FasterRcnnDiagram() {
     <DiagramFrame caption="Faster R-CNN. The backbone runs once per image. Stage 1 proposes regions from anchors; stage 2 crops the features of each proposal and classifies and refines it.">
       <svg
         viewBox="0 0 1200 470"
-        className="h-auto w-full min-w-[760px]"
+        className="h-auto w-full max-sm:min-w-[760px]!"
         role="img"
         aria-label="Faster R-CNN pipeline. An image goes through a backbone CNN, optionally with a feature pyramid, and gives a feature map. Stage 1, the region proposal network, places anchors at every position of the feature map, predicts an objectness score and four box offsets for each anchor, decodes them into proposals and removes duplicates with non-maximum suppression. Stage 2 uses RoIAlign to crop a 7 by 7 feature grid for each proposal from the same feature map, and a head predicts a class and a refined box for each one, giving the final detections."
       >

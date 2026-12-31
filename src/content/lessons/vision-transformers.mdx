@@ -1,0 +1,314 @@
+A CNN looks at a picture through small windows. A <Term id="vit">vision transformer</Term> does something that sounds much too simple: it cuts the picture into squares and reads them like the words of a sentence.
+
+It works. Vision transformers are now the image part of many systems that describe photos, find objects by name or cut out anything you click on. This lesson shows how a picture becomes tokens, what the model looks at, and when a CNN is still the better choice.
+
+## A picture as a sentence
+
+A transformer wants a list of vectors. The Vision Transformer (ViT), published by Google researchers in 2020, makes this list in the plainest way there is.
+
+<PatchesAnimDiagram />
+
+<Columns>
+<Column>
+
+Everything after the patches is the transformer you know from lesson 35, Inside a transformer. It is an encoder: there is no mask, so each patch can look at all others.
+
+The extra <Term id="class-token">class token</Term> starts without any picture content. In every block it collects what it needs from the patches. At the end, only its vector goes to the output layer. Some models leave it out and average all patches instead.
+
+</Column>
+<Column>
+
+<Callout type="math" title="From a picture to tokens">
+
+A picture with side $H$ and patches with side $P$ gives
+
+$$
+n = \left(\frac{H}{P}\right)^2 \text{ patches of } P \cdot P \cdot 3 \text{ numbers.}
+$$
+
+Each patch $\mathbf{x}_i$ becomes a token: $\mathbf{z}_i = \mathbf{x}_i E + \mathbf{p}_i$, with one learned matrix $E$ for all patches and one learned position $\mathbf{p}_i$ for each place.
+
+</Callout>
+
+</Column>
+</Columns>
+
+<PatchTokensDemo />
+
+<Steps title="ViT-B/16 in numbers">
+<Step title="Patches">
+
+The picture has 224 × 224 pixels, the patches 16 × 16. $224 / 16 = 14$, so there are $14 \cdot 14 = 196$ patches.
+
+</Step>
+<Step title="Numbers per patch">
+
+$16 \cdot 16 \cdot 3 = 768$. The matrix $E$ maps them to the width of the model, which for size B is also 768.
+
+</Step>
+<Step title="Tokens">
+
+With the class token there are 197 tokens. Each head compares $197 \cdot 197 = 38{,}809$ pairs.
+
+</Step>
+<Step title="The body">
+
+12 blocks with 12 heads each. The whole model has about 86 million weights.
+
+</Step>
+</Steps>
+
+<CodeCell title="patches.py">
+
+```python
+import numpy as np
+
+rng = np.random.default_rng(0)
+image = rng.random((224, 224, 3))       # height, width, colours
+p = 16
+
+rows = image.shape[0] // p
+cols = image.shape[1] // p
+patches = image.reshape(rows, p, cols, p, 3).transpose(0, 2, 1, 3, 4).reshape(rows * cols, -1)
+print("patches:", patches.shape)        # one row per patch
+
+d = 768
+E = rng.normal(0, 0.02, (p * p * 3, d))              # the learned matrix, here random
+class_token = np.zeros((1, d))
+positions = rng.normal(0, 0.02, (rows * cols + 1, d))
+tokens = np.concatenate([class_token, patches @ E]) + positions
+print("tokens: ", tokens.shape)
+
+# patch 17 is row 1, column 3: check it against the picture
+print("same pixels:", np.array_equal(patches[17].reshape(p, p, 3), image[16:32, 48:64]))
+```
+
+</CodeCell>
+
+<Callout type="tip" title="A convolution in disguise">
+
+Cutting into patches and multiplying each by the same matrix is a convolution with a 16 × 16 kernel and stride 16. Most libraries write it that way.
+
+</Callout>
+
+<Exercise id="patchify" title="Cut a picture into patches">
+
+Write `patchify(image, p)` for a grey picture, a 2D array whose sides are multiples of `p`. Return an array with one row per patch and `p * p` columns. The patches go from left to right and from top to bottom, and so do the pixels inside each patch.
+
+<Starter>
+
+```python
+import numpy as np
+
+def patchify(image, p):
+    # your code here
+    return np.zeros((1, p * p))
+```
+
+</Starter>
+
+<Tests>
+
+```python
+img = np.arange(16).reshape(4, 4)
+check(lambda: patchify(img, 2).shape == (4, 4), "a 4x4 picture with p = 2 gives 4 patches of 4 pixels")
+check(lambda: patchify(img, 2)[0].tolist() == [0, 1, 4, 5], "the first patch holds the pixels 0, 1, 4, 5")
+check(lambda: patchify(img, 2)[1].tolist() == [2, 3, 6, 7], "the second patch is to the right of the first: 2, 3, 6, 7")
+check(lambda: patchify(np.zeros((6, 9)), 3).shape == (6, 9), "a 6x9 picture with p = 3 gives 2 * 3 = 6 patches of 9 pixels")
+```
+
+</Tests>
+
+<Hint>Two loops are fine: one over the rows of patches, one over the columns. Take `image[r:r+p, c:c+p].ravel()` each time.</Hint>
+
+<Hint>Without loops: reshape to `(rows, p, cols, p)`, swap the two middle axes, and reshape to `(rows * cols, p * p)`.</Hint>
+
+<Solution>
+
+```python
+import numpy as np
+
+def patchify(image, p):
+    rows, cols = image.shape[0] // p, image.shape[1] // p
+    return image.reshape(rows, p, cols, p).transpose(0, 2, 1, 3).reshape(rows * cols, p * p)
+```
+
+</Solution>
+
+</Exercise>
+
+## What the model looks at
+
+The small vision transformer below was trained on 8,500 handwritten digits. The yellow squares show where its class token looks before it gives its answer.
+
+<VitDigitDemo />
+
+<Columns>
+<Column>
+
+The attention follows the strokes and mostly leaves the empty corners alone. Nobody told the model where the digit is.
+
+The two checkboxes show what the positions do. In our test on 1,500 digits, the trained model got 97.5 % right. With the patches shuffled it fell to 18.3 %: each piece says "I am at the top left", and that is no longer true.
+
+A second model was trained **without** positions. It reaches 74.4 %, in any order. It knows which pieces of strokes there are, but not how they fit together.
+
+</Column>
+<Column>
+
+<Callout type="exercise" title="Experiments">
+
+1. Compare the attention of block 1 and block 2 on the same digit.
+2. Draw a 7, then add a small bar in the middle. Does the attention move?
+3. Shuffle the patches with positions on, and then with positions off. Which model does not care, and why?
+
+</Callout>
+
+</Column>
+</Columns>
+
+<Callout type="warning" title="Attention is a hint, not a proof">
+
+A bright patch means that information was taken from there. It does not prove that this patch caused the answer. Use these maps to find questions, for example whether a model looks at the background.
+
+</Callout>
+
+<Quiz
+  id="shuffled-patches"
+  question="A ViT is trained without position information. You shuffle the patches of a test picture. What happens to its answer?"
+  options={["It changes completely", "It stays exactly the same", "The model gives an error", "It gets better"]}
+  answer={1}
+  explanation="Without positions the class token takes a weighted sum over a set of patches. The order of a set does not matter, so the answer is the same, and so is its limited quality."
+/>
+
+## CNN or vision transformer?
+
+A convolution has two assumptions built in: neighbouring pixels belong together, and a pattern means the same wherever it appears. A ViT has to learn both from data.
+
+This shows in the results of the original paper. Trained on the 1.3 million pictures of ImageNet alone, ViT was a little worse than CNNs of similar size. After pretraining on 300 million pictures it overtook them.
+
+<Compare title="Two ways to see" options={["CNN", "Vision transformer"]}
+  rows={[["Sees at first", "a small window", "the whole picture"], ["Built-in knowledge", "neighbours matter, patterns can move", "almost none"], ["Little data, no pretrained model", "works well", "learns by heart easily"], ["Very large datasets", "good", "often better"], ["Double the side of the picture", "4 × the work", "16 × the attention scores"], ["Joins easily with text", "needs an extra step", "yes, both are tokens"]]}
+  best={[-1, 0, 0, 1, 0, 1]} verdict="In practice you start from a pretrained model in both cases. Then the choice depends on speed, memory and which pretrained weights fit your pictures." />
+
+<Cards cols={3}>
+<Card title="DeiT" icon="🎓">Trained on ImageNet only, with strong augmentation and a CNN as a teacher. It showed that a ViT does not need 300 million pictures.</Card>
+<Card title="Swin" icon="🪟">Attention only inside small windows, which are shifted from one block to the next. Patches are merged on the way, so it has several scales, like a CNN.</Card>
+<Card title="DINO" icon="🦖">Learns from pictures without any labels, by making two views of the same picture agree. Its features are useful for many tasks.</Card>
+</Cards>
+
+### Why windows help
+
+Attention compares all pairs. With 4 × 4 patches, a 224 × 224 picture has $56 \cdot 56 = 3{,}136$ tokens, and that means 9.8 million pairs per head.
+
+If each token only looks at the 49 tokens of its own 7 × 7 window, there are $3{,}136 \cdot 49 = 153{,}664$ pairs, 64 times fewer. Larger pictures then cost only as much more as they have more patches.
+
+<Exercise id="attention-pairs" title="Count the comparisons">
+
+Write `attention_pairs(side, patch, window=None)` that returns how many pairs of tokens one attention head compares. The picture is `side` × `side` pixels, the patches `patch` × `patch`. There is no class token.
+
+- Without a window, every token is compared with every token.
+- With a window of `window` × `window` tokens, each token is only compared with the tokens of its window.
+
+<Starter>
+
+```python
+def attention_pairs(side, patch, window=None):
+    # your code here
+    return 0
+```
+
+</Starter>
+
+<Tests>
+
+```python
+check(lambda: attention_pairs(224, 16) == 38416, "224 / 16 = 14, so 196 tokens and 196 * 196 = 38,416 pairs")
+check(lambda: attention_pairs(224, 4, window=7) == 153664, "3,136 tokens with windows of 7 x 7 give 153,664 pairs")
+check(lambda: attention_pairs(448, 16) == 16 * attention_pairs(224, 16), "twice the side means 16 times the pairs without windows")
+check(lambda: attention_pairs(448, 4, window=7) == 4 * attention_pairs(224, 4, window=7), "with windows, twice the side means only 4 times the pairs")
+```
+
+</Tests>
+
+<Hint>The number of tokens is `(side // patch) ** 2`.</Hint>
+
+<Hint>Each token is compared with `tokens` others without a window, and with `window * window` with one.</Hint>
+
+<Solution>
+
+```python
+def attention_pairs(side, patch, window=None):
+    tokens = (side // patch) ** 2
+    partners = tokens if window is None else window * window
+    return tokens * partners
+```
+
+</Solution>
+
+</Exercise>
+
+<Quiz
+  id="small-data"
+  question="You have 400 labelled photos of plant diseases and no pretrained model is allowed. What is the safest start?"
+  options={["A large ViT trained from zero", "A small CNN with augmentation", "A ViT without positions", "A Swin transformer with 1 × 1 patches"]}
+  answer={1}
+  explanation="A CNN knows about neighbouring pixels from the start, so it needs less data. With pretrained weights, a ViT would be a good choice as well."
+/>
+
+## Beyond one label
+
+The encoder gives a vector for every patch, not only for the class token. Other models build on these vectors, and you have already met some of them.
+
+<Cards cols={2}>
+<Card title="Detection: DETR" icon="📦">A decoder with a fixed number of learned queries asks the picture for objects through cross-attention. Each query answers with one box or with "nothing", so no NMS is needed. See lesson 18, One-stage detectors.</Card>
+<Card title="Masks: Segment Anything" icon="✂️">A large ViT encodes the picture once. A small decoder then turns each click into a mask. See lesson 24, Image segmentation.</Card>
+<Card title="Pictures and text: CLIP" icon="🔗">A ViT and a text transformer are trained together, so that a photo and its description get similar vectors. See lesson 25, Zero-shot detection.</Card>
+<Card title="Chat about pictures" icon="💬">The patch vectors are passed to a language model as if they were words. The model can then answer questions about a photo.</Card>
+</Cards>
+
+<UseCases title="Where vision transformers are used">
+<UseCase sector="Healthcare" icon="🩻" title="Reading large scans" impact="Links findings that are far apart in one picture.">Attention can connect two regions on opposite sides of a scan in a single step, where a CNN needs many layers.</UseCase>
+<UseCase sector="Earth observation" icon="🛰️" title="Satellite pictures" impact="One pretrained model serves many maps.">Models pretrained without labels on many satellite pictures are adapted to crops, forests or floods with few examples.</UseCase>
+<UseCase sector="Retail" icon="🛍️" title="Search with a photo" realtime impact="Finds the product you photographed.">The photo becomes one vector. The products with the closest vectors are shown.</UseCase>
+<UseCase sector="Accessibility" icon="🦯" title="Describing pictures" realtime impact="Gives people with low vision access to photos.">A vision transformer reads the picture and a language model puts it into words.</UseCase>
+</UseCases>
+
+### Use a pretrained ViT
+
+This program runs in Google Colab. It downloads a ViT-B/16 that was trained on ImageNet and asks it about a photo that comes with scikit-learn.
+
+```python
+import torch
+from PIL import Image
+from sklearn.datasets import load_sample_image
+from torchvision.models import vit_b_16, ViT_B_16_Weights
+
+weights = ViT_B_16_Weights.DEFAULT
+model = vit_b_16(weights=weights).eval()
+print("weights:", sum(p.numel() for p in model.parameters()))
+
+photo = Image.fromarray(load_sample_image("flower.jpg"))
+x = weights.transforms()(photo)[None]              # resize, crop and normalise as in training
+print("input:", tuple(x.shape))
+
+with torch.no_grad():
+    probs = model(x).softmax(dim=1)[0]
+for p, i in zip(*probs.topk(3)):
+    print(f"{weights.meta['categories'][i]:20s} {p:.1%}")
+```
+
+<Callout type="info" title="To train it on your own classes">
+
+Replace the last layer with `model.heads = torch.nn.Linear(768, number_of_classes)`, train only this layer first, and then a few of the last blocks with a small learning rate.
+
+</Callout>
+
+<KeyIdeas>
+
+- A vision transformer cuts a picture into patches, turns each patch into a vector with one learned matrix, adds a position, and uses an ordinary transformer encoder.
+- $n = (H / P)^2$ patches. Half the patch side means 4 times the tokens and 16 times the attention scores.
+- Positions matter: our small model fell from 97.5 % to 18.3 % when the patches were shuffled.
+- CNNs need less data because they know about neighbours from the start. With a lot of data or good pretrained weights, vision transformers often do better.
+- Windows, as in Swin, make attention affordable for large pictures.
+
+</KeyIdeas>

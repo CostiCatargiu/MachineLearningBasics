@@ -29,7 +29,7 @@ export function EmbeddingLookupDiagram() {
     <DiagramFrame caption={'Looking up an embedding. Multiplying the one-hot vector by the embedding matrix multiplies every row by 0 except row 3, so the result is exactly the row of "cat".'}>
       <svg
         viewBox="0 0 1095 372"
-        className="h-auto w-full min-w-[720px]"
+        className="h-auto w-full max-sm:min-w-[720px]!"
         role="img"
         aria-label="The token cat has index 3. Its one-hot vector is 0 0 0 1 0 0 and so on. Multiplied by the embedding matrix E, which has one row per vocabulary word (the, a, dog, cat, sat, mat) and d = 4 columns, it gives row 3 of E, the embedding of cat: 0.2, minus 0.4, 0.7, 0.1."
         fontSize={14}

@@ -168,6 +168,10 @@ $P$ is precision and $R$ is recall. When a denominator is 0, the metric is undef
 </Column>
 </Columns>
 
+The animation puts all 100 patients of the X-ray example on one picture. Watch which dots each metric looks at.
+
+<PrecisionRecallAnimDiagram />
+
 <Steps title="All metrics for the X-ray example (TP = 16, FP = 9, FN = 4, TN = 71)">
 <Step title="Precision">
 
@@ -436,7 +440,10 @@ Its area, the **AUC** (area under the curve), has a plain meaning. Pick one rand
 <Callout type="math" title="Rates on the ROC curve">
 
 $$
-\text{TPR} = \frac{\text{TP}}{\text{TP} + \text{FN}} = \text{recall} \qquad \text{FPR} = \frac{\text{FP}}{\text{FP} + \text{TN}} = 1 - \text{specificity}
+\begin{aligned}
+\text{TPR} &= \frac{\text{TP}}{\text{TP} + \text{FN}} = \text{recall} \\[4pt]
+\text{FPR} &= \frac{\text{FP}}{\text{FP} + \text{TN}} = 1 - \text{specificity}
+\end{aligned}
 $$
 
 Each threshold gives one point $(\text{FPR}, \text{TPR})$. The threshold above every score gives $(0, 0)$; a threshold of 0 gives $(1, 1)$.

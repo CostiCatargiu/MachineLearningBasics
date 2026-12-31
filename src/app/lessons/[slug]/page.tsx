@@ -15,6 +15,8 @@ import { OnThisPage } from "@/components/OnThisPage";
 import { PresentButton } from "@/components/PresentButton";
 import { CodeFoldButton } from "@/components/CodeFoldButton";
 import { ColabLesson } from "@/components/ColabLesson";
+import { MathFit } from "@/components/content/MathFit";
+import { LessonGuide } from "@/components/guide/LessonGuide";
 import { PracticeCard } from "@/components/PracticeCard";
 
 export function generateStaticParams() {
@@ -68,6 +70,7 @@ async function LessonBody({ params }: { params: PageProps<"/lessons/[slug]">["pa
   const mod = getModule(lesson.module)!;
   const moduleNo = modules.indexOf(mod) + 1;
   const { prev, next } = getNeighbours(slug);
+  const base = lesson.buildsOn ? getLesson(lesson.buildsOn) : prev;
   const stats = lessonStats(slug);
   const goals = objectives[slug] ?? [];
 
@@ -82,7 +85,7 @@ async function LessonBody({ params }: { params: PageProps<"/lessons/[slug]">["pa
           className="relative mb-12 overflow-hidden rounded-3xl border border-border bg-panel/70 p-6 sm:p-8"
           style={{ backgroundImage: `radial-gradient(700px 260px at 0% 0%, ${mod.color}26, transparent 70%)` }}
         >
-          <div className="grid gap-8 xl:grid-cols-[minmax(0,1fr)_22rem]">
+          <div className="grid gap-6 2xl:grid-cols-[minmax(0,1fr)_22rem] 2xl:gap-8">
             <div className="min-w-0">
               <div data-hide-in-slides className="mb-4 flex flex-wrap items-center gap-2 text-sm">
                 <Link
@@ -129,7 +132,7 @@ async function LessonBody({ params }: { params: PageProps<"/lessons/[slug]">["pa
             {goals.length > 0 && (
               <div data-hide-in-slides className="rounded-2xl border border-border bg-background/40 p-5">
                 <p className="mb-3 text-xs font-semibold tracking-wider text-foreground/50 uppercase">In this lesson you will</p>
-                <ul className="space-y-2.5">
+                <ul className="grid gap-x-6 gap-y-2.5 md:grid-cols-3 2xl:grid-cols-1">
                   {goals.map((g) => (
                     <li key={g} className="flex gap-2.5 text-sm">
                       <span className="mt-0.5 grid h-5 w-5 shrink-0 place-items-center rounded-full text-[10px] font-bold" style={{ background: mod.color, color: textOn(mod.color) }}>
@@ -139,11 +142,11 @@ async function LessonBody({ params }: { params: PageProps<"/lessons/[slug]">["pa
                     </li>
                   ))}
                 </ul>
-                {prev && (
+                {base && (
                   <p className="mt-4 border-t border-border pt-3 text-xs text-foreground/55">
                     Builds on{" "}
-                    <Link href={`/lessons/${prev.slug}`} className="text-accent-2 hover:underline">
-                      lesson {prev.week}, {prev.title}
+                    <Link href={`/lessons/${base.slug}`} className="text-accent-2 hover:underline">
+                      lesson {base.week}, {base.title}
                     </Link>
                   </p>
                 )}
@@ -152,8 +155,11 @@ async function LessonBody({ params }: { params: PageProps<"/lessons/[slug]">["pa
           </div>
         </header>
 
+        {Content && <LessonGuide slug={slug} minutes={lesson.minutes} stats={stats} />}
+
         {Content ? (
           <div className="lesson-body">
+            <MathFit targetId="lesson-root" />
             <article style={{ "--lesson-no": `"${lesson.week}"` } as CSSProperties} className="lesson-article prose max-w-none dark:prose-invert prose-headings:tracking-tight prose-h2:text-3xl prose-a:text-accent-2 prose-code:before:content-none prose-code:after:content-none prose-pre:bg-[#1e2127] after:block after:clear-both">
               <Content />
             </article>

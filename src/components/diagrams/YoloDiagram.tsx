@@ -99,7 +99,7 @@ export function YoloDiagram() {
     <DiagramFrame caption="YOLO in one pass: a CNN turns the image into an S × S × (B·5 + C) block of numbers. Each cell's vector holds B boxes and one set of class probabilities. A score threshold and non-maximum suppression turn the 7 · 7 · 2 = 98 boxes into a few detections.">
       <svg
         viewBox="0 0 1200 445"
-        className="h-auto w-full min-w-[760px]"
+        className="h-auto w-full max-sm:min-w-[760px]!"
         role="img"
         aria-label="YOLO pipeline: a 448 by 448 image with a 7 by 7 grid goes through a convolutional backbone and an optional neck to an output block of shape S by S by (B times 5 plus C), 7 by 7 by 30 in YOLOv1. One cell of the block is zoomed in: two boxes with x, y, w, h and confidence each, then 20 class probabilities. A score threshold and non-maximum suppression give the final detections: a car and a person."
         fontSize={14}

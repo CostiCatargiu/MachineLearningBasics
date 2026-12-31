@@ -1,4 +1,4 @@
-// The six labs of the Playground: names, one line on what each is for, an example and three steps on how to use it.
+// The labs of the Playground: names, one line on what each is for, an example and three steps on how to use it.
 import type { TabId } from "./missions";
 import { examples } from "./python/examples";
 
@@ -16,6 +16,45 @@ export type Lab = {
 };
 
 export const LABS: Lab[] = [
+  {
+    id: "proc",
+    name: "Procedures",
+    short: "Procedures",
+    icon: "🧭",
+    line: "The core algorithms of machine learning, step by step: picture, Python line and variables side by side.",
+    example: "Run NMS and guess which box goes next.",
+    steps: [
+      "Pick a procedure, then press one of the Try this examples to see a result worth explaining.",
+      "Press Play, or step with Next and the arrow keys. The highlighted line of Python is the one that runs.",
+      "Switch to Predict: the run stops before the key steps and asks you what happens. All right means mastered.",
+    ],
+  },
+  {
+    id: "teach",
+    name: "Train your own",
+    short: "Train your own",
+    icon: "🎥",
+    line: "Show your camera two or three objects and train a model that tells them apart, in a minute.",
+    example: "Teach it your cup and your keys, then show them again.",
+    steps: [
+      "Choose your camera, your photos or a ready-made set. For your own objects, record about 12 pictures of each, from several sides.",
+      "Press Train the model and watch the loss fall. The pictures with a dashed frame are kept back to check it.",
+      "Show it something new. The warm colours mark the places that speak for its answer.",
+    ],
+  },
+  {
+    id: "fix",
+    name: "Fix the model",
+    short: "Fix the model",
+    icon: "🩺",
+    line: "Twelve models are broken. Read the clues, name the fault and pick the repair that works.",
+    example: "Find out why a detector with 97.9 % accuracy misses the fraud.",
+    steps: [
+      "Pick a case and read the complaint with its two numbers.",
+      "Open clues: loss curves, confusion matrices, pictures, tables. Some of them show that nothing is wrong there.",
+      "Name the fault, then choose a repair. You see the score that this repair really gave. Fewer attempts earn more stars.",
+    ],
+  },
   {
     id: "ops",
     name: "Image operations",

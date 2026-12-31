@@ -1,0 +1,392 @@
+In lesson 37, GANs, a generator learned to make pictures from noise. But it decided itself what to draw. Useful tools take orders: "a seven", "this sketch as a photo", "a red bicycle in the snow".
+
+This lesson adds a request to the generator, shows how to measure the quality of generated pictures, and explains <Term id="diffusion">diffusion</Term>, the method behind most of today's picture generators.
+
+## Ask for what you want
+
+<Columns>
+<Column>
+
+A <Term id="conditional-gan">conditional GAN</Term> gives the wish to **both** networks. The generator gets noise and a label. The discriminator gets a picture and the label, and asks: is this a real picture **of that label**?
+
+So a perfect 3 is a fake when a 7 was ordered. The generator has to listen.
+
+</Column>
+<Column>
+
+The noise is still needed. The label says **what** to draw, the noise decides **how**: slanted or straight, thick or thin. The same label with new noise gives a new picture.
+
+</Column>
+</Columns>
+
+<ConditionalGanDiagram />
+
+Here is a real one. It was trained on 10,000 handwritten digits and has about 56,000 weights, so it runs in your browser.
+
+<DigitGeneratorDemo />
+
+<Columns>
+<Column>
+
+Look at one row: the same noise gives digits in a similar style. Then move the slider. All pictures on the way are proper digits, because the generator has learned a smooth map from noise to handwriting. This map is called the <Term id="latent-space">latent space</Term>.
+
+</Column>
+<Column>
+
+<Callout type="exercise" title="Experiments">
+
+1. Press "New noise" a few times. Which properties of the writing change?
+2. Choose 1, and move the slider from one noise to the next. What changes smoothly?
+3. Let the CNN read 200 generated digits. How many does it recognise? Would you spot the wrong ones too?
+
+</Callout>
+
+</Column>
+</Columns>
+
+How does such a generator learn? These are its own pictures at different moments of the training.
+
+<GanDigitsProgressDiagram />
+
+## Pictures as the request
+
+The condition can be a whole picture. Then the generator translates one kind of picture into another.
+
+<Cards cols={3}>
+<Card title="pix2pix" icon="✏️">Needs **pairs**: a sketch and the matching photo, a map and the matching aerial view. A second loss compares each pixel with the right answer.</Card>
+<Card title="CycleGAN" icon="🦓">Works **without pairs**, with one pile of horses and one of zebras. Two generators translate in both directions, and going there and back must return the first picture.</Card>
+<Card title="StyleGAN" icon="🙂">Feeds the noise into every layer, so coarse layers set the pose and fine layers the skin and hair. Known for faces of people who do not exist.</Card>
+</Cards>
+
+<Callout type="math" title="There and back again" wide>
+
+With $G$ from horses to zebras and $F$ from zebras to horses, CycleGAN adds the **cycle loss**: the average difference between a picture and its return trip,
+
+$$
+L_{\text{cycle}} = \text{mean}\,\big|F(G(\mathbf{x})) - \mathbf{x}\big| + \text{mean}\,\big|G(F(\mathbf{y})) - \mathbf{y}\big|
+$$
+
+Without it, $G$ could turn every horse into the same zebra: it would look real, but it would have nothing to do with the input.
+
+</Callout>
+
+<Quiz
+  id="cycle-or-pairs"
+  question="You have 2,000 summer photos and 2,000 winter photos of different places. You want to turn summer into winter. Which method fits?"
+  options={["pix2pix, because it is older", "CycleGAN, because there are no matching pairs", "A plain GAN without a condition", "A classifier"]}
+  answer={1}
+  explanation="pix2pix needs the same place in summer and in winter. CycleGAN only needs two collections, and its cycle loss keeps the content of the picture."
+/>
+
+## How good are the pictures?
+
+There is no right answer to compare with, so accuracy does not work. Two things matter: is each picture believable, and is there enough **variety**? Remember mode collapse, where every single picture looks fine.
+
+The usual number is the <Term id="fid">Fréchet Inception Distance</Term> (FID). A trained CNN turns thousands of real and generated pictures into vectors. Then the two clouds of vectors are compared by their centres and their spreads. A lower FID is better, and 0 means the same centre and spread.
+
+<Columns>
+<Column>
+
+<Callout type="math" title="The idea with one number per picture">
+
+For real pictures with mean $\mu_r$ and spread $\sigma_r$, and generated ones with $\mu_g$ and $\sigma_g$:
+
+$$
+\text{distance} = (\mu_r - \mu_g)^2 + (\sigma_r - \sigma_g)^2
+$$
+
+FID does the same with vectors of 2,048 numbers and their covariances.
+
+</Callout>
+
+</Column>
+<Column>
+
+Wrong pictures move the centre. Too little variety makes the spread smaller. Both make the distance larger, so the generator cannot cheat with one perfect picture.
+
+For pictures with labels there is a simple extra check: let a classifier read them. In our test, the CNN of lesson 14 read 97 % of 1,000 generated digits as the digit that was ordered.
+
+</Column>
+</Columns>
+
+<CodeCell title="frechet.py">
+
+```python
+import numpy as np
+
+def frechet(a, b):
+    """Distance between two sets of numbers, from their means and spreads."""
+    return (a.mean() - b.mean()) ** 2 + (a.std() - b.std()) ** 2
+
+rng = np.random.default_rng(0)
+real = rng.normal(10, 2, 5000)
+print("other real data:  ", round(frechet(real, rng.normal(10, 2, 5000)), 3))
+print("shifted by 1:     ", round(frechet(real, rng.normal(11, 2, 5000)), 3))
+print("too little variety:", round(frechet(real, rng.normal(10, 0.5, 5000)), 3))
+```
+
+</CodeCell>
+
+<Exercise id="frechet-vectors" title="Fréchet distance for vectors">
+
+Write `frechet_diag(A, B)` for two arrays with one row per picture and one column per feature. Compute the distance above for every column and return the **sum** over the columns. (This is FID when the features do not depend on each other.)
+
+<Starter>
+
+```python
+import numpy as np
+
+def frechet_diag(A, B):
+    # your code here
+    return 0.0
+```
+
+</Starter>
+
+<Tests>
+
+```python
+rng = np.random.default_rng(0)
+R = rng.normal(size=(500, 3))
+check(lambda: close(frechet_diag(R, R), 0), "a set compared with itself gives 0")
+check(lambda: close(frechet_diag(R, R + np.array([1.0, 0, 2.0])), 5), "shifting column 1 by 1 and column 3 by 2 gives 1 + 4 = 5")
+check(lambda: close(frechet_diag(R, np.tile(R.mean(axis=0), (500, 1))), (R.std(axis=0) ** 2).sum()), "500 copies of the average picture: right centre, no variety")
+```
+
+</Tests>
+
+<Hint>`A.mean(axis=0)` gives one mean per column.</Hint>
+
+<Solution>
+
+```python
+import numpy as np
+
+def frechet_diag(A, B):
+    means = (A.mean(axis=0) - B.mean(axis=0)) ** 2
+    spreads = (A.std(axis=0) - B.std(axis=0)) ** 2
+    return float((means + spreads).sum())
+```
+
+</Solution>
+
+</Exercise>
+
+## Diffusion: remove noise, step by step
+
+A GAN must make a picture in one jump, and it needs a delicate game to learn it. Diffusion models use an easier task, repeated many times.
+
+<Cards cols={2}>
+<Card title="Destroying is easy" icon="🌫️">Add a little noise to a photo, again and again. After enough steps only noise is left. Nothing has to be learned for this.</Card>
+<Card title="Repairing can be learned" icon="🧽">Show a network a noisy picture and let it guess the noise. The right answer is known, because you added the noise yourself. This is ordinary training with a mean squared error.</Card>
+</Cards>
+
+To make a new picture, start with pure noise and remove a little of it at a time.
+
+<DiffusionDemo />
+
+<Columns>
+<Column>
+
+All eight groups are found, every time. There is no judge to fool, so there is no reason to give up a part of the data.
+
+Now try **one** step. Every point lands in the middle, where there is no data at all. From pure noise, the best single guess is the average of everything. For pictures this average is a grey blur. Many small steps let the picture decide, little by little, what it wants to be.
+
+</Column>
+<Column>
+
+<Callout type="exercise" title="Experiments">
+
+1. Add noise step by step. At which step can you no longer see the groups?
+2. Remove noise in 40 steps and follow one yellow line. When does it decide for a group?
+3. Compare 1, 3 and 10 steps.
+
+</Callout>
+
+</Column>
+</Columns>
+
+<DiffusionDigitsDiagram />
+
+<Columns>
+<Column>
+
+<Callout type="math" title="The noisy picture at step t">
+
+With the clean picture $\mathbf{x}_0$, noise $\boldsymbol{\varepsilon}$ and $\bar\alpha_t$, the share of the picture that is left:
+
+$$
+\mathbf{x}_t = \sqrt{\bar\alpha_t}\;\mathbf{x}_0 + \sqrt{1 - \bar\alpha_t}\;\boldsymbol{\varepsilon}
+$$
+
+The network $\boldsymbol{\varepsilon}_\theta$ is trained to find the noise:
+
+$$
+L = \text{mean}\,\big(\boldsymbol{\varepsilon} - \boldsymbol{\varepsilon}_\theta(\mathbf{x}_t, t)\big)^2
+$$
+
+</Callout>
+
+</Column>
+<Column>
+
+<Steps title="One pixel by hand">
+<Step title="Add noise">
+
+The pixel is $x_0 = 0.8$, the noise $\varepsilon = -1$, and $\bar\alpha_t = 0.25$. Then $x_t = 0.5 \cdot 0.8 + 0.866 \cdot (-1) = -0.466$.
+
+</Step>
+<Step title="Guess the noise">
+
+Suppose that the network says $-0.9$ instead of $-1$. The squared error is $0.1^2 = 0.01$.
+
+</Step>
+<Step title="Go back">
+
+Its guess of the clean pixel is $(-0.466 + 0.866 \cdot 0.9) / 0.5 = 0.627$. Not perfect, but in the right direction. The next step can correct it.
+
+</Step>
+</Steps>
+
+</Column>
+</Columns>
+
+The next program makes numbers instead of pictures. The data has two groups, around −1 and around 2. Follow how the noise splits into two halves.
+
+<CodeCell title="diffusion_1d.py">
+
+```python
+import numpy as np
+
+rng = np.random.default_rng(0)
+data = np.concatenate([rng.normal(-1, 0.1, 200), rng.normal(2, 0.1, 200)])   # two groups
+
+T = 50
+beta = np.linspace(0.001, 0.25, T)      # how much noise each step adds
+kept = np.cumprod(1 - beta)             # what is left of the data after t steps
+
+def predict_noise(x, t):
+    # the best possible guess: average over all data points that could have become x
+    d = x[:, None] - np.sqrt(kept[t]) * data[None]
+    w = np.exp(-(d ** 2 - (d ** 2).min(axis=1, keepdims=True)) / (2 * (1 - kept[t])))
+    clean = (w * data).sum(axis=1) / w.sum(axis=1)
+    return (x - np.sqrt(kept[t]) * clean) / np.sqrt(1 - kept[t])
+
+def show(name, x):
+    print(f"{name}   near -1: {np.mean(abs(x + 1) < 0.3):4.0%}   near 2: {np.mean(abs(x - 2) < 0.3):4.0%}")
+
+x = rng.normal(size=1000)               # start: pure noise
+for t in reversed(range(T)):
+    if t in (49, 15, 5):
+        show(f"t = {t:2d}", x)
+    x = (x - beta[t] / np.sqrt(1 - kept[t]) * predict_noise(x, t)) / np.sqrt(1 - beta[t])
+    if t > 0:
+        x += np.sqrt(beta[t]) * rng.normal(size=1000)
+show("result", x)
+```
+
+</CodeCell>
+
+<Exercise id="noise-and-back" title="Add noise and take it away">
+
+Write two functions with the formula above. `kept` is $\bar\alpha_t$, a number between 0 and 1.
+
+- `add_noise(x0, eps, kept)` returns the noisy version $\mathbf{x}_t$.
+- `clean_guess(xt, eps, kept)` returns $\mathbf{x}_0$ when the noise `eps` is known. Solve the formula for $\mathbf{x}_0$.
+
+<Starter>
+
+```python
+import numpy as np
+
+def add_noise(x0, eps, kept):
+    # your code here
+    return x0
+
+def clean_guess(xt, eps, kept):
+    # your code here
+    return xt
+```
+
+</Starter>
+
+<Tests>
+
+```python
+check(lambda: close(add_noise(0.8, -1.0, 0.25), -0.466025, tol=1e-4), "x0 = 0.8, noise -1 and kept 0.25 give about -0.466")
+check(lambda: close(add_noise(np.array([1.0, 2.0]), np.array([5.0, 5.0]), 1.0), [1.0, 2.0]), "kept = 1 means no noise at all")
+check(lambda: close(clean_guess(-0.466025, -0.9, 0.25), 0.626795, tol=1e-4), "with the guess -0.9 for the noise, the clean pixel is about 0.627")
+check(lambda: close(clean_guess(add_noise(np.array([0.3, -0.7]), np.array([1.2, 0.1]), 0.4), np.array([1.2, 0.1]), 0.4), [0.3, -0.7]), "with the right noise you get the picture back exactly")
+```
+
+</Tests>
+
+<Hint>`np.sqrt(kept) * x0 + np.sqrt(1 - kept) * eps`.</Hint>
+
+<Hint>Take the noise part away first, then divide by `np.sqrt(kept)`.</Hint>
+
+<Solution>
+
+```python
+import numpy as np
+
+def add_noise(x0, eps, kept):
+    return np.sqrt(kept) * x0 + np.sqrt(1 - kept) * eps
+
+def clean_guess(xt, eps, kept):
+    return (xt - np.sqrt(1 - kept) * eps) / np.sqrt(kept)
+```
+
+</Solution>
+
+</Exercise>
+
+## From words to pictures
+
+A text-to-image system puts together what you know from this module and from the language lessons.
+
+<Cards cols={2}>
+<Card title="1. Read the words" icon="📝">A text transformer, for example the one from CLIP, turns the description into vectors.</Card>
+<Card title="2. Work in a small space" icon="🗜️">An autoencoder shrinks the picture first, for example from 512 × 512 pixels to a 64 × 64 grid. Removing noise there is much cheaper. This is **latent diffusion**, the idea behind Stable Diffusion.</Card>
+<Card title="3. Listen at every step" icon="🔗">The network that removes the noise looks at the words through cross-attention, as in lesson 35. So "red" can act on the bicycle and "snow" on the ground.</Card>
+<Card title="4. Unfold the picture" icon="🖼️">After 20 to 50 steps, the decoder of the autoencoder turns the small grid back into pixels.</Card>
+</Cards>
+
+The network that removes the noise was first a U-Net, as in lesson 24, Image segmentation. Many newer systems use a transformer on patches instead, built like the ViT of lesson 36.
+
+<Compare title="GAN or diffusion?" options={["GAN", "Diffusion"]}
+  rows={[["Makes a picture in", "one pass", "many passes, often 20 to 50"], ["Training", "a delicate game", "a plain regression, stable"], ["Variety", "may lose part of the data", "covers it well"], ["Follows a text", "possible", "very well"], ["Used for", "live video, super-resolution, sound", "pictures and video from text, editing"]]}
+  best={[0, 1, 1, 1, -1]} verdict="Diffusion has taken over text-to-image. GANs stay useful where a picture must be ready in milliseconds, and their judge is often added to other models to make results sharper." />
+
+<Quiz
+  id="one-step"
+  question="A diffusion model is used with a single step instead of 40. What do you expect?"
+  options={["The same picture, 40 times faster", "A blurred average of many possible pictures", "Pure noise", "A picture from the training set"]}
+  answer={1}
+  explanation="From pure noise, the best single guess is the average of everything that is possible. Special training methods exist for making good pictures in a few steps."
+/>
+
+## Use it with care
+
+<Cards cols={3}>
+<Card title="Fakes of real people" icon="🎭">Realistic fakes can deceive and hurt. Do not make pictures, voices or videos of real people without their consent, and say clearly when something was generated.</Card>
+<Card title="Whose pictures?" icon="©️">Models are trained on pictures that people made. The law on this differs between countries and is still developing. Check the licence of a model and of its data before you use it at work.</Card>
+<Card title="The data shows through" icon="🪞">If most doctors in the training data are men, the generated doctors will be men too. Look at many samples, not at one.</Card>
+</Cards>
+
+<UseCases title="Where generated pictures are used">
+<UseCase sector="Design" icon="🎨" title="Drafts and variations" impact="Many ideas to react to within minutes.">Designers describe a scene and get several drafts. The final work is still chosen and corrected by a person.</UseCase>
+<UseCase sector="Photography" icon="🪄" title="Removing and extending" realtime impact="Fills the gap when an object is taken out of a photo.">The model gets the picture with a hole and fills it, so that it fits what is around it.</UseCase>
+<UseCase sector="Robotics" icon="🤖" title="Training data" impact="Rare situations without waiting for them.">Generated scenes with fog, night or unusual objects are mixed with real ones. Tests must use real pictures.</UseCase>
+<UseCase sector="Science" icon="🧪" title="New molecules" impact="Suggests candidates for the laboratory.">Diffusion also works on the positions of atoms. It proposes shapes, which experiments then check.</UseCase>
+</UseCases>
+
+<KeyIdeas>
+
+- A conditional GAN gives the request to both networks. The condition can be a label, a picture or a text.
+- Good generated pictures are believable **and** varied. FID measures both by comparing the centres and spreads of real and generated features.
+- Diffusion learns to guess the noise in a picture. New pictures come from removing noise in many small steps.
+- One big step gives a blurred average. Many small ones let the picture decide.
+- Text-to-image systems join a text transformer, cross-attention and diffusion in a small latent space.
+
+</KeyIdeas>

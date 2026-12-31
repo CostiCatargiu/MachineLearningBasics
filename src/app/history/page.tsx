@@ -1,6 +1,8 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { HistoryTimeline } from "@/components/HistoryTimeline";
+import { PageGuide } from "@/components/guide/PageGuide";
+import { PAGE_GUIDES } from "@/content/pageGuides";
 import { historyStats } from "@/components/history/data";
 import { EraOverview } from "@/components/history/EraOverview";
 import { IdeaToProduct } from "@/components/history/IdeaToProduct";
@@ -53,10 +55,6 @@ export default function HistoryPage() {
             has gone through bold promises, two long winters, and a breakthrough in 2012 that led to today&apos;s image recognition
             and chatbots.
           </p>
-          <p className="mt-3 max-w-2xl text-foreground/55">
-            Start with the turning points and the five eras at a glance, then read the full story era by era. Filter by topic to follow
-            one thread, such as computer vision or language, or show only the turning points.
-          </p>
         </div>
         <dl className="grid grid-cols-2 gap-3">
           {stats.map((st) => (
@@ -68,7 +66,9 @@ export default function HistoryPage() {
         </dl>
       </div>
 
-      <section aria-labelledby="three-approaches" className="mt-14 rounded-2xl border border-border bg-panel/40 p-5 sm:p-6">
+      <PageGuide id="history" {...PAGE_GUIDES.history} className="mt-10" />
+
+      <section aria-labelledby="three-approaches" className="mt-10 rounded-2xl border border-border bg-panel/40 p-5 sm:p-6">
         <div className="flex flex-wrap items-baseline justify-between gap-2">
           <h2 id="three-approaches" className="text-lg font-semibold">
             Three ways to build AI

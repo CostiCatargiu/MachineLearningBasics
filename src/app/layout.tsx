@@ -10,6 +10,7 @@ import { NavLinks } from "@/components/NavLinks";
 import { CourseSidebar } from "@/components/CourseSidebar";
 import { SiteFooter } from "@/components/SiteFooter";
 import { motionScript } from "@/lib/motion";
+import { GUIDE_CSS, guideScript } from "@/lib/guides";
 import { codeFoldScript } from "@/lib/codefold";
 import "katex/dist/katex.min.css";
 import "./globals.css";
@@ -55,6 +56,8 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
         <script dangerouslySetInnerHTML={{ __html: themeScript }} />
         <script dangerouslySetInnerHTML={{ __html: motionScript }} />
         <script dangerouslySetInnerHTML={{ __html: codeFoldScript }} />
+        <script dangerouslySetInnerHTML={{ __html: guideScript }} />
+        <style dangerouslySetInnerHTML={{ __html: GUIDE_CSS }} />
       </head>
       <body className="min-h-full flex flex-col">
         <header className="sticky top-0 z-40 border-b border-border/60 bg-background/75 backdrop-blur">
@@ -76,6 +79,9 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
             </div>
             <div className="ml-auto flex items-center gap-2">
               <SearchButton />
+              <Link href="/guide" className="grid h-8 w-8 place-items-center rounded-lg text-base font-semibold text-foreground/70 hover:bg-soft-strong hover:text-foreground" aria-label="How to use this site" title="How to use this site">
+                ?
+              </Link>
               <ThemeToggle />
               <AccountMenu />
             </div>

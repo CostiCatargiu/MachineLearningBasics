@@ -33,6 +33,15 @@ import DeepLearningFrameworks from "./lessons/deep-learning-frameworks.mdx";
 import OpencvImageProcessing from "./lessons/opencv-image-processing.mdx";
 import ComputerVisionLibraries from "./lessons/computer-vision-libraries.mdx";
 import Datasets from "./lessons/datasets.mdx";
+import Transformers from "./lessons/transformers.mdx";
+import VisionTransformers from "./lessons/vision-transformers.mdx";
+import Gans from "./lessons/gans.mdx";
+import ImageGeneration from "./lessons/image-generation.mdx";
+import YoloOnePass from "./lessons/yolo-one-pass.mdx";
+import YoloBlocks from "./lessons/yolo-blocks.mdx";
+import YoloTraining from "./lessons/yolo-training.mdx";
+import YoloFeatures from "./lessons/yolo-features.mdx";
+import YoloExperiments from "./lessons/yolo-experiments.mdx";
 
 // Static imports keep every lesson's interactive components in the page's module graph.
 // When you add a lesson, import its .mdx file here too.
@@ -71,4 +80,13 @@ export const lessonContent: Record<string, ComponentType | undefined> = {
   "opencv-image-processing": OpencvImageProcessing,
   "computer-vision-libraries": ComputerVisionLibraries,
   datasets: Datasets,
+  transformers: Transformers,
+  "vision-transformers": VisionTransformers,
+  gans: Gans,
+  "image-generation": ImageGeneration,
+  "yolo-one-pass": YoloOnePass,
+  "yolo-blocks": YoloBlocks,
+  "yolo-training": YoloTraining,
+  "yolo-features": YoloFeatures,
+  "yolo-experiments": YoloExperiments,
 };

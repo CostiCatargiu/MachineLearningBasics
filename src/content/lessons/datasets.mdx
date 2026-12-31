@@ -1,4 +1,8 @@
-A model can only learn what its data shows it. The same network trained on two different datasets gives two different products, and most failures in real projects come from the data, not from the architecture. This lesson covers the whole life of a dataset: the kinds that exist, where to find them, what their licenses allow, how to label your own, how to split it honestly, how to check its quality, and a plan for building one from scratch.
+A model can only learn what its data shows it. Most failures in real projects come from the data, not from the architecture.
+
+This lesson follows a dataset through its whole life. The animation is the map: each stage is one section below.
+
+<DatasetJourneyAnimDiagram />
 
 ## Types of datasets and labels
 
@@ -15,7 +19,7 @@ A <Term id="dataset">dataset</Term> is a collection of examples. What an example
 <Card title="Time series" icon="📈">Values over time: energy use, stock prices, heartbeats. The order matters, which changes how you split them (section 34.5).</Card>
 </Cards>
 
-The label says what the model should answer. The same photo can carry very different labels, and the cost of labelling grows quickly from left to right in this table:
+The label says what the model should answer. The same photo can carry very different labels, and some take far longer to make than others:
 
 | Label | What it marks | Task | Typical time per image |
 |---|---|---|---|
@@ -42,7 +46,17 @@ The times in the last column are rough orders of magnitude, not measurements. Th
 
 ## Where to find datasets
 
-Before you collect anything, search: someone may already have published data close to what you need. The places below are the ones people use most. None of them sets one license for everything: **each dataset carries its own license**, chosen by whoever published it.
+Before you collect anything, search: someone may already have published data close to what you need. Start with these three.
+
+<Cards cols={3}>
+<Card title="Hugging Face Hub" icon="🤗">More than a million datasets of every kind, with filters by task, size and license. Most load in one line of code.</Card>
+<Card title="Kaggle Datasets" icon="🏆">Tables and images uploaded by users, with notebooks that already use them. A good place to learn from other people's code.</Card>
+<Card title="Google Dataset Search" icon="🔎">A search engine for datasets anywhere on the web. Best for niche and scientific data.</Card>
+</Cards>
+
+None of them sets one license for everything: **each dataset carries its own license**, chosen by whoever published it.
+
+<Reference title="Where to look: 12 places, with links" note="12 rows" icon="🧭">
 
 | Where | What you find there | Good for |
 |---|---|---|
@@ -58,6 +72,8 @@ Before you collect anything, search: someone may already have published data clo
 | [data.europa.eu](https://data.europa.eu/), [data.gov](https://data.gov/), [data.gov.ro](https://data.gov.ro/) | Open government data of the EU, the US and Romania | Public statistics, transport, environment |
 | [Eurostat](https://ec.europa.eu/eurostat), [World Bank](https://data.worldbank.org/), [Our World in Data](https://ourworldindata.org/) | Official statistics, mostly CC BY 4.0 | Tables over time and across countries |
 | [Common Crawl](https://commoncrawl.org/) | Raw web pages: over 300 billion pages collected since 2008 | The starting point of most LLM training text |
+
+</Reference>
 
 <Callout type="info" title="Papers with Code is closed">
 
@@ -82,6 +98,8 @@ Search for the **task and the setting**, not only the object: "thermal pedestria
 
 Many libraries download a dataset with one line. That is the fastest way to start, and the most common way to forget the license. The torchvision and TensorFlow Datasets documentation both state that they "do not host or distribute these datasets, vouch for their quality or fairness, or claim that you have license to use the dataset".
 
+<Reference title="One line of code per library" note="6 libraries" icon="🐍">
+
 | Library | One line | Notes |
 |---|---|---|
 | scikit-learn | `load_iris()`, `load_digits()`, `fetch_openml("adult", version=2)` | The `load_` sets ship with the library; `fetch_` downloads |
@@ -90,6 +108,8 @@ Many libraries download a dataset with one line. That is the fastest way to star
 | TensorFlow Datasets | `tfds.load("mnist", split="train", shuffle_files=True)` | A catalog of hundreds of datasets |
 | Keras | `keras.datasets.mnist.load_data()` | A handful of small classic sets |
 | FiftyOne | `foz.load_zoo_dataset("quickstart")` | Lists a license per dataset in its zoo |
+
+</Reference>
 
 The two built-in scikit-learn sets below need no download, so they run here in the browser. The first thing to look at in any new dataset is the same: how many examples, what shape, and how many per class.
 
@@ -135,7 +155,7 @@ cifar = torchvision.datasets.CIFAR10(root="data", train=True, download=True)
 print(len(cifar), cifar.classes)
 ```
 
-### Lists on GitHub
+<Reference title="Lists of datasets on GitHub" note="5 lists, 5 toolkits" icon="🗂️">
 
 "Awesome" lists on GitHub collect links to datasets by topic. They are a good map, but a list is only as current as its last change. Star counts and dates below were read on 18 December 2026.
 
@@ -147,7 +167,17 @@ print(len(cifar), cifar.classes)
 | [niderhoff/nlp-datasets](https://github.com/niderhoff/nlp-datasets) | Text datasets | about 6,000 | June 2021: not maintained |
 | [chrieke/awesome-satellite-imagery-datasets](https://github.com/chrieke/awesome-satellite-imagery-datasets) | Labelled satellite images | about 3,900 | July 2022: archived |
 
-Big datasets also have their own repositories with the tools to read and score them: [cocodataset/cocoapi](https://github.com/cocodataset/cocoapi) (the COCO loader and mAP evaluator from lesson 20), [CAPTAIN-WHU/DOTA_devkit](https://github.com/CAPTAIN-WHU/DOTA_devkit) (lesson 23), [nutonomy/nuscenes-devkit](https://github.com/nutonomy/nuscenes-devkit), [waymo-research/waymo-open-dataset](https://github.com/waymo-research/waymo-open-dataset) and [mcordts/cityscapesScripts](https://github.com/mcordts/cityscapesScripts). The license of such a repository (MIT, Apache 2.0, BSD) covers the **code**, not the images or labels.
+Big datasets also have their own repositories, with the tools to read and score them:
+
+- [cocodataset/cocoapi](https://github.com/cocodataset/cocoapi): the COCO loader and the mAP evaluator from lesson 20;
+- [CAPTAIN-WHU/DOTA_devkit](https://github.com/CAPTAIN-WHU/DOTA_devkit): aerial images with rotated boxes (lesson 23);
+- [nutonomy/nuscenes-devkit](https://github.com/nutonomy/nuscenes-devkit), [waymo-research/waymo-open-dataset](https://github.com/waymo-research/waymo-open-dataset) and [mcordts/cityscapesScripts](https://github.com/mcordts/cityscapesScripts): driving scenes.
+
+The license of such a repository (MIT, Apache 2.0, BSD) covers the **code**, not the images or labels.
+
+</Reference>
+
+<InShort>Search by task and setting, compare a few candidates on the same six questions, and read the license before you download.</InShort>
 
 ## Licenses, cards and the law
 
@@ -162,7 +192,9 @@ A dataset's license says what you may do with it. Read it before you train, not 
 
 The six licenses combine them: CC BY, CC BY-SA, CC BY-NC, CC BY-NC-SA, CC BY-ND and CC BY-NC-ND. **CC0** waives all rights, as far as the law allows. Datasets also use Open Data Commons licenses (C4 and FineWeb use ODC-By, which asks for attribution) and many custom terms.
 
-Here is what some well-known datasets allow, from their official pages:
+Open the list to see what well-known datasets allow, from their official pages. More than half of them exclude commercial use.
+
+<Reference title="Licenses of well-known datasets" note="13 rows" icon="⚖️">
 
 | Dataset | Content | License or terms |
 |---|---|---|
@@ -179,6 +211,8 @@ Here is what some well-known datasets allow, from their official pages:
 | Common Voice | Speech in many languages | CC0, now only through Mozilla Data Collective |
 | SQuAD | 100,000+ questions on Wikipedia articles | CC BY-SA 4.0 |
 | SIXray, OPIXray, GDXray+ | X-ray images of baggage and parts | Academic or research use only; no commercial use |
+
+</Reference>
 
 <Columns>
 <Column>
@@ -205,7 +239,13 @@ Three patterns are worth remembering:
 
 ### Dataset cards
 
-A good dataset comes with a document that answers the questions above. Gebru and colleagues proposed **datasheets for datasets** (Communications of the ACM, 2021): like the datasheet of an electronic part, it documents the dataset's motivation, composition, collection process, recommended uses and more. Google's **Data Cards** (FAccT 2022) and the **<Term id="dataset-card">dataset cards</Term>** on Hugging Face follow the same idea. When you publish your own data, write one. When you use someone else's, read theirs first, and treat a dataset without one with suspicion.
+A good dataset comes with a document that answers the questions above. The idea has several names:
+
+- **datasheets for datasets** (Gebru and colleagues, Communications of the ACM, 2021), modelled on the datasheet of an electronic part;
+- Google's **Data Cards** (FAccT 2022);
+- the **<Term id="dataset-card">dataset cards</Term>** on Hugging Face.
+
+Write one when you publish your own data. When you use someone else's, read theirs first, and treat a dataset without one with suspicion.
 
 <Callout type="tip" title="A short dataset card">
 
@@ -217,18 +257,63 @@ Who made it and why. What one example contains. How the data was collected and w
 
 This part is general information, not legal advice. It follows EU law, which applies to this site's readers in Europe; other countries have their own rules.
 
-- **Photos of people are personal data.** Under the GDPR (Regulation (EU) 2016/679, Article 4), any information about a person who can be identified is personal data, and a photo where someone can be recognised is such information. Recital 51 adds that photos become **biometric data**, a special category under Article 9, when they are processed with technical means to identify a person, for example by face recognition. Processing special categories is forbidden unless an exception applies, such as explicit consent.
-- **High-risk AI must use governed data.** Article 10 of the EU AI Act (Regulation (EU) 2024/1689) requires training, validation and test data of high-risk systems to be "relevant, sufficiently representative, and to the best extent possible, free of errors and complete", with documented collection, labelling and checks for bias. After the 2026 amendment (Regulation (EU) 2026/1744, the "AI Omnibus"), these rules apply from 2 December 2027 for the uses listed in Annex III, such as biometrics, education and employment, and from 2 August 2028 for AI built into products covered by Annex I.
-- **Text and data mining has its own copyright exceptions.** The EU Directive 2019/790 allows research organisations to mine works they can lawfully access (Article 3). Anyone else may do it too (Article 4), unless the rightholder has reserved that right, for content online "by machine-readable means". Each EU country writes the directive into its own law, so the details differ.
-- **robots.txt is a request, not a license.** The Robots Exclusion Protocol (RFC 9309) defines rules that crawlers "are requested to honor", and states that they "are not a form of access authorization". Respect it. A page that robots.txt allows can still be protected by copyright, privacy law and the site's terms. Prefer an official API or ask for permission.
+<Cards cols={2}>
+<Card title="Photos of people are personal data" icon="🧍">
 
-Datasets have been withdrawn because of these issues. In 2019 Microsoft took down MS-Celeb-1M (about 10 million face images of 100,000 people) and Duke University withdrew Duke MTMC (campus CCTV video); MegaFace was decommissioned in June 2020. ImageNet filtered 2,702 categories out of its "person" subtree in 2021. LAION took down LAION-5B in December 2023, after a Stanford report said it contained links to suspected child sexual abuse material. Re-LAION-5B, released in August 2024, removed 2,236 links. Copies of withdrawn datasets often keep circulating. Using one does not become acceptable because a copy is still online.
+Under the GDPR (Article 4), a photo in which someone can be recognised is personal data.
+
+It becomes **biometric data**, a special category under Article 9, when software uses it to identify the person, for example by face recognition (Recital 51). Processing that is forbidden unless an exception applies, such as explicit consent.
+
+</Card>
+<Card title="High-risk AI must use governed data" icon="🏛️">
+
+Article 10 of the EU AI Act (Regulation (EU) 2024/1689) asks for data that is relevant, representative and as free of errors as possible, with documented collection, labelling and checks for bias.
+
+After the 2026 amendment (Regulation (EU) 2026/1744), this applies from 2 December 2027 for the uses in Annex III, such as biometrics, education and employment, and from 2 August 2028 for AI built into products covered by Annex I.
+
+</Card>
+<Card title="Text and data mining has exceptions" icon="⛏️">
+
+EU Directive 2019/790 lets research organisations mine works they can lawfully access (Article 3). Others may do it too (Article 4), unless the rightholder has reserved that right, for online content in a machine-readable way.
+
+Each EU country writes the directive into its own law, so the details differ.
+
+</Card>
+<Card title="robots.txt is a request, not a license" icon="🤖">
+
+The standard (RFC 9309) says that its rules "are not a form of access authorization". Respect them.
+
+A page that robots.txt allows can still be protected by copyright, privacy law and the site's terms. Prefer an official API or ask for permission.
+
+</Card>
+</Cards>
+
+Famous datasets have been withdrawn for these reasons. Copies often keep circulating, but using one does not become acceptable because it is still online.
+
+<Reference title="Datasets that were withdrawn or cut" note="2019 to 2024" icon="🚫">
+
+| When | Dataset | What happened |
+|---|---|---|
+| 2019 | MS-Celeb-1M | Microsoft took down about 10 million face images of 100,000 people |
+| 2019 | Duke MTMC | Duke University withdrew its campus CCTV video |
+| June 2020 | MegaFace | Decommissioned |
+| 2021 | ImageNet | Filtered 2,702 categories out of its "person" subtree |
+| December 2023 | LAION-5B | Taken down after a Stanford report said it contained links to suspected child sexual abuse material |
+| August 2024 | Re-LAION-5B | Released again with 2,236 links removed |
+
+</Reference>
+
+<InShort>Three questions before you train: may I use the images, may I use the labels, and are there people in them?</InShort>
 
 ## Labels and formats
 
 Labelling is where a dataset gets its value and most of its errors. Use a tool, write a guide, and check the labels before you train.
 
 ### Labelling tools
+
+To start today, use **CVAT** for boxes, masks and video, or **Label Studio** when you also label text or audio. Both are open source. makesense.ai runs in the browser with nothing to install.
+
+<Reference title="Seven labelling tools compared" note="7 rows" icon="🖍️">
 
 | Tool | Who | License | What it does |
 |---|---|---|---|
@@ -239,6 +324,8 @@ Labelling is where a dataset gets its value and most of its errors. Use a tool, 
 | [X-AnyLabeling](https://github.com/CVHub520/X-AnyLabeling) | CVHub520 | GPL-3.0 | Labelme-style tool with built-in models (SAM, YOLO) that pre-label for you |
 | [makesense.ai](https://www.makesense.ai/) | Piotr Skalski | GPL-3.0 | Free labelling in the browser, nothing to install |
 | [Roboflow Annotate](https://roboflow.com/annotate) | Roboflow | Commercial, free tier | Hosted labelling with model assistance and export to many formats |
+
+</Reference>
 
 LabelImg, the tool many tutorials still mention, was archived on 29 February 2024; its README points to Label Studio.
 
@@ -265,7 +352,10 @@ The same box can be written in three common ways. Mixing them up is one of the m
 For an image $W$ pixels wide and $H$ pixels high, a YOLO box $(x_c, y_c, w, h)$ becomes the COCO box
 
 $$
-x = (x_c - \tfrac{w}{2})\,W, \quad y = (y_c - \tfrac{h}{2})\,H, \quad \text{width} = w\,W, \quad \text{height} = h\,H
+\begin{aligned}
+x &= (x_c - \tfrac{w}{2})\,W, & y &= (y_c - \tfrac{h}{2})\,H, \\
+\text{width} &= w\,W, & \text{height} &= h\,H
+\end{aligned}
 $$
 
 and back: $x_c = (x + \text{width}/2) / W$, $w = \text{width} / W$, and the same for $y$ with $H$. Pascal VOC adds $x_{\max} = x + \text{width}$ and, with its 1-based pixels, shifts the corners by about one pixel.
@@ -332,9 +422,13 @@ def coco_to_yolo(box, W, H):
 
 ### A labelling guide and agreement
 
-Two people given the same image often label it differently: is a half-hidden car a car? Where does a shadow end? Write the answers down in a **labelling guide** before labelling starts: one page per class with examples of what counts, what does not, and the hard cases. Update it whenever a new hard case appears.
+Two people given the same image often label it differently. Is a half-hidden car a car? Where does a shadow end?
 
-Then measure how well labellers agree. Give the same few hundred items to two people and compare. The share of items where they agree is misleading when one class dominates, because two people who always say "no defect" agree 95% of the time on a line with 5% defects. **<Term id="cohens-kappa">Cohen's kappa</Term>** corrects for the agreement expected by chance.
+Write the answers down in a **labelling guide** before labelling starts: one page per class, with examples of what counts, what does not, and the hard cases. Update it whenever a new hard case appears.
+
+Then measure how well labellers agree: give the same few hundred items to two people and compare. The plain share of equal answers misleads when one class dominates. **<Term id="cohens-kappa">Cohen's kappa</Term>** corrects for the agreement expected by chance.
+
+<KappaAnimDiagram />
 
 <Columns>
 <Column>
@@ -411,14 +505,18 @@ def cohen_kappa(a, b):
 
 Lesson 2 split a dataset into a <Term id="training-set">training set</Term> and a <Term id="test-set">test set</Term>, and lesson 10 added a <Term id="validation-set">validation set</Term>. The test score is only honest if the test examples are as new to the model as the data it will meet later. **<Term id="data-leakage">Leakage</Term>** is any way information from the test set gets into training, and it makes the score look better than the model is.
 
-Leakage is common in published work. Kapoor and Narayanan (Patterns, 2023) found leakage in 17 fields, affecting 294 papers. The most frequent cause in vision is near-copies: frames of the same video, photos of the same object, or the same patient's scans on both sides of the split. The demo has 90 short clips, and the frames of one clip are almost the same point. Compare a random split of the frames with a <Term id="group-split">split by clip</Term>, and look at the score on brand-new clips.
+Leakage is common in published work: Kapoor and Narayanan (Patterns, 2023) found it in 17 fields, affecting 294 papers. In vision the usual cause is **near-copies** on both sides of the split: frames of one video, photos of one object, scans of one patient.
+
+The demo has 90 short clips, and the frames of one clip are almost the same point. Compare a random split of the frames with a <Term id="group-split">split by clip</Term>, and look at the score on brand-new clips.
 
 <SplitLeakageDemo />
 
 <Columns>
 <Column>
 
-With the random split, almost every test frame has a near-twin from the same clip in training, so a 1-nearest-neighbour model scores close to 100% by looking it up. New clips show the real accuracy, far lower. With the split by clip, the test score lands near the new-clips score. Its value still moves with the seed, because only a few clips end up in the test set: a small test set gives a noisy score, even when it is honest.
+**Random split.** Almost every test frame has a near-twin from the same clip in training. A 1-nearest-neighbour model scores close to 100% by looking it up, and does far worse on new clips.
+
+**Split by clip.** The test score lands near the new-clips score. It still moves with the seed, because only a few clips are in the test set: a small test set gives a noisy score, even when it is honest.
 
 </Column>
 <Column>
@@ -471,7 +569,9 @@ print("clips on both sides of the split:", len(set(groups[tr]) & set(groups[te])
 
 </CodeCell>
 
-Kapoor and Narayanan sort leakage into eight types. Most of them have a simple fix:
+Kapoor and Narayanan sort leakage into eight types. Near-copies are one of them, and most have a simple fix.
+
+<Reference title="Eight kinds of leakage and how to fix them" note="8 rows" icon="🕳️">
 
 | Type of leakage | Example | Fix |
 |---|---|---|
@@ -483,6 +583,8 @@ Kapoor and Narayanan sort leakage into eight types. Most of them have a simple f
 | Temporal leakage | Training on next month's prices to predict last month's | Split by time: train on the past, test on the future (`TimeSeriesSplit`) |
 | Dependence between train and test | Frames of the same video, scans of the same patient | Split by group: clip, patient, camera, site (`GroupKFold`, `StratifiedGroupKFold`) |
 | Biased test set | Test photos only from the easy days | Make the test set look like the real use, and report results per condition |
+
+</Reference>
 
 <Callout type="warning" title="Video frames leak">
 
@@ -498,9 +600,17 @@ Lesson 21's weapon study built its dataset from about 1,200 videos. It grouped s
   explanation="Photos of the same patient share skin type, lighting and often the same lesion, so a model can recognise the patient instead of the disease. Splitting by patient makes every test patient new. Removing exact copies is not enough, because near-copies remain."
 />
 
+<InShort>Decide what "new" means for your product (a new clip, patient, site or month) and split by that.</InShort>
+
 ## Quality checks
 
-Even famous datasets have errors. Northcutt, Athalye and Mueller (NeurIPS 2021) estimated that **at least 3.3%** of the labels in the test sets of 10 popular datasets are wrong on average, and at least 6% of the ImageNet validation set. Barz and Denzler (Journal of Imaging, 2020) found that 3.3% of the CIFAR-10 test images and 10% of the CIFAR-100 test images have near-duplicates in their training sets. When Recht and colleagues (ICML 2019) collected a new ImageNet test set following the original process, accuracy fell by 11% to 14%. A score on a benchmark is always partly a score on that benchmark's quirks.
+Even famous datasets have errors:
+
+- **Wrong labels.** At least 3.3% of the test labels of 10 popular datasets are wrong on average, and at least 6% in the ImageNet validation set (Northcutt, Athalye and Mueller, NeurIPS 2021).
+- **Near-duplicates.** 3.3% of the CIFAR-10 test images and 10% of the CIFAR-100 ones have a near-copy in training (Barz and Denzler, Journal of Imaging, 2020).
+- **Fresh data is harder.** On a new ImageNet test set, collected by the original recipe, accuracy fell by 11% to 14% (Recht and colleagues, ICML 2019).
+
+So a score on a benchmark is always partly a score on that benchmark's quirks.
 
 The demo shows two of the most common problems: wrong labels in training, and a rare class. Move the sliders and watch the regions and the numbers.
 
@@ -526,7 +636,9 @@ The demo shows two of the most common problems: wrong labels in training, and a 
 </Column>
 </Columns>
 
-Before training, run a short audit. The code below checks a real dataset, scikit-learn's 1,797 handwritten digits, for class balance, exact duplicates, and near-duplicates with an **average hash**: each image becomes 64 bits, 1 where a pixel is brighter than the image's mean, and two images whose hashes differ in only a few bits look almost the same. Pairs of near-duplicates with **different** labels are the first place to look for label errors.
+Before training, run a short audit. The code checks scikit-learn's 1,797 handwritten digits for class balance, exact duplicates and near-duplicates.
+
+Near-duplicates are found with an **average hash**: each image becomes 64 bits, 1 where a pixel is brighter than the image's mean. Two images whose hashes differ in only a few bits look almost the same. Pairs with **different** labels are the first place to look for label errors.
 
 <CodeCell title="dataset_audit.py">
 
@@ -584,6 +696,8 @@ A complete audit checks a few more things. Most take minutes and save days:
 
 Coverage matters most for people. Buolamwini and Gebru (FAT* 2018) tested three commercial gender classifiers: the error rate reached up to 34.7% for darker-skinned women, against at most 0.8% for lighter-skinned men. The benchmarks commonly used before had been 79.6% (IJB-A) and 86.2% (Adience) lighter-skinned faces, so the overall scores had hidden the gap.
 
+<InShort>Look at the data, count it, remove the copies, and re-check the examples your model gets most confidently wrong.</InShort>
+
 ## Building your own dataset
 
 When no public dataset fits your use or your license, you build one. This plan works for most projects, from a defect detector to a text classifier:
@@ -623,7 +737,11 @@ Collect and label more of the cases it gets wrong rather than more of what it al
 
 ### How much data do you need?
 
-There is no single number. Ultralytics' tips for YOLOv5 recommend at least 1,500 images and 10,000 labelled objects per class for production detectors, which is one vendor's rule of thumb. With a pretrained model and <Term id="transfer-learning">transfer learning</Term> (lesson 33), a few hundred good images per class often give a useful first model. Sun and colleagues (ICCV 2017) trained on Google's internal JFT-300M dataset of 300 million images and found that performance "increases logarithmically based on volume of training data size": each tenfold increase in data adds about the same gain.
+There is no single number, but there are three useful reference points:
+
+- **With a pretrained model**, a few hundred good images per class often give a useful first version (<Term id="transfer-learning">transfer learning</Term>, lesson 33).
+- **For a production detector**, Ultralytics' tips for YOLOv5 recommend at least 1,500 images and 10,000 labelled objects per class. That is one vendor's rule of thumb.
+- **At very large scale**, returns shrink. On Google's 300 million JFT images, Sun and colleagues (ICCV 2017) found that each tenfold increase in data adds about the same gain.
 
 The practical answer is a **learning curve**: train on growing shares of your data and watch the validation score. If it is still rising at 100%, more data will help; if it is flat, better labels, a better model or a better split will help more.
 
@@ -655,7 +773,9 @@ plt.show()
 
 ### Synthetic data and augmentation
 
-When real examples are rare, dangerous or expensive, you can render them. Simulators produce images with perfect labels for free: [CARLA](https://carla.org/) (driving, MIT code and CC BY assets), [BlenderProc](https://github.com/DLR-RM/BlenderProc) (photorealistic rendering with Blender, GPL-3.0) and NVIDIA Omniverse Replicator (proprietary terms). Unity's Perception package, used in many tutorials, has been discontinued. Synthetic images rarely look exactly like real ones, so mix them with real data and always test on real data only.
+When real examples are rare, dangerous or expensive, you can render them. A simulator gives perfect labels for free: [CARLA](https://carla.org/) for driving (MIT code, CC BY assets), [BlenderProc](https://github.com/DLR-RM/BlenderProc) for photorealistic scenes in Blender (GPL-3.0), or NVIDIA Omniverse Replicator (proprietary terms). Unity's Perception package, still in many tutorials, has been discontinued.
+
+Synthetic images rarely look exactly like real ones, so mix them with real data, and always test on real data only.
 
 <Term id="augmentation">Augmentation</Term> (lesson 33) makes random variations of the images you have: flips, crops, colour changes, mosaic (lesson 21). It multiplies variety for free, but it cannot invent a viewpoint, a class or a kind of scene that is not in the data.
 

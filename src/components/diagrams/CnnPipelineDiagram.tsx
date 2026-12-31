@@ -58,7 +58,7 @@ export function CnnPipelineDiagram() {
     <DiagramFrame caption="The digit classifier of this lesson. Each convolution adds channels, each pooling halves the height and width; the last 256 numbers become 10 scores, one per digit.">
       <svg
         viewBox={`0 0 ${width} 282`}
-        className="h-auto w-full min-w-[720px]"
+        className="h-auto w-full max-sm:min-w-[720px]!"
         role="img"
         aria-label="CNN pipeline: a 28 by 28 by 1 input image, a 5 by 5 convolution with 8 filters gives 24 by 24 by 8, max pooling gives 12 by 12 by 8, a 5 by 5 convolution with 16 filters gives 8 by 8 by 16, max pooling gives 4 by 4 by 16, flattening gives 256 numbers, and a dense layer gives 10 scores."
         fontSize={16}

@@ -78,7 +78,7 @@ export function LlmTrainingPipelineDiagram() {
     <DiagramFrame caption="The three training stages. The amber bars show how much data each stage uses, not to scale: pretraining uses by far the most.">
       <svg
         viewBox="0 26 1280 296"
-        className="h-auto w-full min-w-[800px]"
+        className="h-auto w-full max-sm:min-w-[800px]!"
         role="img"
         aria-label="Three training stages. Stage 1, pretraining: next-token prediction on huge amounts of web pages, books and code, on thousands of GPUs for weeks to months, gives a base model. Stage 2, supervised fine-tuning on many thousands of example conversations, gives an instruction-tuned model. Stage 3, RLHF: people rank answers, a reward model learns the rankings, and the LLM is optimized for high reward, gives the assistant. Pretraining uses by far the most data."
         fontSize={14}

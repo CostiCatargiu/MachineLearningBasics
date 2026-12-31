@@ -39,6 +39,7 @@ const steps: AnimStep[] = RAW.map((a, i) => {
 export function AngleWrapAnimDiagram() {
   return (
     <AnimatedDiagram
+      phoneScroll
       title="The canonical angle jumps at the seam"
       steps={steps}
       ariaLabel="A 40 by 10 box turns from minus 60 to 150 degrees. Its raw angle moves smoothly along a number line; its canonical angle in the range minus 45 to 135 degrees jumps by 178 degrees at minus 45 and at 135 degrees, although the box hardly changes."

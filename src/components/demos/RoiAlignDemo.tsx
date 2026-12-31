@@ -446,7 +446,7 @@ export function RoiAlignDemo() {
         <div className="mt-4 grid gap-5 md:grid-cols-2">
           <div className="flex flex-wrap items-end gap-4">
             <OutputGrid values={poolValues} label={`RoI pooling output (${k} × ${k}, max per bin)`} />
-            <div className="min-w-0 flex-1 rounded-lg bg-inset p-3 text-sm" data-roi-error>
+            <div className="min-w-[min(100%,15rem)] flex-1 rounded-lg bg-inset p-3 text-sm" data-roi-error>
               Real region x {roi.x1} to {roi.x2}, y {roi.y1} to {roi.y2} px, which is cells {f2(roi.x1 / STRIDE)} to{" "}
               {f2(roi.x2 / STRIDE)} and {f2(roi.y1 / STRIDE)} to {f2(roi.y2 / STRIDE)}. Rounded to cells {pool.rx1} to {pool.rx2}{" "}
               and {pool.ry1} to {pool.ry2}, which is x {roundedPx.x1} to {roundedPx.x2}, y {roundedPx.y1} to {roundedPx.y2} px.
@@ -459,7 +459,7 @@ export function RoiAlignDemo() {
           </div>
           <div className="flex flex-wrap items-end gap-4">
             <OutputGrid values={alignValues} label={`RoIAlign output (${k} × ${k}, ${useMax ? "max" : "mean"} of 4 samples)`} />
-            <div className="min-w-0 flex-1 rounded-lg bg-inset p-3 font-mono text-[12px] leading-5" data-sample-info>
+            <div className="min-w-[min(100%,15rem)] flex-1 rounded-lg bg-inset p-3 font-mono text-[12px] leading-5" data-sample-info>
               {hovered && hoveredInterp ? (
                 <>
                   <div className="font-sans text-sm">

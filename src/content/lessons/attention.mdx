@@ -1,4 +1,6 @@
-When a translation app turns "the bank of the river" into French as "la rive" (the river's edge) and not "la banque" (the money bank), it had to look at "river" to decide. In lesson 26, Words as vectors: embeddings, every word got one fixed vector, but the meaning of a word depends on the words around it. <Term id="attention">Attention</Term> is the layer that lets each word look at the other words in the sentence and update its vector with what it finds. It is the core of the <Term id="transformer">transformer</Term>, the network behind GPT and most modern language models.
+When a translation app turns "the bank of the river" into French as "la rive" (the river's edge) and not "la banque" (the money bank), it had to look at "river" to decide.
+
+In lesson 26, Words as vectors: embeddings, every word got one fixed vector. <Term id="attention">Attention</Term> is the layer that lets each word look at the other words of the sentence and update its vector with what it finds. It is the core of the <Term id="transformer">transformer</Term>, the network behind GPT and most modern language models.
 
 ## Words need context
 
@@ -454,7 +456,7 @@ The transformer was introduced in 2017 in the paper "Attention Is All You Need",
 
 A **transformer block** has two parts. First, multi-head self-attention lets the tokens exchange information. Second, a small <Term id="mlp">MLP</Term> processes each token's vector on its own. Each part has a residual connection and a normalization step.
 
-A transformer stacks many such blocks. GPT-2 small, for example, has 12. Each block refines the vector of every token with more context from the others.
+A transformer stacks many such blocks. GPT-2 small, for example, has 12. Each block refines the vector of every token with more context from the others. Lesson 35, Inside a transformer, follows the tables through one block and lets you watch a trained one.
 
 <UseCases title="Where attention is at work" intro="The same block works on any sequence: words, image patches or slices of sound.">
 <UseCase sector="Language" icon="🌍" title="Machine translation" realtime impact="Picks the right sense of a word from the rest of the sentence.">Translation was the first task of the transformer. Each word of the output attends to the words of the input that matter for it, even when the word order differs between the two languages.</UseCase>

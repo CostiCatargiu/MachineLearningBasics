@@ -420,6 +420,7 @@ export const events: HistoryEvent[] = [
     people: "Ian Goodfellow and colleagues",
     era: "deep",
     tracks: ["networks", "vision"],
+    lesson: "gans",
   },
   {
     id: "seq2seq-attention",
@@ -625,7 +626,7 @@ export const events: HistoryEvent[] = [
     text: "DETR detects objects with a transformer, and the Vision Transformer (ViT) classifies images by treating patches as tokens.",
     era: "llm",
     tracks: ["vision"],
-    lesson: "one-stage-detectors",
+    lesson: "vision-transformers",
   },
   {
     id: "alphafold",
@@ -658,6 +659,7 @@ export const events: HistoryEvent[] = [
     text: "Diffusion models such as DALL-E 2 and Stable Diffusion generate detailed images from a sentence. Stable Diffusion's weights are released openly.",
     era: "llm",
     tracks: ["vision"],
+    lesson: "image-generation",
   },
   {
     id: "chatgpt",

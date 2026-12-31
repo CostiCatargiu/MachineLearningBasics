@@ -165,6 +165,8 @@ export function IntegralImageDemo() {
             {direct === viaLookups ? `Both give ${direct}` : "Mismatch"}
           </span>
           <Button onClick={() => setSeed((s) => s + 1)}>New numbers</Button>
+          <Button onClick={() => { setA({ r: 2, c: 3 }); setB({ r: 2, c: 4 }); }}>2 pixels</Button>
+          <Button onClick={() => { setA({ r: 0, c: 0 }); setB({ r: ROWS - 1, c: COLS - 1 }); }}>Whole image</Button>
           <span className="text-xs text-foreground/60">
             D: bottom-right of the rectangle. B: just above its top-right. C: just left of its bottom-left. A: diagonally outside its top-left.
           </span>

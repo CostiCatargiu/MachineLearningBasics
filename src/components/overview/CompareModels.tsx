@@ -66,7 +66,7 @@ function FamilyCard({ f }: { f: Family }) {
 function DecisionDiagram() {
   return (
     <div className="rounded-2xl border border-border bg-panel/50 p-4 sm:p-6">
-      <h3 id="which-model" className="text-lg font-semibold">
+      <h3 id="which-model" className="scroll-mt-32 text-lg font-semibold">
         Which one for which task
       </h3>
       <p className="mt-1 text-sm text-foreground/65">Start from the data you have and the answer you want. These are common first choices, not strict rules.</p>

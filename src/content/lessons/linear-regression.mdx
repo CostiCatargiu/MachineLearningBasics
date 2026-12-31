@@ -532,14 +532,9 @@ print("predictions:", y_hat)
 
 </CodeCell>
 
-The cell prints 145, 210, 310 and 167.5. Each one is one row of $X$ times $\mathbf{w}$, plus $b$:
+The cell prints 145, 210, 310 and 167.5. Each one is one row of $X$ times $\mathbf{w}$, plus $b$. The animation shows what each term adds.
 
-| Row of $X$ | $1.5 \cdot \text{area}$ | $20 \cdot \text{rooms}$ | $+\,b$ | $\hat{y}$ |
-|---|---|---|---|---|
-| (50, 2) | 75 | 40 | 30 | 145 |
-| (80, 3) | 120 | 60 | 30 | 210 |
-| (120, 5) | 180 | 100 | 30 | 310 |
-| (65, 2) | 97.5 | 40 | 30 | 167.5 |
+<WeightedSumAnimDiagram />
 
 Each weight now means "the change in price for one more unit of this feature, with the other features held fixed". Here one more room adds 20 thousand € for the same area.
 

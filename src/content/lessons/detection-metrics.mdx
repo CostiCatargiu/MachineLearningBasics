@@ -14,6 +14,8 @@ In lesson 15, Measuring a model, every image got exactly one answer, and the con
 
 There is also no useful count of true negatives: you cannot list all the empty boxes the detector correctly did not draw. So specificity and the ROC curve are out. Precision and recall still work, because they only need true positives, false positives and false negatives. The whole evaluation is built on them, in four steps.
 
+<InShort>A detector is judged on what it finds, how well its boxes fit and how it ranks them, never on the empty places it left alone.</InShort>
+
 ## Step 1: match predictions to objects
 
 <Columns>
@@ -511,6 +513,8 @@ $K$ is the number of classes, 80 in COCO. COCO calls this number simply "AP" and
 
 </Column>
 </Columns>
+
+<ApToMapAnimDiagram />
 
 ### Which number to read
 

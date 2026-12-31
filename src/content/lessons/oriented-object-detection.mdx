@@ -1,4 +1,6 @@
-A satellite passes over a harbor. Ten ships lie moored side by side, all turned 45 degrees to the image edges. A normal detector draws an upright box around each ship, the boxes of neighbours overlap by more than half, and non-maximum suppression deletes real ships as if they were duplicates. This lesson shows how rotated boxes fix that, how a YOLO model learns the angle, and how to train one on aerial images.
+A satellite passes over a harbor. Ten ships lie moored side by side, all turned 45 degrees to the image edges. A normal detector draws an upright box around each one. The boxes of neighbours overlap by more than half, and non-maximum suppression deletes real ships as if they were duplicates.
+
+This lesson shows how rotated boxes fix that, how a YOLO model learns the angle, and how to train one on aerial images.
 
 ## Why upright boxes fail from above
 
@@ -222,7 +224,10 @@ The difference shows on packed objects. Two neighbouring ships at 45 degrees hav
 
 Start with upright boxes at a threshold of 0.5 and press Run NMS: only 3 of the 6 ships survive, because their upright boxes overlap their neighbours' with IoUs up to 0.594. Switch to rotated boxes: all 6 ships keep exactly one box, at any threshold from 0.1 to 0.65.
 
-With upright boxes you can raise the threshold to 0.6 and get all 6 ships back, but the margin is thin. Upright boxes of neighbours overlap by up to 0.594, and two candidates of the same ship overlap by at least 0.867, so only thresholds between those two values work, and closer mooring narrows that window further. Rotated boxes leave a wide gap: neighbours overlap by 0, candidates of the same ship by at least 0.660.
+With upright boxes you can raise the threshold to 0.6 and get all 6 ships back, but the margin is thin:
+
+- **Upright:** neighbours overlap by up to 0.594 and two candidates of one ship by at least 0.867. Only thresholds between those two values work, and closer mooring narrows the window further.
+- **Rotated:** neighbours overlap by 0 and candidates of one ship by at least 0.660. Almost any threshold works.
 
 <CodeCell title="shoelace_and_iou.py">
 
@@ -275,7 +280,9 @@ for n in [1_000, 10_000, 200_000]:
 
 ## How YOLO-OBB learns the angle
 
-YOLO-OBB is the YOLO detector of lesson 21, [The YOLO family](/lessons/yolo-family), with one more output. At every prediction point the head still predicts the class scores and the box; for OBB it also predicts an angle. The rest, from the backbone to the label assignment, works as for upright boxes. This lesson stays at that level; the exact layers of the angle branch are in the Ultralytics source code.
+YOLO-OBB is the YOLO detector of lesson 21, [The YOLO family](/lessons/yolo-family), with one more output. At every prediction point the head still predicts the class scores and the box; for OBB it also predicts an **angle**.
+
+The rest, from the backbone to the label assignment, works as for upright boxes. The exact layers of the angle branch are in the Ultralytics source code.
 
 The hard part is the loss. If you compared the predicted angle with the label angle directly, the seam of section 23.2 would hurt: a prediction at 134 degrees against a label at -44 degrees is almost perfect, but the angle difference is 178 degrees. Equivalent descriptions, such as (40, 10, 30°) and (10, 40, 120°), would also get different losses although they are the same box.
 

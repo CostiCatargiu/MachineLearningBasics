@@ -299,7 +299,11 @@ These box embeddings meet the text embeddings only at the end, so the text never
 
 Because a class is just an embedding, it does not have to come from text. **Image-conditioned** detection embeds an example crop, such as one photo of a spare part, and finds more objects like it. OWLv2, its successor, trains on far more data by self-training: an existing OWL-ViT model labels boxes on web images with captions, and the new model learns from those machine-made labels.
 
-**Grounding DINO** is built on DINO, a DETR-style detector like the one at the end of lesson 18: a set of queries, each becoming one box. Here the text shapes the detection from the start. Image features attend to the words and words attend to the image, in the sense of lesson 27, [Attention and transformers](/lessons/attention). The image positions that best match the words become the starting queries of the decoder, and each final box gets a score for every token of the prompt.
+**Grounding DINO** is built on DINO, a DETR-style detector like the one at the end of lesson 18: a set of queries, each becoming one box. Here the text shapes the detection from the start:
+
+1. image features attend to the words, and words attend to the image, in the sense of lesson 27, [Attention and transformers](/lessons/attention);
+2. the image positions that best match the words become the starting queries of the decoder;
+3. each final box gets a score for every token of the prompt.
 
 This deep mixing is what <Term id="grounding">grounding</Term> means: linking phrases to the regions they describe. The classes go in one string, separated by dots, such as `person . backpack . forklift .`, and phrases can be longer, such as "a person holding a red umbrella". It reaches 52.5 AP on COCO without training on any COCO images.
 
@@ -357,7 +361,12 @@ plt.show()
 
 ### Grounding DINO with the processor
 
-For Grounding DINO you call the processor and the model yourself. The prompt is one lower-case string in which each phrase ends with a dot. The processor's `post_process_grounded_object_detection` turns the raw outputs into boxes with two thresholds: `threshold` keeps a box when its best token score is above it, and `text_threshold` decides which words of the prompt become its label. Older versions of transformers called the first one `box_threshold`, so the block upgrades the package first.
+For Grounding DINO you call the processor and the model yourself. The prompt is one lower-case string in which each phrase ends with a dot. The processor's `post_process_grounded_object_detection` turns the raw outputs into boxes with two thresholds:
+
+- `threshold` keeps a box when its best token score is above it;
+- `text_threshold` decides which words of the prompt become its label.
+
+Older versions of transformers called the first one `box_threshold`, so the block upgrades the package first.
 
 ```python
 # Runs in Google Colab: Grounding DINO with Hugging Face transformers
@@ -424,7 +433,9 @@ The photo contains no forklift, so a good result lists cats and remote controls 
 
 A zero-shot detector gives every candidate box a score for every name you typed. What you finally see depends on three choices: the threshold, the wording, and which names you give together.
 
-The **score threshold** decides which boxes survive. Set it too high and real objects disappear; too low and look-alikes appear. Grounding DINO has two: the box threshold keeps a box when its best word scores above it, and the text threshold decides which words of the prompt name the box. The scores of OWLv2, Grounding DINO and YOLO-World are on different scales, so there is no universal value: tune it on a few of your own images.
+The **score threshold** decides which boxes survive. Set it too high and real objects disappear; too low and look-alikes appear. Grounding DINO has two: one for the box, one for the words that name it.
+
+The scores of OWLv2, Grounding DINO and YOLO-World are on different scales, so there is no universal value. Tune it on a few of your own images.
 
 After the threshold, <Term id="nms">non-maximum suppression</Term> removes duplicates as in lesson 16: when two boxes of the same class overlap with an <Term id="iou">IoU</Term> above a limit, only the higher score stays. Try it on the drawn scene below.
 
@@ -527,7 +538,9 @@ A zero-shot detector and a closed-set detector trained on your own labelled data
 </Card>
 </Cards>
 
-The weapons and abandoned-luggage studies in section 21.8 of lesson 21, [The YOLO family](/lessons/yolo-family), are the second case. Pistols in surveillance video are small, often hidden, and many harmless objects look like them. The weapons study trained YOLOv12s on 26,528 labelled images, added a no_weapon class for look-alikes, and adapted the network to small objects. A zero-shot prompt such as "pistol" cannot learn those look-alikes or the camera angles of one site; labelled data can.
+The weapons and abandoned-luggage studies in section 21.8 of lesson 21, [The YOLO family](/lessons/yolo-family), are the second case. Pistols in surveillance video are small, often hidden, and many harmless objects look like them.
+
+The weapons study trained YOLOv12s on 26,528 labelled images, with an extra no_weapon class for look-alikes. A zero-shot prompt such as "pistol" cannot learn those look-alikes or the camera angles of one site; labelled data can.
 
 The two approaches work best together. A slow, accurate zero-shot model labels the data, and a fast closed-set model learns from it. This is a form of **distillation**: the small model learns to copy the large one on the classes you need, and then runs at its own speed.
 

@@ -1,0 +1,325 @@
+A new YOLO knows nothing. Its weights are random numbers, and its boxes are nonsense. A few hours or days later it finds people, cars and dogs. In between, one small step is repeated many thousand times.
+
+This lesson takes that step apart. You will watch a tiny YOLO learn in your browser, see which cell learns which object, and find out why the obvious loss for a box does not work.
+
+## One training step
+
+<YoloStepAnimDiagram />
+
+<Columns>
+<Column>
+
+The only thing people add are labels: a class and a box for each object. Nobody marks edges, wheels or ears.
+
+The step in the middle is easy to overlook. The label says where the cat is, but not *which cell* should find it. This rule is called <Term id="label-assignment">label assignment</Term>, and lesson 21 compares the famous ones. Here we use a simple rule: the cells near the centre of the object must find it.
+
+</Column>
+<Column>
+
+<Callout type="math" title="The loss of a YOLO">
+
+$$
+L = \lambda_{\text{obj}} L_{\text{obj}} + \lambda_{\text{cls}} L_{\text{cls}} + \lambda_{\text{box}} L_{\text{box}}
+$$
+
+- $L_{\text{obj}}$: cross-entropy for "object or not", over all cells.
+- $L_{\text{cls}}$: cross-entropy for the class, only over cells with an object.
+- $L_{\text{box}}$: how badly the box fits, only over cells with an object.
+
+The numbers $\lambda$ decide what matters more. YOLOv8 and later put the first two together: a cell without an object must give 0 for every class.
+
+</Callout>
+
+</Column>
+</Columns>
+
+<Exercise id="assign-cells" title="Which cells learn this object?">
+
+A picture is covered by a grid of `n × n` cells with the given `stride`. Write `assign(box, n, stride, reach)` for one object with the box `(x1, y1, x2, y2)`. Return an `n × n` array of 0 and 1:
+
+- 1 for each cell whose middle is less than `reach` pixels away from the centre of the box, both sideways and up or down;
+- 1 for the cell that contains the centre, whatever `reach` is;
+- 0 for all others.
+
+The first index is the row (y), the second the column (x).
+
+<Starter>
+
+```python
+import numpy as np
+
+def assign(box, n, stride, reach):
+    target = np.zeros((n, n), int)
+    # your code here
+    return target
+```
+
+</Starter>
+
+<Tests>
+
+```python
+check(lambda: assign((8, 16, 24, 24), 4, 8, 0).tolist() == [[0,0,0,0],[0,0,0,0],[0,0,1,0],[0,0,0,0]], "reach 0: only the cell with the centre (16, 20)")
+check(lambda: assign((6, 6, 26, 26), 4, 8, 8).sum() == 4, "a centre between four cells: four cells learn it")
+check(lambda: assign((6, 6, 26, 26), 4, 8, 8)[1:3, 1:3].sum() == 4, "and they are the four in the middle")
+check(lambda: assign((0, 0, 64, 64), 8, 8, 13).sum() == 16, "a larger reach gives more teachers")
+```
+
+</Tests>
+
+<Hint>The middles are `(np.arange(n) + 0.5) * stride`. Compare them with the centre for x and for y.</Hint>
+
+<Hint>`np.ix_(near_y, near_x)` picks the rows and columns where both are true.</Hint>
+
+<Solution>
+
+```python
+import numpy as np
+
+def assign(box, n, stride, reach):
+    target = np.zeros((n, n), int)
+    cx, cy = (box[0] + box[2]) / 2, (box[1] + box[3]) / 2
+    middle = (np.arange(n) + 0.5) * stride
+    target[np.ix_(abs(middle - cy) < reach, abs(middle - cx) < reach)] = 1
+    target[int(cy // stride), int(cx // stride)] = 1
+    return target
+```
+
+</Solution>
+
+</Exercise>
+
+## Watch it learn
+
+The network below has 8,328 weights: three convolutions and a head. In each step it sees 16 new pictures, compares its answers with the labels and changes all weights a little.
+
+<MiniYoloTrainDemo />
+
+<Columns>
+<Column>
+
+**The order of learning.** First it learns to say "nothing here", because most cells are background. Then it finds places where something is, then the boxes become tight. The class comes last: circle or square is a question of a few pixels.
+
+**The filters.** At the start they are noise. After a few hundred steps you see soft light and dark sides: edges. The next lesson follows them in detail.
+
+</Column>
+<Column>
+
+**One teacher or four?** Six training runs for each rule, tested on 40 pictures with 66 shapes, gave:
+
+| Cells that learn a shape | Found | Wrong boxes |
+| --- | --- | --- |
+| up to four | 63.2 of 66 | 12.5 |
+| only one | 52.8 of 66 | 2.3 |
+
+With four cells per shape the network learns faster and misses less, but it also gives double boxes. With one it is slower and cleaner. YOLOv10 and YOLO26 train both kinds of head at once, to get the best of both (lesson 21).
+
+</Column>
+</Columns>
+
+<Quiz
+  id="yolo-background-first"
+  question="In a picture with one small object, a YOLO with 8,400 cells assigns 10 of them to it. What do the other 8,390 cells learn from this picture?"
+  options={["Nothing, they are skipped", "To give a score close to 0", "The class of the object", "A box around the whole picture"]}
+  answer={1}
+  explanation="They are examples of background. Learning to stay quiet is most of the work, and it is why losses such as the focal loss, or a careful normalisation, are needed."
+/>
+
+## The loss for the box
+
+How wrong is a predicted box? The natural answer is $1 - \text{IoU}$, because IoU is also how detectors are graded. It has one fatal weakness: when the boxes do not touch, the IoU is 0, and it stays 0 when the box moves a little. There is no slope, so nothing is learned.
+
+<BoxLossDemo />
+
+<Cards cols={3}>
+<Card title="GIoU, 2019" icon="📦">Adds the empty part of the smallest box around both. It first grows or moves the prediction until the boxes touch.</Card>
+<Card title="DIoU, 2020" icon="📏">Adds the distance of the two centres, divided by the diagonal of the box around both. It pulls the prediction straight to the target.</Card>
+<Card title="CIoU, 2020" icon="🖼️">DIoU plus a term for the ratio of width and height. The standard box loss from YOLOv5 to YOLOv12.</Card>
+</Cards>
+
+<Callout type="math" title="CIoU" wide>
+
+$$
+L_{\text{CIoU}} = 1 - \text{IoU} + \frac{d^2}{c^2} + \alpha v, \qquad v = \frac{4}{\pi^2}\left(\arctan\frac{w^*}{h^*} - \arctan\frac{w}{h}\right)^2, \qquad \alpha = \frac{v}{1 - \text{IoU} + v}
+$$
+
+$d$ is the distance of the centres, $c$ the diagonal of the smallest box around both, and $w^*, h^*$ belong to the true box. [The Playground](/playground?tab=proc&proc=ciou) computes it step by step.
+
+</Callout>
+
+<Exercise id="giou-loss" title="Repair the IoU loss">
+
+Write `giou_loss(p, t)` for two boxes `(x1, y1, x2, y2)`:
+
+$$
+L = 1 - \text{IoU} + \frac{H - U}{H}
+$$
+
+$U$ is the area of the union and $H$ the area of the smallest box that contains both.
+
+<Starter>
+
+```python
+def giou_loss(p, t):
+    # your code here
+    return 0.0
+```
+
+</Starter>
+
+<Tests>
+
+```python
+check(lambda: abs(giou_loss((0, 0, 2, 2), (0, 0, 2, 2))) < 1e-9, "the same box: loss 0")
+check(lambda: close(giou_loss((0, 0, 1, 1), (3, 0, 4, 1)), 1.5), "no contact: 1 plus an empty share of 2/4")
+check(lambda: giou_loss((0, 0, 1, 1), (9, 0, 10, 1)) > giou_loss((0, 0, 1, 1), (3, 0, 4, 1)), "farther away is worse: now there is a slope")
+check(lambda: close(giou_loss((0, 0, 2, 2), (1, 1, 3, 3)), 1 - 1/7 + 2/9), "IoU 1/7, and 2 of 9 squares are empty")
+```
+
+</Tests>
+
+<Hint>`inter = max(0, min(p[2], t[2]) - max(p[0], t[0])) * max(0, min(p[3], t[3]) - max(p[1], t[1]))`</Hint>
+
+<Hint>The box around both starts at the smaller x1 and y1 and ends at the larger x2 and y2.</Hint>
+
+<Solution>
+
+```python
+def giou_loss(p, t):
+    area = lambda b: (b[2] - b[0]) * (b[3] - b[1])
+    inter = max(0, min(p[2], t[2]) - max(p[0], t[0])) * max(0, min(p[3], t[3]) - max(p[1], t[1]))
+    union = area(p) + area(t) - inter
+    hull = (max(p[2], t[2]) - min(p[0], t[0])) * (max(p[3], t[3]) - min(p[1], t[1]))
+    return 1 - inter / union + (hull - union) / hull
+```
+
+</Solution>
+
+</Exercise>
+
+## A side as probabilities
+
+Where exactly does a cloud end, or a dog in high grass? One number for each side pretends to know. The <Term id="dfl">distribution focal loss</Term> (2020) lets the network answer with 16 probabilities instead, and YOLOv8 to YOLOv12 use it for all four sides.
+
+<DflDemo />
+
+<Columns>
+<Column>
+
+<Callout type="math" title="Reading and training a side">
+
+The answer is the average distance, in cells:
+
+$$
+\hat{d} = \sum_{i=0}^{15} i \cdot p_i
+$$
+
+If the true distance $d$ lies between the whole numbers $i$ and $i + 1$, the loss is
+
+$$
+L = -\big((i + 1 - d)\log p_i + (d - i)\log p_{i+1}\big)
+$$
+
+</Callout>
+
+</Column>
+<Column>
+
+For $d = 4.3$, the best the network can do is $p_4 = 0.7$ and $p_5 = 0.3$. Their average is $0.7 \cdot 4 + 0.3 \cdot 5 = 4.3$.
+
+The price: 64 numbers per cell instead of 4, and a softmax that small chips do not like. YOLO26 went back to one number for each side. The width of the hill is still useful in research: it tells you how sure the network is about each side.
+
+</Column>
+</Columns>
+
+### Train one yourself
+
+This is a complete small YOLO in PyTorch: data, network, assignment, three losses and the final clean-up. It trains in about a minute without a GPU. The same idea in pure NumPy runs in the [Playground](/playground?tab=python#yolo-numpy).
+
+```python
+import numpy as np
+import torch
+import torch.nn as nn
+import torch.nn.functional as F
+
+SIDE, STRIDE, G = 64, 8, 8
+NAMES = ["circle", "square"]
+rng = np.random.default_rng(0)
+torch.manual_seed(0)
+
+def scene():
+    """A grey picture with one or two shapes, and their boxes (x1, y1, x2, y2, class)."""
+    y, x = np.mgrid[:SIDE, :SIDE] + 0.5
+    img, boxes = np.full((SIDE, SIDE), rng.uniform(0, 0.4)), []
+    for _ in range(rng.integers(1, 3)):
+        r, k = rng.uniform(5, 14), int(rng.integers(2))
+        cx, cy = rng.uniform(r, SIDE - r, 2)
+        if boxes and max(abs(cx - (boxes[0][0] + boxes[0][2]) / 2), abs(cy - (boxes[0][1] + boxes[0][3]) / 2)) < 28:
+            continue                                   # no overlap
+        inside = np.hypot(x - cx, y - cy) < r if k == 0 else np.maximum(abs(x - cx), abs(y - cy)) < r
+        img = np.where(inside, rng.uniform(0.6, 1), img)
+        boxes.append((cx - r, cy - r, cx + r, cy + r, k))
+    return (img + rng.normal(0, 0.05, img.shape)).astype(np.float32), boxes
+
+def conv(a, b, s):
+    return nn.Sequential(nn.Conv2d(a, b, 3, s, 1, bias=False), nn.BatchNorm2d(b), nn.SiLU())
+
+net = nn.Sequential(conv(1, 16, 2), conv(16, 32, 2), conv(32, 64, 2), conv(64, 64, 1),
+                    nn.Conv2d(64, 1 + 2 + 4, 1))       # object, 2 classes, 4 sides
+opt = torch.optim.AdamW(net.parameters(), 3e-3)
+middle = (torch.arange(G) + 0.5) * STRIDE
+
+def loss_of(out, boxes):
+    obj_t, pos, true = torch.zeros(len(out), G, G), [], []
+    for i, bs in enumerate(boxes):                     # assign: cells near the centre
+        for x1, y1, x2, y2, k in bs:
+            near_x = (middle - (x1 + x2) / 2).abs() < STRIDE
+            near_y = (middle - (y1 + y2) / 2).abs() < STRIDE
+            for r in torch.where(near_y)[0].tolist():
+                for c in torch.where(near_x)[0].tolist():
+                    obj_t[i, r, c] = 1
+                    pos.append((i, r, c)); true.append((x1, y1, x2, y2, k))
+    i, r, c = torch.tensor(pos).T
+    true = torch.tensor(true, dtype=torch.float32)
+    p = out[i, :, r, c]
+    obj = F.binary_cross_entropy_with_logits(out[:, 0], obj_t, reduction="sum") / len(pos)
+    cls = F.cross_entropy(p[:, 1:3], true[:, 4].long())
+    d = torch.exp(p[:, 3:].clamp(-4, 4)) * STRIDE      # left, top, right, bottom
+    t = torch.stack([middle[c] - true[:, 0], middle[r] - true[:, 1], true[:, 2] - middle[c], true[:, 3] - middle[r]], 1)
+    inter = (torch.minimum(d[:, 0], t[:, 0]) + torch.minimum(d[:, 2], t[:, 2])) * (torch.minimum(d[:, 1], t[:, 1]) + torch.minimum(d[:, 3], t[:, 3]))
+    union = (d[:, 0] + d[:, 2]) * (d[:, 1] + d[:, 3]) + (t[:, 0] + t[:, 2]) * (t[:, 1] + t[:, 3]) - inter
+    return obj + cls + 3 * (1 - inter / union).mean()
+
+for step in range(601):
+    imgs, boxes = zip(*[scene() for _ in range(32)])
+    loss = loss_of(net(torch.from_numpy(np.stack(imgs))[:, None]), boxes)
+    opt.zero_grad(); loss.backward(); opt.step()
+    if step % 200 == 0:
+        print(step, round(loss.item(), 2))
+
+net.eval()
+img, boxes = scene()
+with torch.no_grad():
+    out = net(torch.from_numpy(img)[None, None])[0]    # one pass
+found = []
+for r in range(G):
+    for c in range(G):
+        score = float(out[0, r, c].sigmoid())
+        if score > 0.5:
+            d = (torch.exp(out[3:, r, c]) * STRIDE).tolist()
+            x, y = float(middle[c]), float(middle[r])
+            found.append((score, NAMES[int(out[1:3, r, c].argmax())], [round(v) for v in (x - d[0], y - d[1], x + d[2], y + d[3])]))
+print("labels:", [(NAMES[b[4]], [round(v) for v in b[:4]]) for b in boxes])
+for f in sorted(found, reverse=True):                  # NMS would keep one per object
+    print("found: ", f)
+```
+
+<KeyIdeas>
+
+- One training step: a pass forward, an assignment of cells to objects, three losses, a pass backward, and a small change of every weight.
+- Label assignment decides who learns what. More cells per object learn faster but give double boxes.
+- Background comes first: most cells must learn to say nothing.
+- $1 - \text{IoU}$ has no slope when the boxes do not touch. GIoU, DIoU and CIoU repair this.
+- The distribution focal loss describes each side of a box with 16 probabilities and reads their average.
+
+</KeyIdeas>

@@ -1,6 +1,8 @@
 "use client";
 
+import { useRef } from "react";
 import type { ReactNode } from "react";
+import { DemoGuideBar } from "../guide/DemoGuide";
 
 export function DemoFrame({
   title,
@@ -11,14 +13,16 @@ export function DemoFrame({
   subtitle?: ReactNode;
   children: ReactNode;
 }) {
+  const root = useRef<HTMLDivElement>(null);
   return (
-    <div data-wide className="not-prose my-8 overflow-hidden rounded-2xl border border-border bg-panel/80 shadow-xl shadow-black/30">
+    <div ref={root} data-wide className="not-prose my-8 overflow-hidden rounded-2xl border border-border bg-panel/80 shadow-xl shadow-black/30">
       <div className="flex items-center gap-2 border-b border-border bg-gradient-to-r from-accent/20 to-accent-2/10 px-5 py-3">
         <span className="rounded-md bg-accent px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider text-white">
           Interactive
         </span>
         <h4 className="font-semibold">{title}</h4>
       </div>
+      <DemoGuideBar root={root} />
       {subtitle && <p className="px-5 pt-3 text-sm text-foreground/70">{subtitle}</p>}
       <div className="p-5">{children}</div>
     </div>
@@ -87,14 +91,7 @@ export function Button({
   );
 }
 
-/** Small deterministic random generator, so every student sees the same dataset. */
-export function seeded(seed: number) {
-  let s = seed >>> 0;
-  return () => {
-    s = (s * 1664525 + 1013904223) >>> 0;
-    return s / 2 ** 32;
-  };
-}
+export { seeded } from "./ui-random";
 
 export function gaussian(rand: () => number) {
   const u = Math.max(rand(), 1e-9);

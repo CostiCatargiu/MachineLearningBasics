@@ -2,6 +2,8 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { lessons, modules } from "@/content/lessons";
 import { lessonStats } from "@/lib/lessonStats";
+import { PageGuide } from "@/components/guide/PageGuide";
+import { PAGE_GUIDES } from "@/content/pageGuides";
 import { textOn } from "@/lib/contrast";
 import { DoneBadge, ModuleProgress, ProgressSummary } from "@/components/progress";
 
@@ -15,6 +17,8 @@ const moduleIcons: Record<string, string> = {
   detection: "📦",
   sequences: "💬",
   tools: "🧰",
+  generative: "🎨",
+  yolo: "🩻",
 };
 
 export default function CoursePage() {
@@ -38,7 +42,9 @@ export default function CoursePage() {
         </div>
       </div>
 
-      <ol className="mt-14 space-y-14">
+      <PageGuide id="course" {...PAGE_GUIDES.course} className="mt-10" />
+
+      <ol className="mt-12 space-y-14">
         {modules.map((m, mi) => {
           const ls = lessons.filter((l) => l.module === m.id);
           const minutes = ls.reduce((a, l) => a + l.minutes, 0);

@@ -71,7 +71,7 @@ export function DetectorFamiliesDiagram() {
     <DiagramFrame caption="Two families of deep-learning detectors. Each box adds one main idea to the one before. Dashed: DETR, which replaces anchors and NMS with a transformer.">
       <svg
         viewBox="0 0 1200 420"
-        className="h-auto w-full min-w-[760px]"
+        className="h-auto w-full max-sm:min-w-[760px]!"
         role="img"
         aria-label="A family tree of object detectors. Two-stage branch: R-CNN in 2014 runs one CNN pass per proposal; Fast R-CNN in 2015 runs one CNN pass and uses RoI pooling; Faster R-CNN in 2015 learns the proposals with a region proposal network; Mask R-CNN in 2017 adds RoIAlign and a mask branch. One-stage branch: YOLO in 2016 predicts on an S by S grid in one pass; SSD in 2016 uses anchors on several feature maps; RetinaNet in 2017 adds the focal loss and a feature pyramid; FCOS and CenterNet in 2019 are anchor-free and predict from points; DETR in 2020 is transformer-based and needs no non-maximum suppression."
       >

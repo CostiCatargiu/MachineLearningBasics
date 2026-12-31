@@ -1,4 +1,6 @@
-When you ask a chat assistant to fix the tone of an email and it answers with a better version, instead of continuing your text with more emails, that behavior was trained into it after it had learned language. Lesson 28, How LLMs generate text, showed what an <Term id="llm">LLM</Term> does: it predicts the next token, again and again. This lesson shows how it learns to do that in three stages, and how a model that only continues text becomes an assistant that answers questions.
+Ask a chat assistant to fix the tone of an email, and it answers with a better version instead of continuing your text with more emails. That behavior was trained into it, after it had learned language.
+
+Lesson 28, How LLMs generate text, showed what an <Term id="llm">LLM</Term> does: it predicts the next token, again and again. This lesson shows the three stages in which it learns to do that, and how a model that only continues text becomes an assistant that answers questions.
 
 <LlmTrainingPipelineDiagram />
 
@@ -595,7 +597,7 @@ Don't paste private or confidential data into a service you don't control. Say w
 
 This is the last lesson about language models. Early in the course you fitted a straight line through data points. Now you know the ideas behind chatbots. The same few ideas carried all the way: a model with weights, a loss, gradients and gradient descent.
 
-The next step is to build and train models with a real library. Lesson 30, The Python toolbox, and lesson 31, Deep learning frameworks, show the tools.
+The next step is to build and train models with a real library. Lesson 30, The Python toolbox, and lesson 31, Deep learning frameworks, show the tools. Lesson 35, Inside a transformer, opens the machine itself, with a small transformer you can watch and train.
 
 PyTorch is widely used. It runs for free in Google Colab, which also gives you a GPU. Here is the bigram model of lesson 28, trained with gradient descent instead of counting. It needs PyTorch, so it runs in Colab, not on this page:
 

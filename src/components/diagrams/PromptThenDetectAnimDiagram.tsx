@@ -56,6 +56,7 @@ const BOX = { person: { x: 18, y: 26, w: 34, h: 96 }, backpack: { x: 46, y: 46, 
 export function PromptThenDetectAnimDiagram() {
   return (
     <AnimatedDiagram
+      phoneScroll
       title="Prompt-then-detect: encode the names once, detect in every frame"
       steps={steps}
       ariaLabel={`Animation: the names ${NAMES.join(", ")} go through a text encoder once and their embeddings are stored. Then three video frames each go through a YOLO network; each frame's region embeddings are compared with the stored text embeddings by cosine similarity, and regions scoring at least ${THR} get a box. The text encoder runs once in total.`}

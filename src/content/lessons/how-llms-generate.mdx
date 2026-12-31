@@ -1,4 +1,6 @@
-When a chat assistant's answer appears on your screen a few letters at a time, you are watching the loop of this lesson: each new piece is one token, chosen right after the one before. Chatbots such as ChatGPT, Claude and Gemini are built on a <Term id="llm">large language model</Term>, or LLM. An LLM is a <Term id="transformer">transformer</Term>, the network from lesson 27, Attention and transformers, made very large and trained on one task: predict the next <Term id="token">token</Term>. This lesson follows what happens when an LLM writes, and ends with a tiny language model in Python.
+When a chat assistant's answer appears on your screen a few letters at a time, you are watching the loop of this lesson: each new piece is one <Term id="token">token</Term>, chosen right after the one before.
+
+Chatbots such as ChatGPT, Claude and Gemini are built on a <Term id="llm">large language model</Term>, or LLM: a <Term id="transformer">transformer</Term> (lesson 27) made very large and trained on one task, predicting the next token. This lesson follows what happens when an LLM writes, and ends with a tiny language model in Python.
 
 ## Tokens: pieces of words
 
@@ -193,7 +195,13 @@ Step 1 runs the 100 prompt tokens and stores their keys and values. Each of the 
 </Column>
 </Columns>
 
-The cache costs memory. Every layer stores one key and one value vector per token. GPT-2 small, for example, has 12 layers with vectors of 768 numbers, so each token adds $2 \cdot 12 \cdot 768 = 18{,}432$ numbers. Stored as 16-bit numbers, 2 bytes each, that is about 37 KB per token, and about 38 MB for GPT-2's full window of 1,024 tokens. Larger models with longer windows need gigabytes, which is one reason long conversations are expensive to serve.
+The cache costs memory, because every layer stores one key and one value vector per token. Take GPT-2 small, with 12 layers and vectors of 768 numbers:
+
+- each token adds $2 \cdot 12 \cdot 768 = 18{,}432$ numbers;
+- at 16 bits (2 bytes) each, that is about 37 KB per token;
+- the full window of 1,024 tokens needs about 38 MB.
+
+Larger models with longer windows need gigabytes, which is one reason long conversations are expensive to serve.
 
 <InShort>The KV cache stores the keys and values of earlier tokens, so each new token costs one pass of one token instead of a pass over the whole text.</InShort>
 

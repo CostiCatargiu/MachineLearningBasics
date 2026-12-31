@@ -316,6 +316,10 @@ A pure group has $G = 0$. Half and half gives $G = 0.5$, the worst for two class
 <Step title="Pick the best and repeat">The tree asks about income first. Then it repeats the search inside each side, until the groups are pure or a depth limit is reached.</Step>
 </Steps>
 
+The animation makes the same choice on the plot, then finishes the tree.
+
+<TreeSplitAnimDiagram />
+
 A tree that keeps splitting until every leaf is pure memorizes the training data, noise included. Limiting the **maximum depth** (or the minimum number of examples per leaf) keeps it general.
 
 In the playground, choose **Decision tree**: every amber line is one question, and the boxes are always aligned with the axes. Push the depth from 2 to 10 and watch the training accuracy rise while the boxes chase single points.

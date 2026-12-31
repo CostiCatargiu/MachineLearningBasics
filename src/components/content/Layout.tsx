@@ -1,14 +1,16 @@
-import type { ReactNode } from "react";
+import { Children, isValidElement, type ReactNode } from "react";
+import { Enlargeable } from "./Enlarge";
+import { balancedGrid } from "./grid";
 
 /**
  * A grid of small cards, for lists of related ideas, steps or comparisons.
  * <Cards cols={3}><Card title="Box blur" icon="🟦">Markdown…</Card>…</Cards>
  */
 export function Cards({ cols = 3, children }: { cols?: 2 | 3 | 4; children: ReactNode }) {
-  const grid = { 2: "sm:grid-cols-2", 3: "sm:grid-cols-2 xl:grid-cols-3", 4: "sm:grid-cols-2 xl:grid-cols-4" }[cols];
+  const n = Children.toArray(children).filter(isValidElement).length;
   return (
-    <div data-wide className={`not-prose my-8 grid gap-4 ${grid}`}>
-      {children}
+    <div data-wide className="not-prose @container my-8">
+      <div className={`grid gap-4 ${balancedGrid(n, cols)}`}>{children}</div>
     </div>
   );
 }
@@ -33,11 +35,11 @@ export function Card({ title, icon, children }: { title: string; icon?: string; 
 
 /**
  * Side-by-side columns, for example text next to a diagram, or two approaches compared.
- * Stacks on small screens. <Columns><Column>…</Column><Column>…</Column></Columns>
+ * Stacks on small screens. The room is measured on the lesson body, not the screen, because side panels take part of it. <Columns><Column>…</Column><Column>…</Column></Columns>
  */
 export function Columns({ children, align = "start" }: { children: ReactNode; align?: "start" | "center" }) {
   return (
-    <div data-wide className={`my-8 grid gap-8 lg:grid-flow-col lg:auto-cols-fr ${align === "center" ? "items-center" : "items-start"}`}>
+    <div data-wide className={`my-8 grid gap-8 @2xl:grid-flow-col @2xl:auto-cols-fr ${align === "center" ? "items-center" : "items-start"}`}>
       {children}
     </div>
   );
@@ -59,11 +61,48 @@ export function KeyIdeas({ children }: { children: ReactNode }) {
   );
 }
 
+/**
+ * A fold-out for reference material: long tables and lists that readers look up rather than read.
+ * The lesson stays short, and the details are one click away.
+ * <Reference title="Licenses of 13 well-known datasets" note="13 rows">Markdown…</Reference>
+ */
+export function Reference({ title, note, icon = "📚", children }: { title: string; note?: string; icon?: string; children: ReactNode }) {
+  return (
+    <details data-wide className="reference group my-8 rounded-2xl border border-border bg-panel/60 open:bg-panel/40">
+      <summary className="not-prose flex cursor-pointer list-none items-center gap-3 rounded-2xl px-4 py-3 transition hover:bg-soft sm:px-5">
+        <span className="grid h-9 w-9 shrink-0 place-items-center rounded-xl bg-accent/15 text-lg" aria-hidden>
+          {icon}
+        </span>
+        <span className="min-w-0 flex-1">
+          <span className="block text-[11px] font-bold tracking-wider text-accent uppercase">Reference</span>
+          <span className="block leading-snug font-semibold">{title}</span>
+        </span>
+        {note && <span className="hidden shrink-0 rounded-full bg-soft-strong px-2.5 py-0.5 text-xs text-foreground/65 sm:block">{note}</span>}
+        <svg viewBox="0 0 16 16" className="h-4 w-4 shrink-0 text-foreground/60 transition group-open:rotate-180" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden>
+          <path d="M3 6l5 5 5-5" />
+        </svg>
+      </summary>
+      <div className="border-t border-border px-4 py-4 sm:px-5 [&>*:first-child]:mt-0 [&>*:last-child]:mb-0">{children}</div>
+    </details>
+  );
+}
+
+/** Markdown tables: a rounded frame that scrolls sideways when the table is wider than the screen. */
+export function TableFrame(props: React.ComponentProps<"table">) {
+  return (
+    <div data-wide className="table-frame">
+      <table {...props} />
+    </div>
+  );
+}
+
 /** Frame for a static diagram: rounded panel with a caption. Use inside diagram components. */
 export function DiagramFrame({ caption, children }: { caption?: ReactNode; children: ReactNode }) {
   return (
     <figure data-wide className="not-prose my-8">
-      <div className="diagram-frame overflow-x-auto rounded-2xl border border-border bg-panel/60 p-4 text-foreground sm:p-6">{children}</div>
+      <Enlargeable>
+        <div className="diagram-frame overflow-x-auto rounded-2xl border border-border bg-panel/60 p-4 text-foreground">{children}</div>
+      </Enlargeable>
       {caption && <figcaption className="mt-2 text-center text-sm text-foreground/60">{caption}</figcaption>}
     </figure>
   );

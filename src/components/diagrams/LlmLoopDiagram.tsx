@@ -62,7 +62,7 @@ export function LlmLoopDiagram() {
     <DiagramFrame caption="The generation loop. Token ids are those of the GPT-2 tokenizer (␣ marks a space); the probabilities are made up for the example.">
       <svg
         viewBox="0 30 1200 346"
-        className="h-auto w-full min-w-[760px]"
+        className="h-auto w-full max-sm:min-w-[760px]!"
         role="img"
         aria-label="The generation loop. The text The cat sat on the is split by the tokenizer into token ids. The transformer outputs one logit for every vocabulary token. Softmax with temperature turns them into probabilities, for example mat 0.41, floor 0.18, bed 0.09, couch 0.05 and all others 0.27. One token is sampled, mat, and appended to the text, which becomes the input of the next step."
         fontSize={14}

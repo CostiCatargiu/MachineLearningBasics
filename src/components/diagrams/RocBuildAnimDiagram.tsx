@@ -73,6 +73,7 @@ export function RocBuildAnimDiagram() {
   const ch = 240 / P;
   return (
     <AnimatedDiagram
+      phoneScroll
       title="Building the ROC curve, one threshold at a time"
       size="md"
       steps={steps}

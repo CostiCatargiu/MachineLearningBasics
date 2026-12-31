@@ -40,6 +40,7 @@ const AXIS_Y = 92;
 export function BatchNormAnimDiagram() {
   return (
     <AnimatedDiagram
+      phoneScroll
       title="Batch normalization, step by step"
       size="md"
       steps={steps}

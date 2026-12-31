@@ -1,4 +1,6 @@
-When a team wants a camera on a packing line to spot damaged boxes, it rarely writes a network from scratch: it labels its own photos, fine-tunes a pretrained detector and exports it to the small computer next to the camera, with a different library at each step. A vision project uses many libraries besides the deep learning framework. You need one to read the images, one to augment them, one with pretrained models, and others to label data, measure results and run the model on the final hardware. This lesson maps the ecosystem, so you know what to reach for at each step, and shows the steps where beginners most often make mistakes: augmenting boxes, reusing pretrained models and exporting a model.
+When a team wants a camera on a packing line to spot damaged boxes, it rarely writes a network from scratch. It labels its own photos, fine-tunes a pretrained detector and exports it to the small computer next to the camera, with a different library at each step.
+
+This lesson maps those libraries, so you know what to reach for. It also shows the three steps where beginners most often go wrong: augmenting boxes, reusing pretrained models and exporting a model.
 
 ## The stages of a vision project
 
@@ -346,9 +348,11 @@ def random_crop_with_boxes(img, boxes, x0, y0, w, h):
 <Columns>
 <Column>
 
-Training a large network from random weights needs a lot of labelled images: ImageNet has about 1.28 million training images in 1,000 classes. You rarely have that. But the first layers of any vision network learn the same things, edges, textures and simple shapes, as you saw in lesson 13, Filters and features: handcrafted vs learned. Those features are useful for almost any image task.
+Training a large network from random weights needs a lot of labelled images: ImageNet has about 1.28 million of them, in 1,000 classes. You rarely have that.
 
-<Term id="transfer-learning">Transfer learning</Term> reuses them. You take a network pretrained on ImageNet (for classification) or on COCO (for detection), keep its body, the **backbone**, and replace its last layer, the **head**, by a new one for your classes. Then you train on your own images. With a pretrained backbone, a much smaller dataset is often enough for a useful model.
+You rarely need it either. The first layers of any vision network learn the same things, edges, textures and simple shapes (lesson 13, Filters and features), and those are useful for almost any image task.
+
+<Term id="transfer-learning">Transfer learning</Term> reuses them. Take a network pretrained on ImageNet (for classification) or COCO (for detection). Keep its body, the **backbone**, and replace its last layer, the **head**, by a new one for your classes. Then train on your own images.
 
 </Column>
 <Column>
@@ -366,6 +370,8 @@ A pretrained model expects its inputs prepared exactly as during its training: t
 
 </Column>
 </Columns>
+
+<FineTuneAnimDiagram />
 
 Here is feature extraction with torchvision. The block loads a ResNet-18 pretrained on ImageNet, freezes it, replaces the 1,000-class head with a 5-class head and runs one training step on a fake batch. It needs PyTorch, so it runs in Colab:
 
@@ -429,7 +435,9 @@ The output lists each detection with its class, confidence and box: the output o
 
 ### Datasets to know
 
-Papers, tutorials and pretrained models keep referring to the same public datasets. Knowing what each contains tells you what a pretrained model has seen:
+Papers, tutorials and pretrained models keep referring to the same few datasets. Two matter most: **ImageNet**, behind most classification backbones, and **COCO**, behind most detectors. If your objects look nothing like theirs, expect to need more of your own data.
+
+<Reference title="Eight public datasets and what a model learns from them" note="8 rows" icon="🖼️">
 
 | Dataset | What it contains | Used for |
 |---|---|---|
@@ -442,11 +450,15 @@ Papers, tutorials and pretrained models keep referring to the same public datase
 | Cityscapes | street scenes from 50 cities, 5,000 images with pixel-accurate labels | semantic segmentation for driving |
 | KITTI | recordings from a car with cameras and a lidar scanner, around Karlsruhe | 3D detection, stereo depth, tracking for driving |
 
+</Reference>
+
 <Callout type="warning" title="Licenses of data">
 
 Dataset licenses vary, and several of these allow only non-commercial research use. A model trained on a dataset may inherit restrictions from it. Check the terms before you use one in a product.
 
 </Callout>
+
+<InShort>Start from a network that already sees; give it a new head, train that first, and unfreeze more only if you have the data.</InShort>
 
 ## Evaluation tools
 
@@ -504,6 +516,8 @@ A single number hides where the model fails. FiftyOne loads a dataset with its l
 
 </Callout>
 
+<InShort>Use the standard tool for the score, so your numbers can be compared with everyone else's.</InShort>
+
 ## Deployment
 
 <Columns>
@@ -526,6 +540,8 @@ An ONNX file can then be run by ONNX Runtime, or converted further for a specifi
 
 </Column>
 </Columns>
+
+<ExportCheckAnimDiagram />
 
 The block exports the ResNet-18 from above to ONNX, runs it with ONNX Runtime and checks that both give the same output. It runs in Colab:
 

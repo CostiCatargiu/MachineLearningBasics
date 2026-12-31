@@ -1,4 +1,6 @@
-Your phone's portrait mode keeps the person sharp and blurs everything behind them. A box around the person is not enough for that: the blur must stop exactly at the hair and the shoulders. The phone needs to know, for every pixel, whether it belongs to the person. That job is called <Term id="segmentation">image segmentation</Term>, and this lesson shows how networks do it, how to measure the result and how to get a mask with a single click.
+Your phone's portrait mode keeps the person sharp and blurs everything behind them. A box around the person is not enough for that: the blur must stop exactly at the hair and the shoulders, so the phone must decide for **every pixel** whether it belongs to the person.
+
+That job is called <Term id="segmentation">image segmentation</Term>. This lesson shows how networks do it, how to measure the result, and how to get a mask with a single click.
 
 ## From boxes to pixels
 
@@ -296,7 +298,9 @@ print("2*IoU/(1+IoU) =", round(2 * iou / (1 + iou), 3))
 
 ## Promptable segmentation with SAM
 
-The models so far learn a fixed list of classes. The Segment Anything Model, <Term id="sam">SAM</Term> (Kirillov and colleagues, Meta AI, 2023), works differently: you give it a <Term id="prompt">prompt</Term>, a click on the object or a box around it, and it returns the mask of whatever is there, with no class name. It was trained on SA-1B, a dataset of about 11 million images and over 1 billion masks, so it outlines objects in images it has never seen.
+The models so far learn a fixed list of classes. The Segment Anything Model, <Term id="sam">SAM</Term> (Kirillov and colleagues, Meta AI, 2023), works differently. You give it a <Term id="prompt">prompt</Term>, a click on the object or a box around it, and it returns the mask of whatever is there, with no class name.
+
+It was trained on SA-1B, a dataset of about 11 million images and over 1 billion masks, so it outlines objects in images it has never seen.
 
 <Cards cols={3}>
 <Card title="Image encoder, once" icon="🖼️">A large vision transformer (lesson 27, Attention and transformers) turns the image, resized so its longer side is 1024 pixels, into a 64 × 64 grid of features. This is the slow part, and it runs once per image.</Card>

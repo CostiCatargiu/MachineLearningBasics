@@ -77,6 +77,7 @@ function Block({ x, level, color, state, label }: { x: number; level: number; co
 export function UNetAnimDiagram() {
   return (
     <AnimatedDiagram
+      phoneScroll
       title="U-Net: down, across and up"
       steps={steps}
       ariaLabel="Animation: a 128 by 128 grey image goes down the encoder of a U-Net: 128 by 128 with 64 channels, 64 by 64 with 128, 32 by 32 with 256, 16 by 16 with 512, and an 8 by 8 bottleneck with 1024 channels. The decoder goes back up to 16, 32, 64 and 128 pixels. At each level a skip connection brings the encoder's copy across and doubles the channels before the convolutions reduce them. A 1 by 1 convolution gives the final mask."

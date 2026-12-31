@@ -13,6 +13,16 @@ import { OpsLab } from "@/components/playground/OpsLab";
 import type { OpsPreset } from "@/components/playground/OpsLab";
 import { DemoGalleryTab } from "@/components/playground/DemoGalleryTab";
 import { Hub } from "@/components/playground/Hub";
+import type { Target } from "@/components/playground/hub/finder";
+import { writeDemo } from "@/components/playground/gallery/url";
+import { FixLab } from "@/components/playground/fix/FixLab";
+import { openCase } from "@/components/playground/fix/store";
+import { TeachLab } from "@/components/playground/teach/TeachLab";
+import type { TeachPreset } from "@/components/playground/teach/TeachLab";
+import { ProceduresLab } from "@/components/playground/proc/ProceduresLab";
+import { openProc } from "@/components/playground/proc/store";
+import { LAB_GUIDES } from "@/components/playground/labGuides";
+import type { LabExample } from "@/components/playground/labGuides";
 import { LABS, LAB_BY_ID } from "@/components/playground/labs";
 import { MISSION_BY_ID, missionsOf } from "@/components/playground/missions";
 import type { Mission, TabId } from "@/components/playground/missions";
@@ -34,7 +44,7 @@ function readView(): View {
   return MISSION_BY_ID[q.get("mission") ?? ""]?.tab ?? "hub";
 }
 
-type Loaded = { id: string | null; n: number; image: ImagePreset | null; det: DetPreset | null; ops?: OpsPreset | null; live?: LivePreset | null };
+type Loaded = { id: string | null; n: number; image: ImagePreset | null; det: DetPreset | null; ops?: OpsPreset | null; live?: LivePreset | null; teach?: TeachPreset | null };
 type Pop = { tab: TabId; which: "howto" | "missions" } | null;
 
 /**
@@ -48,6 +58,8 @@ export function PlaygroundTabs() {
   const done = useDoneMissions();
   const [loaded, setLoaded] = useState<Loaded>({ id: null, n: 0, image: null, det: null });
   const [pop, setPop] = useState<Pop>(null);
+  /** The lab example that was loaded last, for its "Look" line. */
+  const [example, setExample] = useState<{ tab: TabId; i: number } | null>(null);
   const tabRefs = useRef<Record<string, HTMLButtonElement | null>>({});
   const rootRef = useRef<HTMLDivElement>(null);
   const stripRef = useRef<HTMLDivElement>(null);
@@ -134,10 +146,42 @@ export function PlaygroundTabs() {
 
   const start = (m: Mission, compare = false) => {
     setPop(null);
+    setExample(null);
     setLoaded(presetsFor(m, loaded.n + 1, compare));
     if (m.tab === "python") openPythonExample(m.example);
     writePlaygroundUrl(m.tab, m.id, view === "hub");
     if (!compare) showBar();
+  };
+
+  /** Opens one item of the start page: its search results and its "I want to" links. */
+  const goTo = (t: Target) => {
+    if (t.tab === "mission") return start(t.mission);
+    if (t.tab === "proc") return openProc(t.proc);
+    setExample(null);
+    const n = loaded.n + 1;
+    if (t.tab === "ops") setLoaded({ ...loaded, id: null, n, ops: { op: t.op, n } });
+    if (t.tab === "images") setLoaded({ ...loaded, id: null, n, image: { ...t.preset, n } });
+    writePlaygroundUrl(t.tab, null, true);
+    if (t.tab === "python") openPythonExample(t.example);
+    if (t.tab === "gallery") writeDemo(t.demo);
+    if (t.tab === "fix" && t.case) openCase(t.case);
+    window.scrollTo({ top: 0 });
+  };
+
+  /** Loads one of the lab's own examples and shows what to look at. */
+  const loadExample = (e: LabExample, i: number) => {
+    const n = loaded.n + 1;
+    const t = e.to;
+    if (t.tab === "ops") setLoaded({ ...loaded, id: null, n, ops: { ...t.preset, n } });
+    if (t.tab === "images") setLoaded({ ...loaded, id: null, n, image: { ...t.preset, n } });
+    if (t.tab === "detection") setLoaded({ ...loaded, id: null, n, det: { ...t.preset, n } });
+    if (t.tab === "live") setLoaded({ ...loaded, id: null, n, live: { ...t.preset, n } });
+    if (t.tab === "teach") setLoaded({ ...loaded, id: null, n, teach: { ...t.preset, n } });
+    writePlaygroundUrl(t.tab, null);
+    if (t.tab === "fix") openCase(t.case);
+    if (t.tab === "python") openPythonExample(t.example);
+    if (t.tab === "gallery") writeDemo(t.demo);
+    setExample({ tab: t.tab, i });
   };
 
   const close = () => {
@@ -150,7 +194,7 @@ export function PlaygroundTabs() {
 
   return (
     <div ref={rootRef}>
-      {view === "hub" && <Hub done={done} onOpen={(lab) => select(lab.id)} onMission={(m) => start(m)} />}
+      {view === "hub" && <Hub done={done} onOpen={(lab) => select(lab.id)} onMission={(m) => start(m)} onGo={goTo} />}
 
       <div hidden={view === "hub"}>
         <div ref={stripRef} className="sticky top-[55px] z-30 -mx-4 border-b border-border bg-background/90 px-4 py-1.5 backdrop-blur sm:-mx-7 sm:px-7" data-tab-strip>
@@ -223,6 +267,8 @@ export function PlaygroundTabs() {
           <LabHeader
             tab={active}
             onHub={toHub}
+            example={example?.tab === active ? example.i : null}
+            onExample={loadExample}
             howto={popOpen("howto")}
             onHowto={setPopOpen("howto")}
             missions={popOpen("missions")}
@@ -251,6 +297,10 @@ export function PlaygroundTabs() {
                 </aside>
               )}
               <div className="min-w-0">
+                {/* mounted only while shown: its state is in the address bar, and a hidden player should not run */}
+                {t.id === "proc" && active === "proc" && <ProceduresLab />}
+                {t.id === "teach" && <TeachLab preset={loaded.teach} />}
+                {t.id === "fix" && active === "fix" && <FixLab />}
                 {t.id === "ops" && <OpsLab preset={loaded.ops} />}
                 {t.id === "gallery" && <DemoGalleryTab />}
                 {t.id === "images" && <ImageLab preset={loaded.image} />}
@@ -270,6 +320,8 @@ export function PlaygroundTabs() {
 function LabHeader({
   tab,
   onHub,
+  example,
+  onExample,
   howto,
   onHowto,
   missions,
@@ -279,6 +331,9 @@ function LabHeader({
 }: {
   tab: TabId;
   onHub: () => void;
+  /** The lab example that is loaded, by its position in LAB_GUIDES. */
+  example: number | null;
+  onExample: (e: LabExample, i: number) => void;
   howto: boolean;
   onHowto: (v: boolean) => void;
   missions: boolean;
@@ -287,6 +342,7 @@ function LabHeader({
   doneCount: number;
 }) {
   const lab = LAB_BY_ID[tab];
+  const guide = LAB_GUIDES[tab];
   const n = missionsOf(tab).length;
   return (
     <div className="relative mt-2" data-lab-header={tab}>
@@ -320,8 +376,10 @@ function LabHeader({
           {lab.line}
         </p>
         <div className="flex shrink-0 items-center gap-1.5">
-          <Popover label="How to use" name={`How to use the ${lab.name}`} open={howto} onOpenChange={onHowto} data="howto" tip="Three short steps to get started in this lab.">
-
+          <Popover label="How to use" name={`How to use the ${lab.name}`} open={howto} onOpenChange={onHowto} data="howto" tip="What this lab is for, how to start and what to look for.">
+            <p className="mb-2.5 text-sm leading-snug">
+              <b>What it is for.</b> {guide.use}
+            </p>
             <ol className="flex flex-col gap-1.5" data-howto-steps>
               {lab.steps.map((s, i) => (
                 <li key={i} className="flex gap-2 text-sm leading-snug">
@@ -332,6 +390,9 @@ function LabHeader({
                 </li>
               ))}
             </ol>
+            <p className="mt-2.5 border-l-4 border-amber-400 pl-2 text-sm leading-snug">
+              <b>Look for.</b> {guide.look}
+            </p>
           </Popover>
           {n > 0 && (
             <Popover
@@ -352,6 +413,32 @@ function LabHeader({
           )}
         </div>
       </div>
+      {guide.examples.length > 0 && (
+        <div className="mt-2" data-lab-examples={tab}>
+          <div className="flex items-center gap-1.5 max-sm:overflow-x-auto max-sm:pb-1 sm:flex-wrap">
+            <span className="shrink-0 text-sm font-semibold">Start with an example:</span>
+            {guide.examples.map((e, i) => (
+              <button
+                key={e.label}
+                type="button"
+                aria-pressed={example === i}
+                onClick={() => onExample(e, i)}
+                className={`shrink-0 rounded-full border px-2.5 py-0.5 text-sm font-medium whitespace-nowrap transition ${example === i ? "border-accent bg-accent text-white" : "border-accent/40 bg-panel hover:border-accent hover:bg-accent/10"}`}
+              >
+                {e.label}
+              </button>
+            ))}
+          </div>
+          <div aria-live="polite">
+            {example !== null && (
+              <p className="mt-1.5 border-l-4 border-amber-400 pl-2.5 text-sm leading-snug" data-lab-look>
+                <b>Look: </b>
+                {guide.examples[example].look}
+              </p>
+            )}
+          </div>
+        </div>
+      )}
     </div>
   );
 }

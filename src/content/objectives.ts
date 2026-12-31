@@ -171,4 +171,49 @@ export const objectives: Record<string, string[]> = {
     "Split by group to avoid leakage, and audit a dataset before training",
     "Plan, build and document a dataset of your own",
   ],
+  transformers: [
+    "Explain why a transformer needs positions, and compute the sine and cosine encoding",
+    "Follow the shapes through one block and count the weights of a GPT",
+    "Tell encoders, decoders and cross-attention apart, and train a small transformer",
+  ],
+  "vision-transformers": [
+    "Turn a picture into patches, tokens and positions",
+    "Read an attention map, and know what it does not prove",
+    "Choose between a CNN and a vision transformer",
+  ],
+  gans: [
+    "Explain how a generator learns from a discriminator, and compute both losses",
+    "Recognise mode collapse and a judge that is too strong",
+    "Write a complete GAN in NumPy and read one in PyTorch",
+  ],
+  "image-generation": [
+    "Steer a generator with a label or a picture",
+    "Measure generated pictures with the Fréchet distance",
+    "Add noise, remove it step by step, and compare diffusion with GANs",
+  ],
+  "yolo-one-pass": [
+    "Follow a photo through the backbone, neck and head of a real YOLO",
+    "Compute a receptive field, and say what one cell really uses",
+    "Turn the raw numbers of a cell into a box, a score and a class",
+  ],
+  "yolo-blocks": [
+    "Explain Conv, residual, CSP, C2f and SPPF blocks, and count their weights",
+    "Read the layer list of YOLOv8, YOLO11, YOLOv12 and YOLO26",
+    "Write C2f and SPPF in PyTorch",
+  ],
+  "yolo-training": [
+    "Describe one training step: assignment, three losses, gradient",
+    "Explain why 1 − IoU can be stuck, and what GIoU, DIoU and CIoU add",
+    "Read a side of a box from 16 probabilities, and train a small YOLO yourself",
+  ],
+  "yolo-features": [
+    "Explain how filters grow out of random numbers",
+    "Find out what a feature reacts to, and test whether it is needed",
+    "Make and read an occlusion map without falling into its traps",
+  ],
+  "yolo-experiments": [
+    "Stress test a detector with damaged pictures",
+    "Plan a fair ablation and decide whether a difference is real",
+    "Sort errors, report results honestly, and find the original papers",
+  ],
 };

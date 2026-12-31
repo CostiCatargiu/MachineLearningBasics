@@ -61,7 +61,7 @@ export function FrameworkTimelineDiagram() {
     <DiagramFrame caption="Deep learning frameworks from 2007 to 2023 and who built them. Keras became the main API of TensorFlow 2.0; Keras 3 runs on TensorFlow, JAX or PyTorch. Tracks that fade out at the right are still developed.">
       <svg
         viewBox={`0 0 ${W} ${H}`}
-        className="h-auto w-full min-w-[760px]"
+        className="h-auto w-full max-sm:min-w-[760px]!"
         role="img"
         aria-label="Timeline from 2007 to 2023. Theano from Université de Montréal, 2007, developed until 2017. Caffe by Yangqing Jia at UC Berkeley, 2013. Keras by François Chollet and TensorFlow from Google Brain, both 2015. PyTorch from Facebook AI Research, 2017. JAX from Google, 2018. TensorFlow 2.0 in 2019, with Keras as its main API. Keras 3 and PyTorch 2.0 in 2023; Keras 3 runs on TensorFlow, JAX or PyTorch."
         fontSize={13}

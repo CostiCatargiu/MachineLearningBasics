@@ -56,3 +56,6 @@ export * from "./extrasConvEmbAttnFit";
 export * from "./extrasToolsDetect";
 export * from "./extrasOptimCnn";
 export * from "./extrasLlm";
+export * from "./extrasExplain";
+export * from "./extrasGenerative";
+export * from "./extrasYolo";

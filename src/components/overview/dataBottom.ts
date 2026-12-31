@@ -215,7 +215,7 @@ export const families: Family[] = [
 /* ---------- Which model for which task ---------- */
 
 export const taskChoices: { task: string; example: string; pick: string; color: string; lessons: string[] }[] = [
-  { task: "Name what is in an image", example: "Is this a cat or a dog?", pick: "CNN or Vision Transformer", color: COLORS.amber, lessons: ["cnn-architectures", "attention"] },
+  { task: "Name what is in an image", example: "Is this a cat or a dog?", pick: "CNN or Vision Transformer", color: COLORS.amber, lessons: ["cnn-architectures", "vision-transformers"] },
   { task: "Find every object in an image", example: "Boxes around each car and person", pick: "Detector: two-stage, one-stage or DETR", color: COLORS.orange, lessons: ["two-stage-detectors", "one-stage-detectors"] },
   { task: "Read or write text", example: "Summarise an email, answer a question", pick: "Transformer or LLM", color: COLORS.green, lessons: ["attention", "how-llms-generate"] },
   { task: "Predict from a table of numbers", example: "House price from size and location", pick: "Classic ML, such as gradient boosting", color: COLORS.violet, lessons: ["python-ml-toolbox"] },
@@ -230,6 +230,8 @@ const pathDefs: { id: string; title: string; text: string; modules: string[]; co
   { id: "vision", title: "Vision path", text: "Convolutions, CNN architectures, then detectors, the YOLO family and how AP and mAP measure them.", modules: ["vision", "detection"], color: COLORS.amber },
   { id: "language", title: "Language path", text: "Words as vectors, attention and transformers, then how LLMs generate and are trained.", modules: ["sequences"], color: COLORS.green },
   { id: "tools", title: "Tools path", text: "The Python libraries real projects use, from NumPy and scikit-learn to PyTorch and OpenCV.", modules: ["tools"], color: COLORS.blue },
+  { id: "generative", title: "Generative path", text: "Inside a transformer, transformers that see, then GANs and diffusion that make new pictures.", modules: ["generative"], color: COLORS.pink },
+  { id: "yolo", title: "YOLO in depth", text: "A real YOLO opened up: its pass, its blocks, its training, its features, and how to experiment with it.", modules: ["yolo"], color: COLORS.cyan },
 ];
 
 export const paths: { id: string; title: string; text: string; from: number; to: number; color: string }[] = pathDefs.map(({ modules: mods, ...p }) => {

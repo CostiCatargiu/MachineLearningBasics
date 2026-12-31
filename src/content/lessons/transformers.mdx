@@ -1,0 +1,450 @@
+Lesson 27, Attention and transformers, showed how one token looks at the others. A working <Term id="transformer">transformer</Term> needs a little more: it must know the order of the words, it must stay stable when many layers are stacked, and it must be used in the right way for the task.
+
+This lesson opens the box. You will watch a small trained transformer solve a puzzle, follow the numbers through one block, count the weights of GPT-2, and train a transformer yourself.
+
+## Order matters: positions
+
+"Dog bites man" and "man bites dog" have the same three words. For attention alone they are the same sentence: each output is a weighted sum, and a sum does not care about the order of its parts.
+
+The transformer below was trained on two puzzles. To **reverse** six digits it must know where each digit stands. To **sort** them it only needs to know which digits there are.
+
+<TinyTransformerDemo />
+
+<Columns>
+<Column>
+
+With positions, the arcs for "reverse" jump to exactly the digit that must be copied: first the last one, then the one before it, and so on.
+
+Without positions, the same network was trained just as long, but it almost never gets a reversal right. It sees a bag of digits. Sorting still works perfectly, because a bag is enough for sorting.
+
+</Column>
+<Column>
+
+<Callout type="exercise" title="Experiments">
+
+1. Write one digit at a time. Where does the thickest arc go, and how does it move?
+2. Switch the position information off and press "Test this model". Then do the same for sorting.
+3. Type a number with a repeated digit, such as 744121, and sort it. Which digits share the attention?
+
+</Callout>
+
+</Column>
+</Columns>
+
+So the transformer gets the position as part of its input. Each position has its own vector, the <Term id="positional-encoding">positional encoding</Term>, which is added to the token's embedding before the first block.
+
+<Callout type="math" title="Sine and cosine positions" wide>
+
+The first transformer used a fixed formula. For position $p$ and column pair $i$ of a vector with $d$ numbers:
+
+$$
+P_{p,\,2i} = \sin\!\left(\frac{p}{10000^{2i/d}}\right), \qquad P_{p,\,2i+1} = \cos\!\left(\frac{p}{10000^{2i/d}}\right)
+$$
+
+The first columns change quickly from one position to the next, like the seconds of a clock. The last columns change slowly, like the hours. Together they give each position its own pattern.
+
+</Callout>
+
+<PositionCodeDiagram />
+
+<Cards cols={3}>
+<Card title="Sine and cosine" icon="〰️">A fixed formula, nothing to learn. Used in the first transformer, in 2017.</Card>
+<Card title="Learned positions" icon="📋">One learned vector per position, as in a word table. Used by BERT, GPT-2, the vision transformer and the demo above. A position that was never trained has no useful vector.</Card>
+<Card title="Rotary positions (RoPE)" icon="🧭">Queries and keys are turned by an angle that grows with the position, so a score depends on the **distance** between two tokens. Used by Llama and many recent language models.</Card>
+</Cards>
+
+The program below checks the claim. Without positions, the word "bites" gets exactly the same new vector in both sentences.
+
+<CodeCell title="positions.py">
+
+```python
+import numpy as np
+
+def positional_encoding(n, d):
+    pos = np.arange(n)[:, None]                      # 0, 1, 2, ... as a column
+    freq = 1 / 10000 ** (np.arange(0, d, 2) / d)     # one speed per pair of columns
+    P = np.zeros((n, d))
+    P[:, 0::2] = np.sin(pos * freq)
+    P[:, 1::2] = np.cos(pos * freq)
+    return P
+
+def attention(X):
+    S = X @ X.T / np.sqrt(X.shape[1])                # simplest case: Q = K = V = X
+    W = np.exp(S - S.max(axis=1, keepdims=True))
+    return (W / W.sum(axis=1, keepdims=True)) @ X
+
+rng = np.random.default_rng(0)
+words = {w: rng.normal(size=8) for w in ["dog", "bites", "man"]}
+A = np.array([words[w] for w in "dog bites man".split()])
+B = np.array([words[w] for w in "man bites dog".split()])
+
+np.set_printoptions(precision=2, suppress=True)
+print("'bites' in 'dog bites man':", attention(A)[1])
+print("'bites' in 'man bites dog':", attention(B)[1])
+P = positional_encoding(3, 8)
+print("\nwith positions added:")
+print("'bites' in 'dog bites man':", attention(A + P)[1])
+print("'bites' in 'man bites dog':", attention(B + P)[1])
+```
+
+</CodeCell>
+
+<Quiz
+  id="why-positions"
+  question="You remove the position information from a transformer and train it again. Which task can it still learn well?"
+  options={["Reversing a sentence", "Telling whether a review contains the word 'refund'", "Finding the third word of a sentence", "Telling 'dog bites man' from 'man bites dog'"]}
+  answer={1}
+  explanation="Whether a word occurs does not depend on the order. The other three tasks need to know where each word stands."
+/>
+
+<Exercise id="positional-encoding" title="Write the positional encoding">
+
+Write `positional_encoding(n, d)` that returns an array of shape $(n, d)$ with the sine and cosine formula above. Rows are positions, starting at 0. Even columns hold the sines, odd columns the cosines. You may assume that $d$ is even.
+
+<Starter>
+
+```python
+import numpy as np
+
+def positional_encoding(n, d):
+    P = np.zeros((n, d))
+    # your code here
+    return P
+```
+
+</Starter>
+
+<Tests>
+
+```python
+check(lambda: positional_encoding(7, 6).shape == (7, 6), "7 positions with 6 numbers each give shape (7, 6)")
+check(lambda: close(positional_encoding(3, 4)[0], [0, 1, 0, 1]), "position 0 is 0, 1, 0, 1: sin(0) = 0 and cos(0) = 1")
+check(lambda: close(positional_encoding(3, 4)[1], [np.sin(1), np.cos(1), np.sin(0.01), np.cos(0.01)]), "position 1 with d = 4 uses the speeds 1 and 0.01")
+check(lambda: len({tuple(np.round(r, 6)) for r in positional_encoding(50, 16)}) == 50, "50 positions get 50 different rows")
+```
+
+</Tests>
+
+<Hint>The speeds are `1 / 10000 ** (np.arange(0, d, 2) / d)`: one number for each pair of columns.</Hint>
+
+<Hint>`np.arange(n)[:, None] * speeds` gives all angles at once. Put their sines in `P[:, 0::2]` and their cosines in `P[:, 1::2]`.</Hint>
+
+<Solution>
+
+```python
+import numpy as np
+
+def positional_encoding(n, d):
+    P = np.zeros((n, d))
+    angles = np.arange(n)[:, None] / 10000 ** (np.arange(0, d, 2) / d)
+    P[:, 0::2] = np.sin(angles)
+    P[:, 1::2] = np.cos(angles)
+    return P
+```
+
+</Solution>
+
+</Exercise>
+
+## One block, table by table
+
+A block takes a table with one row per token and gives back a table of the same shape. That is why blocks can be stacked like bricks. Here are the shapes inside GPT-2 small, for a text of 10 tokens.
+
+<BlockShapesAnimDiagram />
+
+<Cards cols={3}>
+<Card title="Attention: talk" icon="💬">The only place where tokens exchange information. Everything else works on each row alone.</Card>
+<Card title="MLP: think" icon="🧠">Two layers with a curved function between them, the same for every token. In most models it holds about two thirds of the block's weights.</Card>
+<Card title="Add and normalise: stay stable" icon="⚖️">The input is added to each part's output, and the numbers of each row are brought to a common scale. Without both, deep stacks are hard to train.</Card>
+</Cards>
+
+<Columns>
+<Column>
+
+<Term id="layer-norm">Layer normalisation</Term> looks at one token at a time. It subtracts the mean of the row and divides by its standard deviation. Two learned numbers per column can then stretch and shift the result.
+
+Batch normalisation from lesson 10, Overfitting and regularization, uses the statistics of a whole batch. Layer normalisation does not need a batch, so it works in the same way for one sentence as for a hundred, and for short and long texts.
+
+</Column>
+<Column>
+
+<Steps title="Layer normalisation by hand">
+<Step title="One token">
+
+Its row is $(1, 2, 3, 6)$. The mean is $12 / 4 = 3$.
+
+</Step>
+<Step title="Spread">
+
+The differences from the mean are $-2, -1, 0, 3$. Their squares add up to $14$, so the standard deviation is $\sqrt{14 / 4} \approx 1.871$.
+
+</Step>
+<Step title="Divide">
+
+$(-2, -1, 0, 3) / 1.871 = (-1.069,\ -0.535,\ 0,\ 1.604)$. The new row has mean 0 and spread 1.
+
+</Step>
+</Steps>
+
+</Column>
+</Columns>
+
+<Callout type="info" title="Before or after?">
+
+The first transformer normalised after each addition. GPT-2 and most later models normalise before attention and before the MLP ("pre-norm"), because deep stacks then train more easily. The code below does it this way.
+
+</Callout>
+
+This is a complete block with several heads and a causal mask, in about 30 lines. The last test shows the mask at work: when the last token changes, the rows before it stay exactly the same.
+
+<CodeCell title="block.py">
+
+```python
+import numpy as np
+
+rng = np.random.default_rng(0)
+n, d, heads = 5, 16, 4        # 5 tokens, 16 numbers each, 4 heads
+
+def norm(x):                  # layer norm: every row gets mean 0 and spread 1
+    return (x - x.mean(axis=1, keepdims=True)) / np.sqrt(x.var(axis=1, keepdims=True) + 1e-5)
+
+def softmax(s):
+    e = np.exp(s - s.max(axis=-1, keepdims=True))
+    return e / e.sum(axis=-1, keepdims=True)
+
+WQ, WK, WV, WO = (rng.normal(0, 0.1, (d, d)) for _ in range(4))
+W1, W2 = rng.normal(0, 0.1, (d, 4 * d)), rng.normal(0, 0.1, (4 * d, d))
+
+def split(x):                 # (n, d) -> (heads, n, d / heads)
+    return x.reshape(n, heads, d // heads).transpose(1, 0, 2)
+
+def attention(x):
+    Q, K, V = split(x @ WQ), split(x @ WK), split(x @ WV)
+    S = Q @ K.transpose(0, 2, 1) / np.sqrt(d // heads)
+    S[:, np.triu(np.ones((n, n), bool), 1)] = -np.inf          # causal mask
+    out = softmax(S) @ V                                       # (heads, n, d / heads)
+    return out.transpose(1, 0, 2).reshape(n, d) @ WO           # join the heads
+
+def mlp(x):
+    return np.maximum(0, x @ W1) @ W2                          # wider, ReLU, back
+
+x = rng.normal(size=(n, d))
+y = x + attention(norm(x))    # part 1: tokens exchange information
+y = y + mlp(norm(y))          # part 2: every token on its own
+print("in:", x.shape, " out:", y.shape)
+print("weights:", sum(w.size for w in (WQ, WK, WV, WO, W1, W2)), "= 12 * d * d =", 12 * d * d)
+
+# the mask at work: change the last token, and only the last row changes
+x2 = x.copy()
+x2[-1] += 1
+y2 = x2 + attention(norm(x2))
+y2 = y2 + mlp(norm(y2))
+print("rows that changed:", np.flatnonzero(np.abs(y2 - y).max(axis=1) > 1e-9))
+```
+
+</CodeCell>
+
+### Where the weights are
+
+A block with vectors of $d$ numbers has about $4d^2$ weights in attention ($W_Q, W_K, W_V, W_O$) and $8d^2$ in the MLP (up to $4d$ numbers and back). That makes about $12 d^2$, whatever the length of the text.
+
+| Part of GPT-2 small, $d = 768$ | Weights |
+|---|---|
+| Token embeddings, 50,257 × 768 | 38,597,376 |
+| Learned positions, 1,024 × 768 | 786,432 |
+| 12 blocks × 7,087,872 | 85,054,464 |
+| Last layer normalisation | 1,536 |
+| **Total** | **124,439,808** |
+
+The last layer, which turns a vector into a score for every token, uses the embedding table again, so it adds nothing. Twice the width means four times the weights per block; twice the blocks only twice.
+
+<Exercise id="count-weights" title="Count the weights of a GPT">
+
+Write `count_weights(d, vocab, context, blocks)` that returns the exact number of weights of a GPT-2 style model:
+
+- embeddings: `vocab * d` for the tokens and `context * d` for the positions;
+- each block: attention with $4d^2 + 4d$, MLP with $8d^2 + 5d$, and two layer normalisations with $2d$ each (the terms without a square are the biases and the learned scales);
+- one last layer normalisation with $2d$.
+
+<Starter>
+
+```python
+def count_weights(d, vocab, context, blocks):
+    # your code here
+    return 0
+```
+
+</Starter>
+
+<Tests>
+
+```python
+check(lambda: count_weights(768, 50257, 1024, 12) == 124439808, "GPT-2 small has 124,439,808 weights")
+check(lambda: count_weights(768, 50257, 1024, 0) == 38597376 + 786432 + 1536, "without blocks, only the embeddings and the last normalisation remain")
+check(lambda: count_weights(1600, 50257, 1024, 48) == 1557611200, "GPT-2 XL (d = 1600, 48 blocks) has 1,557,611,200 weights")
+```
+
+</Tests>
+
+<Hint>One block: `12 * d * d + 13 * d`. Check where the 13 comes from: 4 + 5 + 2 + 2.</Hint>
+
+<Solution>
+
+```python
+def count_weights(d, vocab, context, blocks):
+    block = (4 * d * d + 4 * d) + (8 * d * d + 5 * d) + 2 * (2 * d)
+    return vocab * d + context * d + blocks * block + 2 * d
+```
+
+</Solution>
+
+</Exercise>
+
+## Three ways to use the block
+
+The same block can read, write, or read one thing and write another. What changes is who may look at whom.
+
+<TransformerFamiliesDiagram />
+
+<Columns>
+<Column>
+
+**Encoders** see the whole text at once, so each word can use what comes after it. BERT was trained by hiding words and guessing them. Encoders are used for labels, search and embeddings.
+
+**Decoders** see only the past, so they can write. GPT and the other chat models of lesson 28, How LLMs generate text, are decoders.
+
+**Encoder and decoder** together turn one sequence into another: a sentence into its translation, or sound into text.
+
+</Column>
+<Column>
+
+<Callout type="math" title="Cross-attention">
+
+In <Term id="cross-attention">cross-attention</Term> the queries come from the text being written, the keys and values from the input:
+
+$$
+Q = X_{\text{out}} W_Q, \qquad K = X_{\text{in}} W_K, \qquad V = X_{\text{in}} W_V
+$$
+
+With 3 written tokens and 6 input tokens, the weights form a 3 × 6 table. Each written token looks for the input words it needs.
+
+</Callout>
+
+</Column>
+</Columns>
+
+<Compare title="Which one for which job?" options={["Encoder", "Decoder", "Encoder and decoder"]}
+  rows={[["Sees", "the whole text", "only what is already written", "the whole input, and its own output so far"], ["Trained to", "guess hidden words", "guess the next token", "write the matching output"], ["Good for", "labels, search, embeddings", "chat, code, stories", "translation, speech to text"], ["Examples", "BERT, ViT", "GPT, Llama", "the 2017 transformer, T5, Whisper"]]}
+  best={[-1, -1, -1, -1]} verdict="Large decoders can do all of these when you ask them in words. For one fixed task, a small encoder is often faster and cheaper." />
+
+<Quiz
+  id="cross-attention-shape"
+  question="A translation model has read 12 input tokens and has written 5 tokens. What is the shape of the weights in one head of its cross-attention?"
+  options={["5 × 5", "12 × 12", "5 × 12", "17 × 17"]}
+  answer={2}
+  explanation="The queries come from the 5 written tokens (rows), the keys from the 12 input tokens (columns)."
+/>
+
+<UseCases title="Where the three kinds are at work">
+<UseCase sector="Search" icon="🔎" title="Finding documents by meaning" realtime impact="Finds a text that answers the question even when it uses other words.">An encoder turns each document and each question into a vector. The closest vectors are the results.</UseCase>
+<UseCase sector="Software" icon="⌨️" title="Code completion" realtime impact="Suggests the next lines while you type.">A decoder reads the code before the cursor and predicts what follows, one token at a time.</UseCase>
+<UseCase sector="Media" icon="🎙️" title="Subtitles" impact="Makes videos searchable and accessible.">An encoder reads the sound, a decoder writes the words. Cross-attention links each word with the moment it was spoken.</UseCase>
+<UseCase sector="Customer service" icon="📨" title="Sorting messages" realtime impact="Sends each message to the right team.">A small encoder with one output layer decides whether a message is a complaint, an order or a question.</UseCase>
+</UseCases>
+
+## Train one yourself
+
+The demo at the top was trained with a program like this one. It makes its own training data: random digits and the right answer. It is written in PyTorch, so it runs in Google Colab and not in this page; on an ordinary processor it takes less than a minute.
+
+```python
+import torch
+import torch.nn as nn
+import torch.nn.functional as F
+
+torch.manual_seed(0)
+N, D = 6, 32          # 6 digits, vectors of 32 numbers
+START = 10            # the token ">"
+
+class Block(nn.Module):
+    def __init__(self):
+        super().__init__()
+        self.norm1, self.norm2 = nn.LayerNorm(D), nn.LayerNorm(D)
+        self.attention = nn.MultiheadAttention(D, num_heads=1, batch_first=True)
+        self.mlp = nn.Sequential(nn.Linear(D, 64), nn.GELU(), nn.Linear(64, D))
+
+    def forward(self, x):
+        T = x.shape[1]
+        mask = torch.triu(torch.ones(T, T, dtype=torch.bool, device=x.device), 1)
+        h = self.norm1(x)
+        x = x + self.attention(h, h, h, attn_mask=mask, need_weights=False)[0]
+        return x + self.mlp(self.norm2(x))
+
+class Transformer(nn.Module):
+    def __init__(self):
+        super().__init__()
+        self.token = nn.Embedding(11, D)
+        self.position = nn.Embedding(2 * N, D)
+        self.block = Block()
+        self.norm, self.out = nn.LayerNorm(D), nn.Linear(D, 10)
+
+    def forward(self, t):
+        x = self.token(t) + self.position(torch.arange(t.shape[1], device=t.device))
+        return self.out(self.norm(self.block(x)))
+
+def batch(n):
+    digits = torch.randint(0, 10, (n, N))
+    answer = digits.flip(1)                       # try digits.sort(1).values
+    start = torch.full((n, 1), START)
+    return torch.cat([digits, start, answer], 1), answer
+
+model = Transformer()
+optimizer = torch.optim.AdamW(model.parameters(), lr=3e-3)
+for step in range(1001):
+    seq, answer = batch(256)
+    scores = model(seq[:, :-1])[:, N:]            # what comes after ">" and after each digit
+    loss = F.cross_entropy(scores.reshape(-1, 10), answer.reshape(-1))
+    optimizer.zero_grad()
+    loss.backward()
+    optimizer.step()
+    if step % 200 == 0:
+        print(step, round(loss.item(), 4))
+
+@torch.no_grad()
+def write(digits):                                # one token at a time, like a chat model
+    t = torch.tensor([digits + [START]])
+    for _ in range(N):
+        t = torch.cat([t, model(t)[:, -1:].argmax(-1)], 1)
+    return t[0, N + 1:].tolist()
+
+print(write([7, 2, 5, 1, 8, 3]))
+```
+
+<Columns>
+<Column>
+
+Our run started with a loss of 2.46, a little worse than guessing among ten digits ($\ln 10 \approx 2.30$). After 200 steps it was 0.003, and the program printed `[3, 8, 1, 5, 2, 7]`.
+
+Three small changes teach a lot: delete the positions, replace `flip` by `sort`, or make `N` larger.
+
+</Column>
+<Column>
+
+<Callout type="tip" title="Tips for real training">
+
+- Start with a small learning rate and raise it over the first few hundred steps ("warm-up").
+- Use AdamW, from lesson 11, Optimizers.
+- First check that the model can learn a handful of examples by heart. If it cannot, there is a bug.
+
+</Callout>
+
+</Column>
+</Columns>
+
+<KeyIdeas>
+
+- Attention does not see the order of the tokens. A vector for each position is added to the embeddings, and without it a transformer cannot even reverse a list.
+- A block has two parts: attention, where tokens exchange information, and an MLP, which works on every token alone. Each part adds its input to its output and uses layer normalisation.
+- A block has about $12 d^2$ weights and keeps the shape of its table, so blocks can be stacked.
+- Encoders read, decoders write, and cross-attention connects the two.
+
+</KeyIdeas>

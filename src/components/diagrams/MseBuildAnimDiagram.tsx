@@ -60,6 +60,7 @@ const ROW_H = 30;
 export function MseBuildAnimDiagram() {
   return (
     <AnimatedDiagram
+      phoneScroll
       title="Building the mean squared error"
       size="md"
       steps={steps}

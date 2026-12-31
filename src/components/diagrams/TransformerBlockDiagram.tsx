@@ -36,7 +36,7 @@ export function TransformerBlockDiagram() {
     <DiagramFrame caption="A transformer. Token embeddings plus position information pass through N identical blocks. In each block, attention mixes information between tokens and the MLP processes each token; residual paths add each part's input to its output.">
       <svg
         viewBox="0 56 1200 280"
-        className="h-auto w-full min-w-[760px]"
+        className="h-auto w-full max-sm:min-w-[760px]!"
         role="img"
         aria-label="Token embeddings are added to position information. The result enters a transformer block: queries, keys and values go into multi-head self-attention, followed by add and norm; then an MLP, followed by add and norm. Residual paths go around the attention and around the MLP. The block is repeated N times and outputs one contextual vector per token."
         fontSize={16}

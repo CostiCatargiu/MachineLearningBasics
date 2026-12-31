@@ -39,6 +39,7 @@ const q = (v: number) => Math.round(v / S);
 export function TilingAnimDiagram() {
   return (
     <AnimatedDiagram
+      phoneScroll
       title="Tiling a large frame"
       steps={steps}
       ariaLabel="A 1920 by 1080 frame resized to 640 shrinks a 30 pixel person to 10 pixels. Cutting the frame into eight overlapping 640 pixel tiles keeps the person at 30 pixels; two tiles detect it and the duplicate boxes are merged into one."

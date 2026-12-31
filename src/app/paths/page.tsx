@@ -1,6 +1,8 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { formatMinutes, pathMinutes, pathMissions, paths } from "@/content/paths";
+import { PageGuide } from "@/components/guide/PageGuide";
+import { PAGE_GUIDES } from "@/content/pageGuides";
 import { PathAction, PathBar } from "@/components/paths/PathProgress";
 
 export const metadata: Metadata = {
@@ -22,7 +24,9 @@ export default function PathsPage() {
         , so a lesson you finish counts in every path that holds it.
       </p>
 
-      <ul className="mt-10 grid gap-5 md:grid-cols-2">
+      <PageGuide id="paths" {...PAGE_GUIDES.paths} className="mt-8" />
+
+      <ul className="mt-8 grid gap-5 md:grid-cols-2">
         {paths.map((p) => (
           <li key={p.id} className="flex flex-col overflow-hidden rounded-2xl border border-border bg-panel/60">
             <div className="h-1.5" style={{ background: p.color }} />

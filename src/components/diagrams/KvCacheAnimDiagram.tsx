@@ -92,6 +92,7 @@ function Row({ y, s, cached, title }: { y: number; s: number; cached: boolean; t
 export function KvCacheAnimDiagram() {
   return (
     <AnimatedDiagram
+      phoneScroll
       title="Generating with and without a key-value cache"
       size="md"
       steps={steps}

@@ -6,7 +6,7 @@ import path from "node:path";
 
 const root = path.resolve(import.meta.dirname, "..");
 const read = (p) => readFileSync(path.join(root, p), "utf8").replace(/\r\n/g, "\n");
-const SKIP = /^(Callout|Columns|Column|Cards|Card|Steps|Step|KeyIdeas|UseCases|UseCase|Exercise|Starter|Solution|Tests|Hint|Quiz|CodeCell|Term|Figure|Tex|ColabButton|YouTube|Analogy|Compare|InShort)$/;
+const SKIP = /^(Callout|Columns|Column|Cards|Card|Steps|Step|KeyIdeas|UseCases|UseCase|Exercise|Starter|Solution|Tests|Hint|Quiz|CodeCell|Term|Figure|Tex|ColabButton|YouTube|Analogy|Compare|InShort|Reference)$/;
 
 const slugs = [...read("src/content/lessons.ts").matchAll(/slug: "([^"]+)"/g)].map((m) => m[1]);
 const used = new Map();

@@ -85,6 +85,7 @@ const MAXL = Math.ceil(STATES[0].loss * 2) / 2;
 export function ClipContrastAnimDiagram() {
   return (
     <AnimatedDiagram
+      phoneScroll
       title="CLIP's contrastive training on one batch"
       steps={steps}
       ariaLabel={`Animation: four images (cat, dog, car, apple) and their four captions. The 4 by 4 grid of cosine similarities fills, then over training the diagonal rises from ${f2(STATES[0].diag)} to ${f2(FINAL.diag)} while the other cells fall from ${f2(STATES[0].off)} to ${f2(FINAL.off)}. The loss drops from ${f3(STATES[0].loss)} to ${f3(FINAL.loss)}.`}

@@ -91,6 +91,7 @@ const PY = 34;
 export function MatchingAnimDiagram() {
   return (
     <AnimatedDiagram
+      phoneScroll
       title="Matching predictions to cars, in score order"
       steps={steps}
       ariaLabel={`Animation: two images with ${GT.length} labelled cars. ${PREDS.length} predicted boxes appear one at a time, from the highest score down. Each is a true positive if it overlaps a car that is still free with IoU at least ${THR}, otherwise a false positive. The result is ${nTp} true positives, ${PREDS.length - nTp} false positives and ${missed.length} missed car.`}

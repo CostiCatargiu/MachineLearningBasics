@@ -180,6 +180,33 @@ export const glossary: GlossaryTerm[] = [
   { id: "reward-model", term: "Reward model", definition: "A model that reads a prompt and an answer and outputs one number, trained on people's choices between pairs of answers so that preferred answers score higher.", lesson: "how-llms-are-trained" },
   { id: "perplexity", term: "Perplexity", definition: "e to the power of a language model's average next-token loss: the number of equally likely tokens it is as unsure as. Lower is better.", lesson: "how-llms-are-trained" },
 
+  // Transformers and generative models
+  { id: "positional-encoding", term: "Positional encoding", definition: "A vector for each position that is added to the token embeddings, because attention alone does not see the order of the tokens.", lesson: "transformers" },
+  { id: "layer-norm", term: "Layer normalization", definition: "Brings the numbers of one token to mean 0 and spread 1, then stretches and shifts them with learned weights. It needs no batch, so it suits transformers.", lesson: "transformers" },
+  { id: "cross-attention", term: "Cross-attention", definition: "Attention between two sequences: the queries come from one, the keys and values from the other. It lets a decoder look at the input, or a picture generator at the words.", lesson: "transformers" },
+  { id: "encoder-decoder", term: "Encoder and decoder", definition: "An encoder reads a whole input at once; a decoder writes an output one token at a time and sees only what is already written.", lesson: "transformers" },
+  { id: "vit", term: "Vision transformer (ViT)", definition: "A transformer that cuts a picture into square patches and treats each patch as a token.", lesson: "vision-transformers" },
+  { id: "class-token", term: "Class token", definition: "An extra token with no content of its own. It collects information from the patches, and the classifier reads only its final vector.", lesson: "vision-transformers" },
+  { id: "gan", term: "Generative adversarial network (GAN)", definition: "Two networks trained against each other: a generator makes fakes from noise, and a discriminator tries to tell them from real data.", lesson: "gans" },
+  { id: "generator", term: "Generator", definition: "The network of a GAN that turns random numbers into new data, such as a picture.", lesson: "gans" },
+  { id: "discriminator", term: "Discriminator", definition: "The network of a GAN that says how likely a sample is to be real. Its gradient teaches the generator.", lesson: "gans" },
+  { id: "mode-collapse", term: "Mode collapse", definition: "When a generator makes only one or a few kinds of output and ignores the variety of the real data.", lesson: "gans" },
+  { id: "conditional-gan", term: "Conditional GAN", definition: "A GAN whose generator and discriminator both receive a request, such as a label or a picture, so that you can choose what is generated.", lesson: "image-generation" },
+  { id: "latent-space", term: "Latent space", definition: "The space of the random numbers, or of the compressed codes, from which a model makes its outputs. Nearby points give similar outputs.", lesson: "image-generation" },
+  { id: "fid", term: "Fréchet Inception Distance (FID)", definition: "A score for generated images: the distance between the centres and spreads of real and generated features. Lower is better.", lesson: "image-generation" },
+  { id: "diffusion", term: "Diffusion model", definition: "A model trained to find the noise in a noisy picture. It makes new pictures by starting from noise and removing a little at each step.", lesson: "image-generation" },
+
+  // Inside YOLO
+  { id: "csp", term: "CSP block (cross stage partial)", definition: "A block that sends only a part of the maps through expensive layers. The other part takes a short road, and both are joined at the end. Used in YOLOv4 and later.", lesson: "yolo-blocks" },
+  { id: "sppf", term: "SPPF (spatial pyramid pooling, fast)", definition: "Three max poolings in a row whose results are joined. Each cell then knows what is up to 13 cells wide around it, without any extra weights for the view.", lesson: "yolo-blocks" },
+  { id: "residual-connection", term: "Residual connection", definition: "A short cut that adds the input of a block to its output, so the block only learns a correction and the gradient gets a direct way back.", lesson: "cnn-architectures" },
+  { id: "silu", term: "SiLU", definition: "The activation of modern YOLO versions: a number times its own sigmoid. Positive values pass almost unchanged, strongly negative ones become almost 0.", lesson: "yolo-blocks" },
+  { id: "effective-receptive-field", term: "Effective receptive field", definition: "The part of its receptive field that a cell really uses. It is shaped like a bell curve and much smaller than the possible maximum.", lesson: "yolo-one-pass" },
+  { id: "giou", term: "GIoU, DIoU and CIoU", definition: "Box losses that add something to 1 − IoU: the empty part of the box around both, the distance of the centres, or distance and shape. They also work when the boxes do not touch.", lesson: "yolo-training" },
+  { id: "weight-decay", term: "Weight decay", definition: "A small pull of every weight towards 0 in each training step. Weights that help nobody fade away, which reduces overfitting and makes filters smooth.", lesson: "overfitting" },
+  { id: "ablation", term: "Ablation study", definition: "An experiment that removes or adds one part at a time and keeps the rest the same, to see what that part contributes.", lesson: "yolo-experiments" },
+  { id: "occlusion-map", term: "Occlusion map", definition: "A map of what a prediction depends on: cover one piece of the picture after another and record how much the score falls.", lesson: "yolo-features" },
+
   // History
   { id: "perceptron", term: "Perceptron", definition: "Frank Rosenblatt's learning machine from 1958: one artificial neuron with a step activation and a simple rule to adjust its weights.", lesson: "the-neuron" },
   { id: "ai-winter", term: "AI winter", definition: "A period of reduced funding and interest in AI after promises were not met, notably in the 1970s and from the late 1980s.", lesson: "what-is-ml" },

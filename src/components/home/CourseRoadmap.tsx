@@ -13,6 +13,8 @@ const phaseOf: Record<string, string> = {
   detection: "Seeing images",
   sequences: "Reading text",
   tools: "Real tools",
+  generative: "Creating",
+  yolo: "Going deep",
 };
 
 export function CourseRoadmap() {
@@ -41,7 +43,7 @@ export function CourseRoadmap() {
           <SectionHeading
             id="roadmap-title"
             eyebrow="The roadmap"
-            title={`${modules.length} modules, one path from basics to real tools`}
+            title={`${modules.length} modules, one path from basics to your own research`}
             text="Each module builds on the one before it. Pick a stop to see its lessons."
           />
           <Link href="/lessons" className="font-semibold text-accent-2 hover:underline">

@@ -1,6 +1,8 @@
 "use client";
 
 import Link from "next/link";
+import { DemoGuideProvider } from "@/components/guide/DemoGuide";
+import { DEMO_GUIDES } from "@/content/demoGuides";
 import { lessonNumber } from "@/content/lessons";
 import type { GalleryEntry } from "./catalog";
 import { DemoBoundary } from "./DemoBoundary";
@@ -39,6 +41,7 @@ export function Viewer({
   onClose: () => void;
 }) {
   const Demo = REGISTRY[entry.component];
+  const guide = DEMO_GUIDES[entry.component];
   const n = lessonNumber(entry.lesson);
   const reason = LESSON_ONLY[entry.id];
   return (
@@ -93,7 +96,13 @@ export function Viewer({
           <LessonFallback entry={entry} reason={reason ?? "This demo is not available here."} />
         ) : (
           <DemoBoundary key={entry.id} fallback={<LessonFallback entry={entry} reason="This demo could not start here." />}>
-            <Demo {...(entry.props ?? {})} />
+            {guide ? (
+              <DemoGuideProvider guide={guide}>
+                <Demo {...(entry.props ?? {})} />
+              </DemoGuideProvider>
+            ) : (
+              <Demo {...(entry.props ?? {})} />
+            )}
           </DemoBoundary>
         )}
       </div>

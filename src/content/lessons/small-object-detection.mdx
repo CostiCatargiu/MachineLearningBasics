@@ -196,7 +196,13 @@ The simplest fix is to give the network more pixels of the object. There are thr
 
 **Higher input resolution.** Set the input to 1280 instead of 640, and every object doubles in width and height. The cost grows with the area: $1280^2 / 640^2 = 4$ times the pixels, so about 4 times the computation and memory, and 33,600 prediction points instead of 8,400. Train the model at the size you deploy it with, otherwise its learned object sizes no longer match.
 
-**Tiling.** <Term id="tiling">Tiling</Term> cuts a large image into overlapping tiles, each the size of the network input, and runs the detector on every tile. Nothing is shrunk, so a 30-pixel person stays 30 pixels. <Term id="sahi">SAHI</Term>, slicing aided hyper inference (Akyon and colleagues, 2022), packages the recipe: slice, predict on each slice and, by default, also on the whole image for the large objects, then shift every box back to frame coordinates and merge the duplicates.
+**Tiling.** <Term id="tiling">Tiling</Term> cuts a large image into overlapping tiles, each the size of the network input, and runs the detector on every tile. Nothing is shrunk, so a 30-pixel person stays 30 pixels.
+
+<Term id="sahi">SAHI</Term>, slicing aided hyper inference (Akyon and colleagues, 2022), packages the recipe:
+
+1. slice the image and predict on each slice;
+2. by default, also predict on the whole image, for the large objects;
+3. shift every box back to frame coordinates and merge the duplicates.
 
 <TilingAnimDiagram />
 
@@ -321,6 +327,8 @@ Instead of feeding more pixels, you can change the network so that small objects
 
 **Feature pyramids.** The deep levels know what things are but have lost where the fine edges are; the shallow levels keep the edges but understand little. A <Term id="fpn">feature pyramid network</Term> (FPN, Lin and colleagues, 2017) adds the deep meaning back into the fine levels, top-down. PANet (2018) adds a second, bottom-up path. Lesson 17, Two-stage detectors, and the neck of lesson 21 show both.
 
+<FpnAnimDiagram />
+
 **An extra P2 level.** The usual next step adds a fourth head at stride 4: for a 640 input, a 160 × 160 map with 25,600 points. Every object gets 4 times as many points as on P3. In the luggage study of [section 21.8](/lessons/yolo-family#case-studies-on-small-objects), P2 raised the points that cover a small bag from about 13 to about 52.
 
 <Columns>
@@ -374,7 +382,12 @@ Shrinking a large object makes a small one that is too clean. A real distant car
 
 **IoU variants for tiny boxes.** Because IoU drops so fast for small boxes, some methods measure box similarity differently. The normalized Wasserstein distance (NWD), proposed for tiny objects, treats each box as a 2D Gaussian blob and compares the two blobs, so a box that is a few pixels off still gets a smooth, non-zero similarity even when the boxes do not overlap.
 
-The case studies are a warning against copying recipes. On the weapons data, the curriculum loss with the new assigner settings, plus light head modules, raised small-object mAP@50 from 0.640 to 0.708. In the luggage study, each change that helped one YOLO generation moved the other by about the noise level of 0.7 %, because YOLO26 has no <Term id="dfl">DFL</Term> and no NMS. [section 21.8](/lessons/yolo-family#case-studies-on-small-objects) shows the details.
+The case studies are a warning against copying recipes:
+
+- **Weapons.** The curriculum loss with the new assigner settings, plus light head modules, raised small-object mAP@50 from 0.640 to 0.708.
+- **Luggage.** Each change that helped one YOLO generation moved the other by about the noise level of 0.7 %, because YOLO26 has no <Term id="dfl">DFL</Term> and no NMS.
+
+[Section 21.8](/lessons/yolo-family#case-studies-on-small-objects) has the details.
 
 <InShort>Give small objects more positive points, more weight in the loss and more (real) examples, and test each change again on your model generation.</InShort>
 

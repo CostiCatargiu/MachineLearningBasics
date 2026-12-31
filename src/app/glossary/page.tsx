@@ -1,5 +1,7 @@
 import type { Metadata } from "next";
 import Link from "next/link";
+import { PageGuide } from "@/components/guide/PageGuide";
+import { PAGE_GUIDES } from "@/content/pageGuides";
 import { glossary } from "@/content/glossary";
 import { getLesson, lessonNumber } from "@/content/lessons";
 
@@ -17,6 +19,7 @@ export default function GlossaryPage() {
         Every term used in the course, in plain words, with a link to the lesson that explains it. In lessons, hover a dotted
         word to see its definition. Press Ctrl K to search.
       </p>
+      <PageGuide id="glossary" {...PAGE_GUIDES.glossary} className="mt-8" />
       <div className="sticky top-14 z-10 -mx-2 mt-8 flex flex-wrap gap-1 border-b border-border bg-background/85 px-2 py-2 backdrop-blur">
         {letters.map((l) => (
           <a key={l} href={`#letter-${l}`} className="grid h-9 w-9 place-items-center rounded-lg text-sm font-semibold text-foreground/70 hover:bg-soft-strong hover:text-foreground">

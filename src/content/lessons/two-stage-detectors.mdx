@@ -1,6 +1,8 @@
 A scan of a tissue sample or a satellite photo of a harbour can hold thousands of small objects, and missing one matters far more than waiting a second for the answer. Two-stage detectors are built for exactly that trade.
 
-In lesson 16, Object detection: boxes, IoU and NMS, you saw why trying every window in an image is far too slow. Two-stage detectors answer with a plan in two steps: first find a few hundred places that probably contain *some* object, then look closely at each one. This lesson follows that plan from R-CNN (2014) to Faster R-CNN and Mask R-CNN, the detectors that set the accuracy records for years and are still a standard choice when accuracy matters more than speed.
+Lesson 16 showed why trying every window in an image is far too slow. Two-stage detectors use a plan instead: first find a few hundred places that probably contain *some* object, then look closely at each one.
+
+This lesson follows that plan from R-CNN (2014) to Faster R-CNN and Mask R-CNN, still a standard choice when accuracy matters more than speed.
 
 ## Propose, then classify
 
@@ -65,6 +67,8 @@ The Fast R-CNN paper reports that it is 213 times faster than R-CNN at test time
 
 </Column>
 </Columns>
+
+<RcnnEvolutionAnimDiagram />
 
 <InShort>R-CNN ran the CNN once per proposal; Fast R-CNN runs it once per image and crops every proposal from the shared feature map.</InShort>
 
@@ -205,7 +209,10 @@ $$
 Training **encodes** each ground-truth box into these four targets. At test time the network predicts $t_x, t_y, t_w, t_h$ and you **decode** them:
 
 $$
-x = x_a + t_x w_a, \quad y = y_a + t_y h_a, \quad w = w_a e^{t_w}, \quad h = h_a e^{t_h}.
+\begin{aligned}
+x &= x_a + t_x w_a, & y &= y_a + t_y h_a, \\
+w &= w_a e^{t_w}, & h &= h_a e^{t_h}.
+\end{aligned}
 $$
 
 Shifts are measured in anchor widths, and sizes on a log scale. So the same offsets mean the same relative change for a small and a large anchor, and $t_w = 0$ always keeps the width.
@@ -512,7 +519,10 @@ Drag the region below, or its corners. The left side rounds like RoI pooling and
 Place each cell's value at its center. A sampling point lies inside a square of 4 cell centers with values $v_{00}$ (top left), $v_{01}$ (top right), $v_{10}$ and $v_{11}$ (bottom). Let $a$ and $b$, both from 0 to 1, be how far the point lies to the right and down. Then
 
 $$
-v = (1-a)(1-b)\, v_{00} + a(1-b)\, v_{01} + (1-a)\, b\, v_{10} + a\, b\, v_{11}.
+\begin{aligned}
+v = {} & (1-a)(1-b)\, v_{00} + a(1-b)\, v_{01} \\
+& + (1-a)\, b\, v_{10} + a\, b\, v_{11}.
+\end{aligned}
 $$
 
 The 4 weights add up to 1. For $v_{00} = 2$, $v_{01} = 6$, $v_{10} = 4$, $v_{11} = 8$ and $a = 0.3$, $b = 0.6$: the weights are 0.28, 0.12, 0.42 and 0.18, and $v = 0.56 + 0.72 + 1.68 + 1.44 = 4.4$.
@@ -589,7 +599,7 @@ On the ramp, the RoI pooling output stays at 8 while the box moves by 0 to 12 pi
 
 A single feature map at stride 16 is a compromise. A 20-pixel pedestrian covers barely more than one cell, and its details are lost. A car that fills the image is larger than what one cell's features can see. A <Term id="fpn">feature pyramid network</Term> (FPN, 2017) gives the detector several maps, one per scale.
 
-The backbone already computes maps at strides 4, 8, 16 and 32 (from the early, detailed layers to the late, abstract ones). The FPN adds a **top-down pathway**: it starts from the coarsest map, upsamples it by 2, adds the next finer map (after a 1 × 1 convolution to 256 channels), and repeats. The result, called $P_2$ to $P_5$, has the meaning of the deep layers at every resolution.
+The backbone already computes maps at strides 4, 8, 16 and 32, from the early, detailed layers to the late, abstract ones. The FPN adds a **top-down pathway** that repeats one move: upsample the coarser map by 2 and add the next finer one (after a 1 × 1 convolution to 256 channels). The results, $P_2$ to $P_5$, have the meaning of the deep layers at every resolution. The animation below builds them.
 
 Faster R-CNN with FPN puts anchors of one size on each level, with 3 aspect ratios each, so 15 anchor types in all:
 
@@ -608,6 +618,8 @@ Small objects are found on the fine maps, large objects on the coarse ones. ($P_
 
 </Column>
 </Columns>
+
+<FpnAnimDiagram />
 
 <Columns>
 <Column>
@@ -660,7 +672,12 @@ $4 + \log_2(50/224) = 4 - 2.16 = 1.84$, rounded down to 1, then clamped to $P_2$
 
 **Mask R-CNN (2017)** turns Faster R-CNN (with FPN and RoIAlign) into an **instance segmentation** model: for each detected object, it also outputs a pixel mask that separates the object from the background and from other objects of the same class.
 
-It adds a third output to the second stage, next to the class and the box. A small fully convolutional branch takes the 14 × 14 RoIAlign features of each region and predicts a 28 × 28 mask for every class. Each mask pixel has its own sigmoid, and only the mask of the true class counts in the loss, as the average binary cross-entropy. At test time the mask of the predicted class is resized to the box and pasted into the image.
+It adds a third output to the second stage, next to the class and the box:
+
+- a small convolutional branch reads the 14 × 14 RoIAlign features of the region;
+- it predicts a 28 × 28 mask for every class, with one sigmoid per mask pixel;
+- in training, only the mask of the true class counts in the loss, the average binary cross-entropy;
+- at test time, the mask of the predicted class is resized to the box and pasted into the image.
 
 </Column>
 <Column>
@@ -671,6 +688,8 @@ This is a general strength of two-stage detectors: once you have aligned feature
 
 </Column>
 </Columns>
+
+<InShort>A feature pyramid gives every object a map that fits its size; Mask R-CNN adds a small mask branch to each region.</InShort>
 
 ## Comparing two-stage detectors
 

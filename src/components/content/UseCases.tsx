@@ -1,4 +1,5 @@
-import type { ReactNode } from "react";
+import { Children, isValidElement, type ReactNode } from "react";
+import { balancedGrid } from "./grid";
 
 const SECTOR_COLORS: Record<string, string> = {
   automotive: "#60a5fa",
@@ -34,6 +35,7 @@ function sectorColor(sector: string) {
  * </UseCases>
  */
 export function UseCases({ title = "Where this is used", intro, children }: { title?: string; intro?: ReactNode; children: ReactNode }) {
+  const n = Children.toArray(children).filter(isValidElement).length;
   return (
     <section data-wide className="not-prose my-10 overflow-hidden rounded-2xl border border-border bg-gradient-to-br from-accent/10 via-panel/70 to-accent-2/10">
       <div className="flex flex-wrap items-end justify-between gap-2 border-b border-border px-5 py-4 sm:px-6">
@@ -43,7 +45,9 @@ export function UseCases({ title = "Where this is used", intro, children }: { ti
         </div>
         {intro && <p className="max-w-xl text-sm text-foreground/70">{intro}</p>}
       </div>
-      <div className="grid gap-3 p-4 sm:grid-cols-2 sm:p-5 xl:grid-cols-3">{children}</div>
+      <div className="@container p-4 sm:p-5">
+        <div className={`grid gap-3 ${balancedGrid(n, 3)}`}>{children}</div>
+      </div>
     </section>
   );
 }
@@ -75,16 +79,19 @@ export function UseCase({
           </span>
         )}
         <div className="min-w-0 flex-1">
-          <p className="text-[11px] font-semibold tracking-wide uppercase" style={{ color }}>
+          <p className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[11px] font-semibold tracking-wide uppercase" style={{ color }}>
             {sector}
+            {realtime && (
+              <span
+                className="rounded-full border border-amber-400/50 bg-amber-400/10 px-1.5 text-[10px] leading-4 font-bold tracking-normal whitespace-nowrap text-amber-300 normal-case"
+                title="The answer is needed while it happens, in milliseconds"
+              >
+                ⚡ real time
+              </span>
+            )}
           </p>
           <h4 className="leading-tight font-semibold">{title}</h4>
         </div>
-        {realtime && (
-          <span className="shrink-0 rounded-full border border-amber-400/50 bg-amber-400/10 px-2 py-0.5 text-[10px] font-bold text-amber-300" title="The answer is needed while it happens, in milliseconds">
-            ⚡ real time
-          </span>
-        )}
       </div>
       <div className="prose prose-sm max-w-none flex-1 text-foreground/75 dark:prose-invert prose-p:my-1 prose-code:before:content-none prose-code:after:content-none">{children}</div>
       {impact && <p className="mt-2 border-t border-border pt-2 text-xs font-medium text-foreground/85">{impact}</p>}

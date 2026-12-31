@@ -1,6 +1,6 @@
 import { lessons } from "@/content/lessons";
 
-export type Topic = "lessons" | "basics" | "classic" | "neural" | "images" | "detection" | "language" | "data";
+export type Topic = "lessons" | "basics" | "classic" | "classify" | "neural" | "images" | "detection" | "yolo" | "language" | "generative" | "data";
 
 export type Level = "beginner" | "intermediate";
 
@@ -26,10 +26,13 @@ export const topics: { id: Topic; label: string }[] = [
   { id: "lessons", label: "From the lessons" },
   { id: "basics", label: "Basics" },
   { id: "classic", label: "Classic ML" },
+  { id: "classify", label: "Classification" },
   { id: "neural", label: "Neural networks" },
   { id: "images", label: "Images" },
   { id: "detection", label: "Detection maths" },
+  { id: "yolo", label: "Inside YOLO" },
   { id: "language", label: "Language" },
+  { id: "generative", label: "Transformers and GANs" },
   { id: "data", label: "Data" },
 ];
 
